@@ -62,10 +62,10 @@ python3 native/v4l2-codec/tests/run_device.py --mode posix-gpu --seconds 60 --no
 
 各命令是独立用例，按窗口预算串行使用，不把复制整组命令当作每轮必跑。stateful仅用FFmpeg解复用/Annex-B过滤，通过普通V4L2以零尺寸启动，订阅真实初始格式事件后配置CAPTURE，检查300帧及LAST；--restart在120帧时中断两条队列，保留同FD/映射跳转到另一关键帧，检查300帧、旧槽清空、旧内容拒绝和LAST。--aliases在真实首帧与CAPTURE配置完成后，以dup2覆盖普通FD、dup3覆盖另一媒体对象，再关闭原FD，后续全部通过别名消费。QUERYCTRL/G_EXT_CTRLS只报告适配器真实固定最少捕获缓冲数4，不作为Host profile/level能力；批量失败不部分写值，只读写入及媒体请求明确拒绝。standard使用标准libavcodec后端取得源30..35秒的300帧并drain，hold保持第一帧16秒检查连接及缓冲；stock仅exec设备原有/usr/bin/ffmpeg并检查300帧输出；posix-gpu通过普通FD API取得实际dma-buf并EGL导入，gpu保留原显式库回归模式。Surface抓帧用于实际画面检查，不能作为无扰动性能样本；新候选性能证据需另按三样本规范验收。
 
-GPU计数在Wayland回调及GPU fence完成后增加，独立于PTS、码流包数和光学帧率。当前结果与未证明范围见[Phase6证据](../../docs/research/device-validation-phase6.md#普通libc调用与ffmpeg标准后端硬解)。诊断入口未上架或启用默认安装，已内置的SpatialStudio Host播放器不变，Android Release另行安排。
+GPU计数在Wayland回调及GPU fence完成后增加，独立于PTS、码流包数和光学帧率。当前结果与未证明范围见[应用与窗口证据](../../docs/evidence/media/video.md#普通libc调用与ffmpeg标准后端硬解)。诊断入口未上架或启用默认安装，已内置的SpatialStudio Host播放器不变，Android Release另行安排。
 
-固定Chromium包的最小消费判断见[无root接入关口](../../docs/research/device-validation-phase6.md#无root条件下的chromium最小接入关口)。当前NV12候选不进入Chromium默认环境；公共初始stateful链路已补齐，保留已验证FFmpeg诊断合同；Ozone/SharedImage工厂注册仍依赖真实原生pixmap能力，单改RGB格式不能绕开，详见[初始stateful与SharedImage](../../docs/research/device-validation-phase6.md#初始stateful硬解与sharedimage边界)。
+固定Chromium包的最小消费判断见[无root接入关口](../../docs/evidence/browsers/chromium.md#无root条件下的chromium最小接入关口)。当前NV12候选不进入Chromium默认环境；公共初始stateful链路已补齐，保留已验证FFmpeg诊断合同；Ozone/SharedImage工厂注册仍依赖真实原生pixmap能力，单改RGB格式不能绕开，详见[初始stateful与SharedImage](../../docs/evidence/media/video.md#初始stateful硬解与sharedimage边界)。
 
-同FD恢复与扩展控制的范围、参考像素和真机证据见[恢复验证](../../docs/research/device-validation-phase6.md#同fd播放恢复与标准控制查询)。
+同FD恢复与扩展控制的范围、参考像素和真机证据见[恢复验证](../../docs/evidence/media/video-2.md#同fd播放恢复与标准控制查询)。
 
-同进程FD替换及实际硬解恢复见[FD别名验证](../../docs/research/device-validation-phase6.md#媒体fd替换与活动会话保留)。
+同进程FD替换及实际硬解恢复见[FD别名验证](../../docs/evidence/media/video-2.md#媒体fd替换与活动会话保留)。

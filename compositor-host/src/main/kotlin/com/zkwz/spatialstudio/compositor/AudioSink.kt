@@ -21,10 +21,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Guest mix (s16le/48kHz/stereo) → AudioTrack low-latency.
  * Playback only. MicrophoneSource owns capture independently.
  */
-internal class AudioSink(private val fifo: File, private val spectrum: OutputSpectrum) {
+internal class AudioSink(
+    private val fifo: File,
+    private val spectrum: OutputSpectrum,
+    private val guestRecording: () -> Boolean,
+) {
     private companion object {
         const val FRAME_BYTES = 4 // stereo S16LE
-        const val BLOCK_BYTES = 480 * FRAME_BYTES // at most 10 ms per read
+        const val BLOCK_BYTES = 512 * FRAME_BYTES // one minimum Pulse graph cycle
+        const val SILENCE_FRAMES = 20 * 48
+        const val LOW_FRAMES = 24 * 48
+        const val RESERVE_FRAMES = 60 * 48
     }
 
     private val stopped = AtomicBoolean(false)
@@ -76,6 +83,9 @@ internal class AudioSink(private val fifo: File, private val spectrum: OutputSpe
                 val buf = ByteBuffer.allocateDirect(BLOCK_BYTES)
                 val wake = StructPollfd().apply { fd = cancel[0].fileDescriptor; events = OsConstants.POLLIN.toShort() }
                 val audio = StructPollfd().apply { events = OsConstants.POLLIN.toShort() }
+                val reserve = DuplexReserve(track.bufferSizeInFrames)
+                var submitted = 0L
+                var reportAt = 48000L * 10
                 val waitFifo = arrayOf(wake)
                 val waitAudio = arrayOf(wake, audio)
                 while (!stopped.get()) {
@@ -83,6 +93,7 @@ internal class AudioSink(private val fifo: File, private val spectrum: OutputSpe
                     val reader = Os.open(fifo.absolutePath, OsConstants.O_RDONLY or OsConstants.O_NONBLOCK, 0)
                     try {
                         audio.fd = reader
+                        reserve.reset()
                         buf.clear()
                         while (!stopped.get()) {
                             Os.poll(waitAudio, -1)
@@ -92,9 +103,24 @@ internal class AudioSink(private val fifo: File, private val spectrum: OutputSpe
                             buf.flip()
                             // A FIFO is a byte stream. Carry a split frame into the next read.
                             buf.limit(end - end % FRAME_BYTES)
+                            reserve.observe(buf)
                             while (buf.hasRemaining()) {
                                 val written = track.write(buf, buf.remaining(), AudioTrack.WRITE_BLOCKING)
                                 if (written <= 0) throw java.io.IOException("AudioTrack.write: $written")
+                            }
+                            submitted += buf.limit() / FRAME_BYTES
+                            submitted += reserve.refill(track, submitted)
+                            if (submitted >= reportAt) {
+                                // Playback-head positions wrap at 32 bits. Count events separately from frames.
+                                val queued = (submitted.toInt() - track.playbackHeadPosition).toUInt()
+                                StructuredLog.event(LogLevel.DEBUG, Component.NATIVE_BRIDGE, Events.AUDIO_PLAYBACK,
+                                    result = "playback_stats", fields = mapOf(
+                                        "submittedFrames" to submitted.toString(),
+                                        "queuedFrames" to queued.toString(),
+                                        "reserveFrames" to reserve.added.toString(),
+                                        "underrunCount" to track.underrunCount.toString()
+                                    ))
+                                reportAt += 48000L * 10
                             }
                             spectrum.offer(buf)
                             if (end == buf.limit()) {
@@ -120,6 +146,38 @@ internal class AudioSink(private val fifo: File, private val spectrum: OutputSpe
                 runCatching { track?.release() }
             }
         }, "spatial-audio").also { it.start() }
+    }
+
+    // Both clocks keep running after a late graph cycle. Equal input and output rates
+    // cannot restore the lost headroom. Only extend a digital pause during duplex use.
+    private inner class DuplexReserve(capacity: Int) {
+        private val target = minOf(capacity, RESERVE_FRAMES)
+        private val zeros = ByteBuffer.allocateDirect(maxOf(BLOCK_BYTES, target * FRAME_BYTES))
+        private var silent = 0
+        var added = 0L
+            private set
+
+        fun reset() { silent = 0 }
+
+        fun observe(pcm: ByteBuffer) {
+            zeros.clear().limit(pcm.remaining())
+            silent = if (guestRecording() && pcm == zeros) {
+                minOf(SILENCE_FRAMES, silent + pcm.remaining() / FRAME_BYTES)
+            } else 0
+        }
+
+        fun refill(track: AudioTrack, submitted: Long): Int {
+            if (silent < SILENCE_FRAMES || !guestRecording()) return 0
+            reset()
+            val queued = (submitted.toInt() - track.playbackHeadPosition).toUInt()
+            if (queued >= minOf(LOW_FRAMES, target).toUInt()) return 0
+            zeros.clear().limit((target - queued.toInt()) * FRAME_BYTES)
+            val bytes = track.write(zeros, zeros.remaining(), AudioTrack.WRITE_NON_BLOCKING)
+            if (bytes < 0) throw java.io.IOException("AudioTrack reserve write: $bytes")
+            val frames = bytes / FRAME_BYTES
+            added += frames
+            return frames
+        }
     }
 
     fun stop() {

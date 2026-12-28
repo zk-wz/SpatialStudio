@@ -240,14 +240,14 @@ internal fun NavigationOnboardingShortcut(enabled: Boolean,reducedMotion: Boolea
                 }
             }
             listOf(
-                "Firefox" to R.drawable.store_firefox,
-                "VS Code" to R.drawable.store_vscode,
-                "LibreOffice Writer" to R.drawable.store_libreoffice_writer,
-                "GIMP" to R.drawable.store_gimp,
-                "mpv" to R.drawable.store_mpv,
-                "Mousepad" to R.drawable.store_mousepad,
-                "Evince" to R.drawable.store_evince,
-                "Thunar" to R.drawable.store_thunar
+                "Firefox" to R.drawable.store_category_all,
+                "VS Code" to R.drawable.store_category_development,
+                "LibreOffice Writer" to R.drawable.store_category_office,
+                "GIMP" to R.drawable.store_category_graphics,
+                "mpv" to R.drawable.store_spatialstudio_player,
+                "Mousepad" to R.drawable.store_adwaita_text_generic,
+                "Evince" to R.drawable.store_category_media,
+                "Thunar" to R.drawable.store_spatialstudio_files
             ).forEach { (name, icon) ->
                 item(key=name) {
                     ShortcutTile(name,Modifier.fillMaxWidth()) {

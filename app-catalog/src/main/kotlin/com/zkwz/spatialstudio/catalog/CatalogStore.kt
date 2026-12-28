@@ -8,8 +8,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Merges builtin terminal + curated APK manifest + scanned .desktop files
- * with the build-time application manifest. Browsing never contacts a server.
+ * Merges host entries, confirmed directory policies and installed desktop files. Browsing never contacts a server.
  * Pure JVM: callers inject rootfs/home/user-config paths.
  */
 class CatalogStore(
@@ -20,45 +19,63 @@ class CatalogStore(
     private val locale: () -> String = { "zh_CN" },
     private val guestHome: () -> String = { com.zkwz.spatialstudio.runtime.api.GuestAccount.read(rootfsDir())?.home ?: "/home" },
     private val localDownloadPackages: Set<String> = emptySet(),
+    private val policyFile: File? = null,
+    private val desktopEnvironments: (JSONArray) -> Unit = {},
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
-    private val clientDocument by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { JSONObject(curatedJson()) }
-    private val fixedResizeAppIds by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        val rows = clientDocument.optJSONArray("apps") ?: JSONArray()
-        (0 until rows.length()).mapNotNull { index ->
-            val config = rows.optJSONObject(index)?.optJSONObject("windowResize") ?: return@mapNotNull null
-            config.optString("waylandAppId").takeIf {
-                it.isNotEmpty() && config.optString("mode") == "aspect-locked-fixed"
-            }
-        }.toSet()
+    private val hostDocument = JSONObject(curatedJson())
+    private val policies = DirectoryPolicies(policyFile)
+    private var clientDocument = hostDocument
+    private var client = Client(hostDocument)
+
+    private class Client(val clientDocument: JSONObject) {
+        val fixedResizeAppIds by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            val rows = clientDocument.optJSONArray("apps") ?: JSONArray()
+            (0 until rows.length()).mapNotNull { index ->
+                val config = rows.optJSONObject(index)?.optJSONObject("windowResize") ?: return@mapNotNull null
+                config.optString("waylandAppId").takeIf {
+                    it.isNotEmpty() && config.optString("mode") == "aspect-locked-fixed"
+                }
+            }.toSet()
+        }
+
+        val presentations: List<StorePresentation> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            val rows = clientDocument.optJSONArray("presentations") ?: JSONArray()
+            (0 until rows.length()).map { index ->
+                val row = rows.getJSONObject(index)
+                StorePresentation(row.getString("desktopId"), row.getString("packageName"), row.getString("version"),
+                    row.getString("summary"), row.getString("usageInstructions"), row.optString("description"),
+                    row.optString("name"), row.optBoolean("communityClient", false),
+                    row.optJSONObject("softwareVersions")?.let { versions ->
+                        versions.keys().asSequence().associateWith { versions.getString(it) }
+                    }.orEmpty(), notice = row.optString("notice"), launchNotice = row.optString("launchNotice"),
+                    resourceIntensive = row.optBoolean("resourceIntensive"),
+                    categories = row.optJSONArray("categories")?.let { values ->
+                        (0 until values.length()).map(values::getString)
+                    }.orEmpty())
+            }.also { check(it.map(StorePresentation::desktopId).distinct().size == it.size) }
+        }
+        val storeOpenPolicies: List<StoreOpenPolicy> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            val rows = clientDocument.optJSONArray("storeOpenPolicies") ?: JSONArray()
+            (0 until rows.length()).map { index ->
+                val row = rows.getJSONObject(index)
+                StoreOpenPolicy(row.getString("desktopId"), row.getString("packageName"), row.getBoolean("openFromCenter"))
+            }.also { check(it.map(StoreOpenPolicy::desktopId).distinct().size == it.size) }
+        }
     }
 
-    fun usesFixedWindowResize(waylandAppId: String): Boolean = waylandAppId in fixedResizeAppIds
-    private val curatedEntries: List<AppEntry> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        parseCurated()
-    }
-    private val presentations: List<StorePresentation> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        val rows = clientDocument.optJSONArray("presentations") ?: JSONArray()
-        (0 until rows.length()).map { index ->
-            val row = rows.getJSONObject(index)
-            StorePresentation(row.getString("desktopId"), row.getString("packageName"), row.getString("version"),
-                row.getString("summary"), row.getString("usageInstructions"), row.optString("description"),
-                row.optString("name"), row.optBoolean("communityClient", false),
-                row.optJSONObject("softwareVersions")?.let { versions ->
-                    versions.keys().asSequence().associateWith { versions.getString(it) }
-                }.orEmpty(), notice = row.optString("notice"), launchNotice = row.optString("launchNotice"),
-                resourceIntensive = row.optBoolean("resourceIntensive"),
-                categories = row.optJSONArray("categories")?.let { values ->
-                    (0 until values.length()).map(values::getString)
-                }.orEmpty())
-        }.also { check(it.map(StorePresentation::desktopId).distinct().size == it.size) }
-    }
-    private val storeOpenPolicies: List<StoreOpenPolicy> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        val rows = clientDocument.optJSONArray("storeOpenPolicies") ?: JSONArray()
-        (0 until rows.length()).map { index ->
-            val row = rows.getJSONObject(index)
-            StoreOpenPolicy(row.getString("desktopId"), row.getString("packageName"), row.getBoolean("openFromCenter"))
-        }.also { check(it.map(StoreOpenPolicy::desktopId).distinct().size == it.size) }
+    @Synchronized
+    fun usesFixedWindowResize(waylandAppId: String): Boolean = waylandAppId in client.fixedResizeAppIds
+
+    private var curatedEntries = parseCurated()
+    private fun selectPolicies(versions: Map<String, String>?) {
+        val directory = downloadDirectory ?: return
+        val next = policies.select(directory, versions, hostDocument) ?: return
+        clientDocument = next
+        client = Client(next)
+        curatedEntries = parseCurated()
+        fileHandlerStamp = null
+        if (versions != null) desktopEnvironments(policies.environments)
     }
 
     @Volatile
@@ -70,10 +87,26 @@ class CatalogStore(
     private val storeState = MutableStateFlow(bundledStore)
     val store: StateFlow<StoreCatalogSnapshot> = storeState.asStateFlow()
 
+    private var publicEntries = emptyList<StoreDirectoryEntry>()
+    private var usbEntries = emptyList<StoreDirectoryEntry>()
+
+    @Synchronized
+    fun replaceLocalDirectory(entries: List<StoreDirectoryEntry>) {
+        usbEntries = entries
+        replaceDownloadDirectory(publicEntries, downloadDirectory?.catalogVersion)
+    }
+
     @Synchronized
     fun replaceDownloadDirectory(entries: List<StoreDirectoryEntry>, catalogVersion: String?) {
-        downloadDirectory = DownloadDirectory(entries.toList(), catalogVersion)
-        publishStore(bundledStore)
+        publicEntries = entries.toList()
+        val local = usbEntries.flatMap { it.packageNames }.toSet()
+        downloadDirectory = DownloadDirectory(entries.filterNot { it.packageNames.any(local::contains) } + usbEntries, catalogVersion)
+        fileHandlerStamp = null
+        val lease = acquireRootfsUse()
+        if (lease != null) lease.use { refreshWithAccess() }
+        else {
+            publishStore(compiledStore(bundledStore.generation, snapshot.installed))
+        }
     }
 
     private fun publishStore(bundled: StoreCatalogSnapshot) {
@@ -151,7 +184,7 @@ class CatalogStore(
                         else listOf(group["Exec"].orEmpty(), parsed.workingDir.orEmpty(), group["DBusActivatable"].orEmpty(),
                             group["StartupWMClass"].orEmpty(), group["TryExec"].orEmpty(), group["StartupNotify"].orEmpty(),
                             group["PrefersNonDefaultGPU"].orEmpty(), parsed.name, parsed.icon) + entry.argv + entry.env.toSortedMap().map { "${it.key}=${it.value}" }
-                    InstalledFileApplication(id, entry.name, selected.second, entry.takeIf { it.source == AppSource.CURATED && it.argv.isNotEmpty() }, identity, parsed.noDisplay)
+                    InstalledFileApplication(id, entry.name, selected.second, entry.takeIf { (it.source == AppSource.CURATED || policies.inheritsEnvironment(it)) && it.argv.isNotEmpty() }, identity, parsed.noDisplay)
                 }.distinctBy { it.desktopId }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }).also {
                     cachedFileHandlers = it; fileHandlerStamp = stamp
                     if (metadataGeneration != null) fileHandlerGeneration = metadataGeneration
@@ -183,14 +216,16 @@ class CatalogStore(
         val builtin = (listOf(builtinTerminal(local.guestHome)) + hostBuiltins()).map {
             it.copy(name = CatalogTranslations.text(it.desktopId, "name", local.locale, it.name))
         }
-        val curated = loadCurated(local.locale)
         val packages = scanLocalPackages(local.rootfs)
-        val discovered = scanDesktops(local, packages.desktopOwners)
+        selectPolicies(packages.versions.takeIf { File(local.rootfs, "var/lib/pacman/local").isDirectory })
+        val curated = loadCurated(local.locale)
+        val discovered = scanDesktops(local, packages.desktopOwners).map(policies::applyEnvironment)
         val user = loadUserEntries()
         val byId = LinkedHashMap<String, AppEntry>()
         for (e in discovered + curated + user + builtin) {
             val scanned = byId[e.desktopId]
-            if (e.source == AppSource.CURATED && scanned != null && scanned.packageName != e.packageName) continue
+            if (e.source == AppSource.CURATED && scanned != null &&
+                (scanned.source == AppSource.USER || scanned.packageName != e.packageName)) continue
             byId[e.desktopId] = e
         }
         val present = byId.values.filter { !it.hidden && (
@@ -245,7 +280,7 @@ class CatalogStore(
         }.also { entries -> require(entries.size <= 3 && entries.map { it.desktopId }.distinct().size == entries.size) }
     }
 
-    /** APK membership and copy are available before any filesystem scan or server access. */
+    /** Build the store from one coherent directory and installation snapshot. */
     private fun compiledStore(
         generation: CatalogGeneration,
         launchers: List<AppEntry>? = null,
@@ -258,7 +293,7 @@ class CatalogStore(
                 (0 until rows.length()).map(rows::getJSONObject).single { it.getString("desktopId") == entry.desktopId }
             }
             StoreComponent(
-                componentId = entry.appId, origin = "spatial-apk", metadataVersion = "1", type = "desktop-application",
+                componentId = entry.appId, origin = "spatial-directory", metadataVersion = "1", type = "desktop-application",
                 names = LocalizedText(mapOf("" to entry.name)), summaries = LocalizedText(mapOf("" to entry.comment)),
                 descriptionHtml = LocalizedText.EMPTY, categories = entry.categories,
                 keywordsByLang = emptyMap(), iconRefs = emptyList(), packageNames = setOfNotNull(entry.packageName),
@@ -277,8 +312,8 @@ class CatalogStore(
             generation = generation,
             catalogAvailable = true,
             catalogError = null,
-            presentations = presentations,
-            openPolicies = storeOpenPolicies,
+            presentations = client.presentations,
+            openPolicies = client.storeOpenPolicies,
             installedVersions = versions,
             clientVersion = clientDocument.optString("clientVersion"),
             recommendationOrder = clientDocument.optJSONArray("recommendationOrder")?.let { rows ->
@@ -286,6 +321,8 @@ class CatalogStore(
             }.orEmpty(),
         )
         fun localize(item: StoreItemSnapshot) = if (item.source == StoreSource.LOCAL) item else item.copy(
+            iconPngBase64 = policies.metadata(item.desktopId, item.packageNames)?.optString("iconPngBase64"),
+            installationProfile = policies.metadata(item.desktopId, item.packageNames)?.optJSONObject("profile")?.toString(),
             name = CatalogTranslations.text(item.desktopId, "name", localeTag, item.name),
             summary = CatalogTranslations.text(item.desktopId, "summary", localeTag, item.summary),
             description = CatalogTranslations.text(item.desktopId, "description", localeTag, item.description),
@@ -412,7 +449,7 @@ class CatalogStore(
     }
 
     private fun parseCurated(): List<AppEntry> {
-        val json = runCatching { JSONObject(curatedJson()) }.getOrElse { return emptyList() }
+        val json = clientDocument
         val apps = json.optJSONArray("apps") ?: return emptyList()
         val out = ArrayList<AppEntry>(apps.length())
         for (i in 0 until apps.length()) {

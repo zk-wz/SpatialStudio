@@ -18,7 +18,7 @@ OUTPUT = ROOT / 'SpatialStudio/runtime-supervisor/build/generated/guest-audio/gu
 LIB = 'usr/lib/aarch64-linux-gnu/'
 PW = 'libpipewire-0.3.so.0'
 MODULES = ('protocol-native', 'access', 'metadata', 'spa-node-factory', 'client-node', 'adapter',
-           'link-factory', 'session-manager', 'pipe-tunnel')
+           'link-factory', 'session-manager', 'pipe-tunnel', 'protocol-pulse')
 SPA = ('support/libspa-support', 'audioconvert/libspa-audioconvert', 'audiomixer/libspa-audiomixer')
 FILES = {
     'pipewire-bin': {'usr/bin/pipewire': 'bin/pipewire',

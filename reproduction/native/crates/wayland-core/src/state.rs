@@ -63,14 +63,27 @@ fn surface_pointer_location(x: f64, y: f64, content_origin: Point<i32, Logical>)
     )
 }
 
+fn size_limits(toplevel: &ToplevelSurface) -> (Size<i32, Logical>, Size<i32, Logical>) {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        let mut guard = states
+            .cached_state
+            .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+        let current = guard.current();
+        (current.min_size, current.max_size)
+    })
+}
+
+fn fixed_size(min: Size<i32, Logical>, max: Size<i32, Logical>) -> Option<Size<i32, Logical>> {
+    (min.w > 0 && min.h > 0 && min == max).then_some(min)
+}
+
 fn fixed_content_origin(
     target: Size<i32, Logical>,
     geometry: Rectangle<i32, Logical>,
     min_size: Size<i32, Logical>,
     max_size: Size<i32, Logical>,
 ) -> Point<i32, Logical> {
-    let fully_fixed = min_size.w > 0 && min_size.h > 0 && min_size == max_size;
-    let padding: Point<i32, Logical> = if fully_fixed {
+    let padding: Point<i32, Logical> = if fixed_size(min_size, max_size).is_some() {
         Point::from((
             (target.w - geometry.size.w).max(0) / 2,
             (target.h - geometry.size.h).max(0) / 2,
@@ -598,14 +611,7 @@ impl CoreState {
             return (Point::default(), target_rect);
         };
         let origin = if let Some(toplevel) = self.toplevels.get(window_id) {
-            let (min_size, max_size) =
-                smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-                    let mut guard = states
-                        .cached_state
-                        .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
-                    let current = guard.current();
-                    (current.min_size, current.max_size)
-                });
+            let (min_size, max_size) = size_limits(toplevel);
             fixed_content_origin(target, geometry, min_size, max_size)
         } else {
             Point::from((-geometry.loc.x, -geometry.loc.y))
@@ -1660,8 +1666,20 @@ impl CoreState {
             .get_mut(&window_id)
             .and_then(|m| m.on_surface_ready());
         if size_changed {
-            self.send_resize_configure(&window_id, false);
-            let _ = self.dh.flush_clients();
+            // A padded target changes the host layout only. A static fixed-size client
+            // may never commit again after a redundant configure of its current size.
+            let already_fixed = self.toplevels.get(&window_id).is_some_and(|toplevel| {
+                let (min, max) = size_limits(toplevel);
+                fixed_size(min, max).is_some_and(|size| {
+                    self.window_geometries
+                        .get(&window_id)
+                        .is_some_and(|g| g.size == size)
+                })
+            });
+            if !already_fixed {
+                self.send_resize_configure(&window_id, false);
+                let _ = self.dh.flush_clients();
+            }
         }
         match map_event {
             Some(WindowEvent::Mapped) => {
@@ -1791,14 +1809,7 @@ impl CoreState {
         let Some(size) = self.window_sizes.get(window_id).copied() else {
             return;
         };
-        let (min_size, max_size) =
-            smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-                let mut guard = states
-                    .cached_state
-                    .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
-                let current = guard.current();
-                (current.min_size, current.max_size)
-            });
+        let (min_size, max_size) = size_limits(&toplevel);
         let configure_size = constrain_configure_size(size, min_size, max_size);
         toplevel.with_pending_state(|state| {
             state.size = Some(configure_size);

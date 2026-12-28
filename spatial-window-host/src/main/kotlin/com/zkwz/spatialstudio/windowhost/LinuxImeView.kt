@@ -5,8 +5,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.RectF
+import android.icu.text.BreakIterator
 import android.os.Bundle
 import android.text.InputType
 import android.text.Editable
@@ -38,6 +42,8 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
     // Guest editing survives Android window-focus handoff to the system keyboard.
     internal var textInputEpoch by mutableLongStateOf(0L)
         private set
+    private var qtEditor = false
+    private val composingPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG or Paint.UNDERLINE_TEXT_FLAG) }
     private var purpose = 0
     private var hint = 0
     internal var connection: LinuxInputConnection? = null
@@ -47,6 +53,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
     internal var candidateCursor by mutableStateOf<RectF?>(null)
         private set
     private fun updateCandidateCursor() {
+        if (qtEditor) invalidate()
         val bounds = cursor?.inView(width, height)
         candidateCursor = if (active && bounds != null && isAttachedToWindow) {
             val location = IntArray(2).also(::getLocationInWindow)
@@ -94,6 +101,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
     }
     private fun retireConnection() {
         connection?.invalidate();connection=null
+        if (qtEditor) invalidate()
         publishKeyboardVisibility()
     }
     internal fun connectionClosed(candidate: LinuxInputConnection) {
@@ -102,6 +110,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
             fields=mapOf("ime" to "connection-closed","windowFocus" to hasWindowFocus().toString(),
                 "viewFocus" to hasFocus().toString(),"keyboardRequested" to keyboardSessionRequested.toString()))
         connection=null
+        if (qtEditor) invalidate()
         publishKeyboardVisibility()
     }
 
@@ -113,6 +122,34 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
         // Transparency belongs to the pixels, not View alpha: it remains a shown editor.
         setBackgroundColor(0)
         addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> connection?.publishCursor(); updateCandidateCursor() }
+    }
+
+    // The managed Qt editor accepts QInputMethodEvent without painting the composition.
+    // Draw the live span in the same coordinate space as the SurfaceView, without a popup.
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (!active || !qtEditor || stageEndpoint || purpose != 0 || pcKeyboard ||
+            inputMethod != LinuxInputMethod.SYSTEM) return
+        val text = connection?.getEditable() ?: return
+        val start = BaseInputConnection.getComposingSpanStart(text)
+        val end = BaseInputConnection.getComposingSpanEnd(text)
+        if (start < 0 || end <= start) return
+        val rect = cursor?.inView(width, height) ?: return
+        val line = rect[3] - rect[1]
+        if (line <= 0f) return
+        val paint = composingPaint
+        paint.textSize = line / 1.2f
+        val baseline = (rect[1] + rect[3] - paint.ascent() - paint.descent()) / 2f
+        val advance = paint.measureText(text, start, end)
+        val x = minOf(rect[0], width - advance)
+        // Outline the glyphs for contrast on both light and dark slides.
+        paint.color = Color.WHITE
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(2f, line / 22f)
+        canvas.drawText(text, start, end, x, baseline, paint)
+        paint.color = Color.BLACK
+        paint.style = Paint.Style.FILL
+        canvas.drawText(text, start, end, x, baseline, paint)
     }
 
     override fun onCheckIsTextEditor(): Boolean = editorEnabled && !directHardwareInput
@@ -164,11 +201,12 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
         }
     }
 
-    override fun onImeEnable(purpose: Int, hint: Int) {
+    override fun onImeEnable(purpose: Int, hint: Int, qt: Boolean) {
         if(stageEndpoint && !active && !fullKeyboard)retireConnection()
         if(!active)textInputEpoch++
         editorEpoch++
         if (!fullKeyboard) needsRestart = needsRestart || !active || this.purpose != purpose || this.hint != hint
+        qtEditor = qt
         this.purpose = purpose
         this.hint = hint
         active = true
@@ -406,6 +444,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
     internal fun updateEditor(candidate: LinuxInputConnection) {
         if (!owns(candidate)) return
         val text = candidate.getEditable()
+        if (qtEditor) invalidate()
         imm.updateSelection(this, Selection.getSelectionStart(text), Selection.getSelectionEnd(text),
             BaseInputConnection.getComposingSpanStart(text), BaseInputConnection.getComposingSpanEnd(text))
         candidate.extractedToken?.let { imm.updateExtractedText(this, it, candidate.extractedSnapshot()) }
@@ -536,7 +575,35 @@ internal class LinuxInputConnection(private val editor: LinuxImeView, private va
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean = false
 
-    override fun sendKeyEvent(event: KeyEvent): Boolean = live() && super.sendKeyEvent(event)
+    private var composingBackspaceDown: Long? = null
+
+    override fun sendKeyEvent(event: KeyEvent): Boolean {
+        if (!live()) return false
+        if (event.keyCode != KeyEvent.KEYCODE_DEL) return super.sendKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP && composingBackspaceDown == event.downTime) {
+            composingBackspaceDown = null
+            return true
+        }
+        // PicoIME sends a key pair instead of an empty preedit for the last character.
+        // The editable holds only composition. Never send that same deletion to the document.
+        if (event.action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
+            val text = getEditable()
+            val start = getComposingSpanStart(text)
+            val end = getComposingSpanEnd(text)
+            val caret = Selection.getSelectionEnd(text)
+            if (start >= 0 && caret > start && caret <= end && Selection.getSelectionStart(text) == caret) {
+                val boundaries = BreakIterator.getCharacterInstance()
+                boundaries.setText(text.subSequence(start, caret).toString())
+                val previous = start + boundaries.preceding(caret - start)
+                composingBackspaceDown = event.downTime
+                text.delete(previous, caret)
+                sendPreedit()
+                changed()
+                return true
+            }
+        }
+        return super.sendKeyEvent(event)
+    }
 
     @Suppress("DEPRECATION")
     override fun performPrivateCommand(action: String?, data: Bundle?): Boolean {

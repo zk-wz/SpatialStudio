@@ -231,7 +231,7 @@ internal class ModelWindow(
     /** A managed size draft owns only the presented geometry and the grey stand-in. */
     private var draftSpan=false
     internal val managedSpanDrafting get()=draftSpan
-    internal var firstContentFrame=false; private set
+    internal var firstContentFrame by androidx.compose.runtime.mutableStateOf(false); private set
     var placed by androidx.compose.runtime.mutableStateOf(resolvedPlacement!=null); private set
     /**
      * Host content readiness is a Compose observation, not a plain map probe. The attachment's
@@ -254,7 +254,7 @@ internal class ModelWindow(
         override fun close() {if(closed)return;closed=true;if(captures==0)releaseResources()}
     }
     private var activeTarget: Target? = null
-    private var pendingTarget: Target? = null
+    private var pendingTarget by androidx.compose.runtime.mutableStateOf<Target?>(null)
     /** Actual producer endpoint; the retained committed texture can outlive a detached producer. */
     private var attachedTarget: Target? = null
     private val retired = ArrayDeque<Pair<Target, Long>>()
@@ -750,7 +750,6 @@ internal class ModelWindow(
     }
     fun frameReady(contentLeft: Int,contentTop: Int,contentWidth: Int,contentHeight: Int): ShellContentSize? {
         if(closed || scene.windows[id]!==this)return null
-        firstContentFrame=true
         val target=pendingTarget
         if(target==null) {
             // This frame really belongs to the surface already on screen; it is the committed boundary.
@@ -762,13 +761,12 @@ internal class ModelWindow(
                     committedViewport=viewport
                     applyCommittedGeometry(active)
                     promoteCommitted(active)
-                    layout();scene.invalidateMasks()
+                    firstContentFrame=true
                 }
                 // A request that resolved to the visible surface still completes only through a real frame.
                 commitFreeLayoutIfResized()
             }
-            plane.enabled=bodyVisible && contentAlpha>0f
-            updatePreview();layout()
+            publishLinuxFrame(replaced=false)
             return committedContent
         }
         // The swap belongs to the target Surface, but its drawn body must still fit inside it.
@@ -789,11 +787,24 @@ internal class ModelWindow(
         spanGeometry=null
         commitFreeLayoutIfResized()
         bindVisual(target)
-        plane.components.get<TransformComponent>()!!.position=contentOffset
-        sentMask=null;maskSent=false;scene.invalidateMasks()
+        firstContentFrame=true
+        sentMask=null;maskSent=false
         revealFrame()
-        updatePreview();layout()
+        publishLinuxFrame(replaced=true)
         return committedContent
+    }
+
+    // A static client may never submit another frame. Publish the plane and retire the
+    // loading preview together even when no resize animation is scheduled to tick.
+    private fun publishLinuxFrame(replaced: Boolean) {
+        plane.components.get<TransformComponent>()!!.position=contentOffset
+        plane.enabled=bodyVisible && contentAlpha>0f && firstContentFrame
+        updatePreview()
+        layout()
+        scene.invalidateMasks()
+        StructuredLog.event(LogLevel.DEBUG,Component.WINDOW_HOST,"immersive_frame_handoff",windowId=id.raw,
+            fields=mapOf("replacement" to replaced.toString(),"revision" to geometry.revision.toString(),
+                "plane" to plane.selfEnabled.toString(),"preview" to preview.selfEnabled.toString()))
     }
     /** Publishes the visible body and the full texture target as one boundary. */
     private fun applyCommittedGeometry(target: Target) {
@@ -1129,7 +1140,8 @@ internal class ModelWindow(
                 mouseDragInput=null
             }?:return null
         }
-        return motion.queue(wheelUnits).also { dragTrace?.wheel(wheelUnits,it) }
+        val depthUnits = -wheelUnits
+        return motion.queue(depthUnits).also { dragTrace?.wheel(depthUnits,it) }
     }
     override fun moveTitleDepth(relative: Offset, cursorRay: () -> ModelTitleCursorRay?): Boolean =
         titleDepthMotion?.pointerMove(relative,cursorRay)==true

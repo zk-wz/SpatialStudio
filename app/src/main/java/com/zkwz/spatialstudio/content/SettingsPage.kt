@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
@@ -53,13 +52,36 @@ import com.zkwz.spatialstudio.windowhost.InputMethodSettings
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
+import androidx.compose.ui.layout.Layout
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Deferred
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.design.LinearProgressIndicator
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.ModelAnimationFrames
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
@@ -153,7 +175,7 @@ private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, g
                         ScreenshotSetting(graph)
                         TranslationSetting(graph)
                     }
-                    SettingsSection.KEYBOARD -> KeyboardSetting(graph)
+                    SettingsSection.KEYBOARD -> KeyboardSetting(graph, selected == section)
                     SettingsSection.FILES -> FileAccessSetting(graph)
                     SettingsSection.VERSION -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         VersionSetting(graph, onOpenAdvanced)
@@ -272,7 +294,7 @@ private fun AndroidSettingsShortcut() {
 }
 
 @Composable
-private fun KeyboardSetting(graph: AppGraph) {
+private fun KeyboardSetting(graph: AppGraph, active: Boolean) {
     val preferences by graph.settings.snapshot.collectAsState()
     val saving by graph.settings.keyboardSaving.collectAsState()
     val unsupported by graph.settings.keyboardUnsupported.collectAsState()
@@ -323,7 +345,7 @@ private fun KeyboardSetting(graph: AppGraph) {
         Spacer(Modifier.height(12.dp))
         TouchpadSetting(graph, preferences)
         Spacer(Modifier.height(12.dp))
-        MicrophoneSetting(graph)
+        MicrophoneSetting(graph, preferences, active)
 
     }
     if (unsupported) {
@@ -374,11 +396,9 @@ private fun InputMethodSetting(graph: AppGraph, preferences: com.zkwz.spatialstu
         if (!full && values.linuxKeyboardMode == LinuxKeyboardMode.FULL) ManagementBody(stringResource(R.string.management_input_full_help))
         if (selected == LinuxInputMethod.BUILTIN) {
             val scaleSaving by graph.settings.inputScaleSaving.collectAsState()
-            ManagementSubheading(stringResource(R.string.management_input_size_title))
-            PercentageAdjustment(values.linuxInputMethodScalePercent, 50, 200, 100,
-                enabled && !scaleSaving, stringResource(R.string.management_input_smaller), stringResource(R.string.management_input_larger)) {
-                graph.settings.saveLinuxInputMethodScalePercent(it)
-            }
+            PercentageSlider(stringResource(R.string.management_input_size_title),
+                values.linuxInputMethodScalePercent, 50..200 step 10, InputMethodSettings.DEFAULT_SCALE,
+                enabled && !scaleSaving, graph.settings::saveLinuxInputMethodScalePercent)
             ManagementBody(stringResource(R.string.management_input_toggle_tip))
         }
     }
@@ -388,23 +408,11 @@ private fun InputMethodSetting(graph: AppGraph, preferences: com.zkwz.spatialstu
 private fun TouchpadSetting(graph: AppGraph, preferences: com.zkwz.spatialstudio.settings.SettingsSnapshot) {
     val saving by graph.settings.touchpadSaving.collectAsState()
     ManagementSectionHeading(stringResource(R.string.management_touchpad))
-    ManagementSubheading(stringResource(R.string.management_touchpad_scroll))
-    PercentageAdjustment(preferences.values.linuxTouchpadScrollPercent, TouchpadScrollSpeed.MIN, TouchpadScrollSpeed.MAX,
+    PercentageSlider(stringResource(R.string.management_touchpad_scroll),
+        preferences.values.linuxTouchpadScrollPercent,
+        TouchpadScrollSpeed.MIN..TouchpadScrollSpeed.MAX step TouchpadScrollSpeed.STEP,
         TouchpadScrollSpeed.DEFAULT, preferences.ready && preferences.writable && !saving,
-        stringResource(R.string.management_scroll_slower), stringResource(R.string.management_scroll_faster)) {
-        graph.settings.saveLinuxTouchpadScrollPercent(it)
-    }
-}
-
-@Composable
-private fun PercentageAdjustment(value: Int, minimum: Int, maximum: Int, default: Int, enabled: Boolean,
-    decrease: String, increase: String, save: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        ManagementButton(enabled = enabled && value > minimum, onClick = { save((value - 10).coerceAtLeast(minimum)) }) { Text(decrease) }
-        ManagementSubheading(stringResource(R.string.management_scroll_percent, value))
-        ManagementButton(enabled = enabled && value < maximum, onClick = { save((value + 10).coerceAtMost(maximum)) }) { Text(increase) }
-        ManagementButton(enabled = enabled && value != default, onClick = { save(default) }) { Text(stringResource(R.string.management_reset_default)) }
-    }
+        graph.settings::saveLinuxTouchpadScrollPercent)
 }
 
 @Composable
@@ -418,23 +426,11 @@ private fun FontSizeSetting(graph: AppGraph) {
     val saved = preferences.values.linuxFontSize
     com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(saved, saving, restartRequired, restartState)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ManagementSectionHeading(stringResource(R.string.management_font_size))
+        PercentageSlider(stringResource(R.string.management_font_size), saved.percent,
+            100..150 step 25, GuestFontSize.MEDIUM.percent, enabled,
+            save = { percent -> graph.settings.saveLinuxFontSize(GuestFontSize.entries.first { it.percent == percent }) },
+            sectionHeading = true)
         ManagementBody(stringResource(R.string.management_font_help))
-        SettingOptions {
-            for (size in listOf(GuestFontSize.LARGE, GuestFontSize.MEDIUM, GuestFontSize.SMALL)) {
-                val label = when (size) {
-                    GuestFontSize.LARGE -> R.string.management_font_large
-                    GuestFontSize.MEDIUM -> R.string.management_font_medium
-                    GuestFontSize.SMALL -> R.string.management_font_small
-                }
-                ManagementButton(
-                    modifier = Modifier.sizeIn(minWidth = 136.dp, minHeight = 48.dp).semantics { selected = size == saved },
-                    enabled = enabled,
-                    tone = if (size == saved) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                    onClick = { if (size != saved) graph.settings.saveLinuxFontSize(size) },
-                ) { Text(stringResource(label, size.percent)) }
-            }
-        }
         if (restartRequired) {
             Spacer(Modifier.height(4.dp))
             ManagementButton(enabled = enabled, onClick = restart::request) { Text(stringResource(R.string.management_restart)) }
@@ -467,11 +463,23 @@ private fun restartMessage(result: ApplicationRestartResult?): String = when (re
 }
 
 @Composable
-private fun MicrophoneSetting(graph: AppGraph) {
+private fun AccessSetting(granted: Boolean, onClick: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ManagementSubheading(stringResource(R.string.management_access_heading))
+        ManagementBody(stringResource(if (granted) R.string.management_access_granted else R.string.management_access_not_granted))
+        ManagementButton(onClick = onClick) {
+            Text(stringResource(if (granted) R.string.management_manage_access else R.string.management_allow_access))
+        }
+    }
+}
+
+@Composable
+private fun MicrophoneSetting(graph: AppGraph, preferences: com.zkwz.spatialstudio.settings.SettingsSnapshot, active: Boolean) {
     val context = LocalContext.current
     val granted by graph.microphone.granted.collectAsState()
     var openFailed by remember { mutableStateOf(false) }
-    val request = rememberMicrophoneRequest(graph.microphone)
+    var denied by remember { mutableStateOf(false) }
+    val request = rememberMicrophoneRequest(graph.microphone) { denied = !graph.microphone.granted.value }
     fun manage() {
         val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             android.net.Uri.fromParts("package", context.packageName, null))
@@ -486,44 +494,205 @@ private fun MicrophoneSetting(graph: AppGraph) {
             }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_microphone))
-        ManagementBody(stringResource(R.string.management_microphone_help))
-        ManagementBody(stringResource(R.string.management_status_prefix) +
-            stringResource(if (granted) R.string.management_granted else R.string.management_not_granted))
-        SettingOptions {
-            if (!granted) ManagementButton(onClick = { if (!request()) manage() }) {
-                Text(stringResource(R.string.management_allow_access))
-            }
-            ManagementButton(onClick = ::manage) { Text(stringResource(R.string.management_manage_access)) }
+        AccessSetting(granted) {
+            if (granted || denied || !request()) manage()
+        }
+        if (granted) {
+            MicrophoneVolume(graph, preferences)
+            val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+            if (active && lifecycle.isAtLeast(Lifecycle.State.RESUMED)) MicrophoneTest(graph)
         }
         if (openFailed) ManagementBody(stringResource(R.string.management_subprocess_limit_open_failed))
     }
 }
 
 @Composable
+private fun MicrophoneVolume(graph: AppGraph, preferences: com.zkwz.spatialstudio.settings.SettingsSnapshot) {
+    val saving by graph.settings.microphoneSaving.collectAsState()
+    val enabled = preferences.ready && preferences.writable && !saving
+    PercentageSlider(stringResource(R.string.management_microphone_volume),
+        preferences.values.microphoneVolumePercent, 0..200 step 10, 100, enabled,
+        graph.settings::saveMicrophoneVolumePercent)
+}
+
+@Composable
+private fun PercentageSlider(
+    label: String,
+    committed: Int,
+    values: IntProgression,
+    default: Int,
+    enabled: Boolean,
+    save: (Int) -> Deferred<Boolean>,
+    sectionHeading: Boolean = false,
+) {
+    val span = values.last - values.first
+    val range = values.first.toFloat()..values.last.toFloat()
+    val marks = remember(values, default) {
+        values.filter { it == values.first || it == values.last || it == default || it % 50 == 0 }
+    }
+    fun snap(value: Float) = values.first +
+        ((value.coerceIn(range) - values.first) / values.step).roundToInt() * values.step
+    fun fraction(value: Int) = (value - values.first).toFloat() / span
+    var draft by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    val percent = draft ?: committed
+    val display = stringResource(R.string.management_scroll_percent, percent)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (sectionHeading) ManagementSectionHeading(label) else ManagementSubheading(label)
+            ManagementBody(display)
+        }
+        fun commit(next: Int) {
+            if (next == committed) draft = null
+            else {
+                draft = next
+                val pending = save(next)
+                scope.launch { pending.await(); draft = null }
+            }
+        }
+        val ink = managementTitleStyle(ManagementTypography.Subheading).color
+        // Keep the gesture alive across snapped previews. Small moves accumulate in pointer space.
+        Column(Modifier.width(600.dp)
+            .progressSemantics(percent.toFloat(), range, steps = span / values.step - 1)
+            .semantics {
+                contentDescription = label
+                stateDescription = display
+                if (!enabled) disabled()
+                else setProgress { commit(snap(it)); true }
+            }
+            .pointerInput(enabled, committed, values) {
+                if (!enabled) return@pointerInput
+                val inset = 26.dp.toPx()
+                fun valueAt(x: Float) = snap(
+                    values.first + (x - inset) / (size.width - 2 * inset) * span
+                )
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    draft = valueAt(down.position.x)
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                        if (change == null || change.isConsumed) {
+                            draft = null
+                            break
+                        }
+                        val next = valueAt(change.position.x)
+                        change.consume()
+                        if (!change.pressed) {
+                            commit(next)
+                            break
+                        }
+                        draft = next
+                    }
+                }
+            }) {
+            Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+                val inset = 26.dp.toPx()
+                fun point(value: Int) = Offset(inset + (size.width - 2 * inset) * fraction(value), center.y)
+                val thumb = point(percent)
+                drawLine(ink.copy(alpha = .24f), point(values.first), point(values.last), 6.dp.toPx(), StrokeCap.Round)
+                drawLine(ink, point(values.first), thumb, 6.dp.toPx(), StrokeCap.Round)
+                for (value in values) {
+                    val major = value in marks
+                    val tick = point(value)
+                    drawLine(ink.copy(alpha = if (major) .95f else .6f),
+                        tick.copy(y = tick.y + 6.dp.toPx()),
+                        tick.copy(y = tick.y + (if (major) 15.dp else 10.dp).toPx()),
+                        2.dp.toPx(), StrokeCap.Round)
+                }
+                drawCircle(ink, (if (draft == null) 10.dp else 12.dp).toPx(), thumb)
+                drawCircle(Color.White, 5.dp.toPx(), thumb)
+            }
+            // A range starting at 10% has uneven distances between labelled ticks.
+            Layout(modifier = Modifier.fillMaxWidth(), content = {
+                for (value in marks) {
+                    val style = if (value == default) ManagementTypography.Subheading else ManagementTypography.Body
+                    Text(stringResource(R.string.management_scroll_percent, value), Modifier.width(52.dp),
+                        style = style.copy(color = ink.copy(alpha = if (value == default) 1f else .76f),
+                            fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Center), maxLines = 1)
+                }
+            }) { children, constraints ->
+                val labels = children.map { it.measure(constraints.copy(minWidth = 0)) }
+                val inset = 26.dp.toPx()
+                layout(constraints.maxWidth, labels.maxOf { it.height }) {
+                    labels.forEachIndexed { index, item ->
+                        val x = inset + (constraints.maxWidth - 2 * inset) * fraction(marks[index])
+                        item.place((x - item.width / 2f).roundToInt(), 0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class TestProgress(val playing: Boolean, val frames: Int, val total: Int)
+
+@Composable
+private fun MicrophoneTest(graph: AppGraph) {
+    var request by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
+    var progress by remember { mutableStateOf(TestProgress(false, 0, 240000)) }
+    var failed by remember { mutableStateOf(false) }
+    val current = request
+    if (current != null) LaunchedEffect(current) {
+        try {
+            graph.microphone.test(current) { playing, frames, total ->
+                progress = TestProgress(playing, frames, total)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            if (request === current) request = null
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ManagementSubheading(stringResource(R.string.management_microphone_test))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val action = when {
+                current == null -> R.string.management_microphone_start
+                progress.playing -> R.string.management_microphone_stop_playing
+                else -> R.string.management_microphone_stop_recording
+            }
+            ManagementButton(onClick = {
+                when {
+                    current == null -> {
+                        failed = false
+                        progress = TestProgress(false, 0, 240000)
+                        request = CompletableDeferred()
+                    }
+                    progress.playing -> request = null
+                    else -> current.complete(Unit)
+                }
+            }) { Text(stringResource(action)) }
+            if (current != null) {
+                LinearProgressIndicator(progress = { progress.frames.toFloat() / progress.total }, modifier = Modifier.weight(1f))
+                ManagementBody(stringResource(R.string.management_microphone_seconds, progress.frames / 48000))
+            }
+        }
+        if (failed) ManagementBody(stringResource(R.string.management_microphone_test_failed))
+    }
+}
+
+@Composable
 private fun FileAccessSetting(graph: AppGraph) {
     val access by graph.fileAccess.snapshot.collectAsState()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_file_access))
-        ManagementBody(stringResource(R.string.management_file_help))
-        ManagementBody(stringResource(R.string.management_status_prefix) + if (access.granted) stringResource(R.string.management_granted) else stringResource(R.string.management_not_granted))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ManagementButton(onClick = graph.fileAccess::requestAccess) {
-                Text(if (access.granted) stringResource(R.string.management_manage_access) else stringResource(R.string.management_allow_access))
-            }
-            ManagementButton(onClick = graph.fileAccess::refresh) { Text(stringResource(R.string.management_refresh_status)) }
-        }
-        if (access.granted) {
-            Spacer(Modifier.height(8.dp))
-            ManagementSubheading(stringResource(R.string.management_file_locations))
-            ManagementBody(stringResource(R.string.management_file_paths_help))
-            ManagementBody(stringResource(R.string.management_shared_path, AndroidFilesystem.SHARED))
-            ManagementBody(stringResource(R.string.management_root_path, AndroidFilesystem.ROOT))
-            ManagementBody(stringResource(R.string.management_external_path, AndroidFilesystem.ROOT))
-        }
+        AccessSetting(access.granted, graph.fileAccess::requestAccess)
         access.message?.let { ManagementBody(statusText(it)) }
-        Spacer(Modifier.height(16.dp))
+        if (access.granted) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ManagementSubheading(stringResource(R.string.management_file_locations))
+                ManagementBody(stringResource(R.string.management_file_paths_help))
+                ManagementBody(stringResource(R.string.management_shared_path, AndroidFilesystem.SHARED))
+                ManagementBody(stringResource(R.string.management_root_path, AndroidFilesystem.ROOT))
+                ManagementBody(stringResource(R.string.management_external_path, AndroidFilesystem.ROOT))
+            }
+        }
         ResourceCacheSetting(graph)
     }
 }

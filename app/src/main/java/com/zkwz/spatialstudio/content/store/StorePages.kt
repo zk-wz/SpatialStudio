@@ -95,11 +95,16 @@ internal fun AppCenter(
     val filtered = remember(library, category, committed, installedOnly) {
         StoreLibrary.filter(library, committed, category, installedOnly)
     }
-    if (filtered.isEmpty()) {
-        ManagementBody(stringResource(R.string.management_no_matches))
-    } else {
-        Box(Modifier.fillMaxSize().appCenterLessonTarget(onboarding,AppCenterLessonStep.SCROLL)) {
-            StoreAppGrid(filtered, controller, onOpenDetail = onOpenDetail, gridState = gridState,onboarding=onboarding)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val firstDownload = !installedOnly && committed.isEmpty() && snapshot.catalogVersion.isBlank() &&
+            snapshot.discover.none { it.source == com.zkwz.spatialstudio.catalog.StoreSource.DOWNLOAD }
+        if (firstDownload) ManagementBody(stringResource(R.string.management_store_first_directory))
+        if (filtered.isNotEmpty()) {
+            Box(Modifier.fillMaxSize().appCenterLessonTarget(onboarding,AppCenterLessonStep.SCROLL)) {
+                StoreAppGrid(filtered, controller, onOpenDetail = onOpenDetail, gridState = gridState,onboarding=onboarding)
+            }
+        } else if (!firstDownload) {
+            ManagementBody(stringResource(R.string.management_no_matches))
         }
     }
 }

@@ -27,10 +27,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONTokener
+import kotlin.math.roundToInt
 import com.zkwz.spatialstudio.translation.TranslationPreferences
 import com.zkwz.spatialstudio.translation.TranslationAction
 import com.zkwz.spatialstudio.translation.TranslationProvider
 import com.zkwz.spatialstudio.translation.TranslationLanguage
+
+internal fun microphoneVolumeStep(percent: Float): Int = (percent / 10f).roundToInt() * 10
 
 data class AppPreferences(
     val linuxFontSize: GuestFontSize = GuestFontSize.MEDIUM,
@@ -50,6 +53,7 @@ data class AppPreferences(
     val immersiveKeyboardEntryVisible: Boolean = false,
     val mouseWheelMode: MouseWheelMode = MouseWheelMode.WINDOWS,
     val navigationQuickActions: List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned,
+    val microphoneVolumePercent: Int = 100,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
 }
@@ -142,6 +146,7 @@ internal object SettingsCodec {
                         immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: false,
                         mouseWheelMode = if (doc.opt("input.mouseWheelMode") == MouseWheelMode.MAC.wireValue)
                             MouseWheelMode.MAC else MouseWheelMode.WINDOWS,
+                        microphoneVolumePercent = microphoneVolumeStep(doc.optInt("input.microphoneVolumePercent", 100).coerceIn(0, 200).toFloat()),
                         navigationQuickActions = readNavigationQuickActions(doc)), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else desktop.issue,
                 )
@@ -208,6 +213,7 @@ internal object SettingsCodec {
             remove("window.dragScroll.rememberApplications")
             remove("window.dragScroll.applicationModes")
         }
+        .put("input.microphoneVolumePercent", values.microphoneVolumePercent)
         .put("input.mouseWheelMode", values.mouseWheelMode.wireValue)
         .put("linux.touchpadScrollPercent", values.linuxTouchpadScrollPercent)
         .put("linux.inputMethod", values.linuxInputMethod.wireValue)
@@ -243,6 +249,8 @@ class SettingsRepository(
     val inputScaleSaving = inputScaleSavingState.asStateFlow()
     private val handProtectionSavingState = MutableStateFlow(false)
     val handProtectionSaving = handProtectionSavingState.asStateFlow()
+    private val microphoneSavingState = MutableStateFlow(false)
+    val microphoneSaving = microphoneSavingState.asStateFlow()
     private val touchpadSavingState = MutableStateFlow(false)
     val touchpadSaving = touchpadSavingState.asStateFlow()
     private val screenshotSavingState = MutableStateFlow(false)
@@ -446,6 +454,12 @@ class SettingsRepository(
 
     fun saveMouseWheelMode(mode: MouseWheelMode): Deferred<Boolean> =
         scope.async(io) { update { it.copy(mouseWheelMode = mode) } }
+
+    fun saveMicrophoneVolumePercent(value: Int): Deferred<Boolean> {
+        if (!microphoneSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        return scope.async(io) { update { it.copy(microphoneVolumePercent = value) } }
+            .also { task -> task.invokeOnCompletion { microphoneSavingState.value = false } }
+    }
 
     fun saveLinuxTouchpadScrollPercent(value: Int): Deferred<Boolean> {
         if (!TouchpadScrollSpeed.isValid(value) || !touchpadSavingState.compareAndSet(false, true)) return CompletableDeferred(false)

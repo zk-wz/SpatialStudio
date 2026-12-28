@@ -152,9 +152,9 @@ fun StoreSearchField(
 internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, requestFrame: () -> Unit) {
     if(record?.contentSource==WindowContentSource.HOST_ONBOARDING_DEMO) {
         val icon=when(record.onboardingDemoKind) {
-            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_ONE -> R.drawable.store_thunar
-            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_TWO -> R.drawable.store_libreoffice_calc
-            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_THREE -> R.drawable.store_mpv
+            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_ONE -> R.drawable.store_spatialstudio_files
+            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_TWO -> R.drawable.store_category_office
+            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_THREE -> R.drawable.store_spatialstudio_player
             else -> R.drawable.store_adwaita_text_generic
         }
         Image(painterResource(icon),contentDescription=record.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
@@ -210,6 +210,7 @@ internal fun StoreController.storeBitmap(
     targetPx: Int,
     bundled: Int? = item.bundledIcon(),
 ): Bitmap? {
+    item.iconPngBase64?.let { iconDecoder.decodeDirectory(it, targetPx) }?.let { return it }
     if (bundled != null) return iconDecoder.decodeResource(resources, bundled, targetPx)
     val file = resolveIconFile(item) ?: return null
     return iconDecoder.decodeFile(file, iconCacheKey(item, file), targetPx.coerceAtMost(StoreIconDecoder.MAX_DECODE_PX))
@@ -227,7 +228,7 @@ fun StoreAppIcon(
     val resources = LocalContext.current.resources
     val targetPx = StoreIconDecoder.displaySizeBucket(with(LocalDensity.current) { sizeDp.dp.roundToPx() })
     val cached = remember(bundled, targetPx, decoder) { bundled?.let { decoder.cachedResource(it, targetPx) } }
-    val bitmap = cached ?: key(bundled, item.id, item.generation.takeIf { bundled == null }, targetPx, resources, decoder) {
+    val bitmap = cached ?: key(bundled, item.id, item.iconPngBase64, item.generation.takeIf { bundled == null }, targetPx, resources, decoder) {
         val decoded by produceState<Bitmap?>(initialValue = null) {
             value = withContext(decoder.dispatcher) {
                 controller.storeBitmap(resources, item, targetPx, bundled)

@@ -10,12 +10,17 @@ data class StoreDirectoryEntry(
     val description: String,
     val category: StoreCategory,
     val version: String?,
+    val metadata: org.json.JSONObject? = null,
 ) {
     internal fun matches(item: StoreItemSnapshot): Boolean =
         appId == item.appId && desktopId == item.desktopId && packageNames == item.packageNames
 
     internal fun present(item: StoreItemSnapshot): StoreItemSnapshot = item.copy(
-        name = name, summary = summary, description = description, storeCategory = category,
+        name = CatalogTranslations.text(desktopId, "name", item.generation.locale, name),
+        summary = CatalogTranslations.text(desktopId, "summary", item.generation.locale, summary),
+        description = CatalogTranslations.text(desktopId, "description", item.generation.locale, description),
+        storeCategory = category, iconPngBase64 = metadata?.optString("iconPngBase64")?.takeIf(String::isNotEmpty),
+        installationProfile = if (item.installed) item.installationProfile else metadata?.optJSONObject("profile")?.toString(),
         localizedNames = item.localizedNames + name,
         version = if (item.installed) item.version else version,
         updateVersion = version?.takeIf { target ->
@@ -32,7 +37,8 @@ data class StoreDirectoryEntry(
         backend = BackendPolicy.AUTO, installed = false, launchable = false, installable = true,
         action = StoreAction.INSTALL, disabledReason = null, availabilityReason = null,
         homepage = null, license = null, generation = generation, version = version,
-        source = StoreSource.DOWNLOAD,
+        installationProfile = metadata?.optJSONObject("profile")?.toString(),
+        source = StoreSource.DOWNLOAD, iconPngBase64 = metadata?.optString("iconPngBase64"),
     )
 }
 

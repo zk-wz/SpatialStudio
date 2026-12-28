@@ -399,7 +399,7 @@
   "localVectors": [
     {
       "name": "imv / generic image viewer",
-      "source": "项目原创 store_image.xml",
+      "source": "项目原创 AppCenterServer/icons/store_image.xml",
       "license": "项目许可证",
       "reason": "imv 5.0.1-2 的 desktop 声明 multimedia-photo-viewer，发行包未附品牌图标"
     },

@@ -1,14 +1,16 @@
 # 应用中心图标来源与许可
 
 仅用作识别相应应用，不表示上游背书。原 SVG、固定版本来源、SHA-256 和作者见 sources.json。
-SVG转换为512×512 PNG，厂商512×512 PNG原样保留；颜色/比例保持，原SVG随APK分发。
+工作台内置应用的原 SVG 随 APK 分发，内置应用图标源位图至少为 512×512 像素。
+
+工作台 1.3.0 起，下载应用的制图素材及原矢量文件保存在项目的 AppCenterServer/icons/。应用目录内嵌最长边不超过 128 像素的 PNG 缩略图，保持原比例。下列尺寸及 sources.json 的转换记录描述原始素材和制图过程，不限制目录图标的最小尺寸。
 
 - foot：Lennard Hofmann，CC BY-SA 4.0（原 SVG 记录了 freesvg.org/human-footprints 来源）。
 - GIMP Wilber：Aryeom Han / GIMP team，CC BY-SA 4.0；官方许可 https://www.gimp.org/about/linking.html 。
 - CC BY-SA 4.0 许可全文：https://creativecommons.org/licenses/by-sa/4.0/legalcode 。上述 PNG 保持同许可。
 - Mousepad：Maurizio Galli / Xfce contributors，GPL 2 或更新版本。
 - Thunar：Xfce contributors，GPL 2 或更新版本。
-- mpv：mpv contributors，依项目默认 GPL 2 或更新版本保守分发，原矢量源可从 APK 取出。
+- mpv：mpv contributors，依项目默认 GPL 2 或更新版本保守分发，原矢量源见项目的 AppCenterServer/icons/mpv.svg。
 - LibreOffice Writer/Calc/Impress：The Document Foundation / LibreOffice contributors，MPL 2.0。
 - Chromium：The Chromium Authors，BSD 3-Clause。
 

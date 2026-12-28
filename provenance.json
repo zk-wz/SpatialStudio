@@ -64,13 +64,13 @@
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/AppStreamParser.kt"
     },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/CatalogStore.kt": {
-      "sha256": "48e978ccb3b646e9e1ac646b91fc16587159bf5deda4a9ab186c9f6a9b882403",
-      "size": 32233,
+      "sha256": "7c35472c1bb67937a942b1d368911b248f52d6f1a43c58748fb0e4a1c281554c",
+      "size": 34053,
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/CatalogStore.kt"
     },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/CatalogTranslations.kt": {
-      "sha256": "a48484256516b7986d6584f695c49b88cc801bd3b741fe680abb10cf10e3ba51",
-      "size": 988,
+      "sha256": "ce5df643e953a8ad20af8295e6a36d70051ef166c5a82f6feee4465fde7929a8",
+      "size": 1238,
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/CatalogTranslations.kt"
     },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/ChromiumLaunch.kt": {
@@ -88,9 +88,14 @@
       "size": 2253,
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/DesktopIconResolver.kt"
     },
+    "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/DirectoryPolicies.kt": {
+      "sha256": "d72d7d472b681d81dfd59b116c0f5097ce31178497ce58ab5629d08bb1c533ab",
+      "size": 5985,
+      "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/DirectoryPolicies.kt"
+    },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/ExecParser.kt": {
-      "sha256": "e8194d17bd037486630e0c0d78f826335d12348b322eac9cec7aa0f1654991b1",
-      "size": 3860,
+      "sha256": "227a9c540fd75c4575ca9eff97614128f63784927392e1724e1484f4cb483b98",
+      "size": 4070,
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/ExecParser.kt"
     },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/GuestCatalogPath.kt": {
@@ -119,8 +124,8 @@
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/RegisteredLocalApps.kt"
     },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/StoreDirectory.kt": {
-      "sha256": "8bb5359686c12782e9a66c472bfd37bb8fe57dc13d73de40cb827c6cd9134b17",
-      "size": 3376,
+      "sha256": "86454e672def95664e9b2ef16a7f27c032856216a47af6507ad02be4d4b0f231",
+      "size": 4006,
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/StoreDirectory.kt"
     },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/StoreLaunchResolver.kt": {
@@ -139,8 +144,8 @@
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/StoreMerger.kt"
     },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/StoreModels.kt": {
-      "sha256": "74f8384e2a1e3b6db02abf17be3dd5f6a87282397c596cbec80420a6f8cafa1a",
-      "size": 8545,
+      "sha256": "cdb9032478f4445769f111df4b1d9e897ce2691959808dee4e408209dc48374b",
+      "size": 8629,
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/StoreModels.kt"
     },
     "app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/StoreQuery.kt": {
@@ -154,13 +159,13 @@
       "source": "SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/WindowApplicationResolver.kt"
     },
     "app-catalog/src/main/resources/catalog-translations.json": {
-      "sha256": "752ce359ac3e852e37d1c48917ef3ecfac40ecce31f8d878466cbcebe6cede51",
-      "size": 8105,
+      "sha256": "d72ee13a1eae01db8c0d4c8d107878004a05fd815dd7531b58a64d70fedbc089",
+      "size": 1092,
       "source": "SpatialStudio/build/generated/appcenter-client/app-catalog/catalog-translations.json"
     },
     "app-catalog/src/main/resources/curated-catalog.json": {
-      "sha256": "3cac9ced0ab382705bfca9a02284aac87db9f951446fcab666d9db183858dad4",
-      "size": 42653,
+      "sha256": "4ddbacd72f7e9ac38577d6aae01c13d315df0746b8d523fe2001405a0f5a11a2",
+      "size": 4207,
       "source": "SpatialStudio/build/generated/appcenter-client/app-catalog/curated-catalog.json"
     },
     "app/build.gradle.kts": {
@@ -184,8 +189,8 @@
       "source": "SpatialStudio/app/src/main/assets/appcenter/ota-origin.txt"
     },
     "app/src/main/assets/appcenter/public-catalog.json": {
-      "sha256": "ae69880545f70a1d071541fd88881c26bbe005f1454298ee6ec78433f2067342",
-      "size": 29687,
+      "sha256": "f2a7834e6f8eb31bacdf692f83d0ab080d2ebe733b7a8a1917addaa03b0dcceb",
+      "size": 80,
       "source": "SpatialStudio/build/generated/appcenter-client/app-assets/appcenter/public-catalog.json"
     },
     "app/src/main/assets/benchmark-kit/README.md": {
@@ -429,8 +434,8 @@
       "source": "SpatialStudio/app/guest-bin-asset/guest-bin/package-service"
     },
     "app/src/main/assets/guest-bin/qt_frontend.py": {
-      "sha256": "d37e7ddfeb1834e2c47bb41f7a0ba4f421897e9b3a5df007bb8387229cfd3958",
-      "size": 6304,
+      "sha256": "6a8c791efd760425f33a76af1045541998d88bcf7f24e71844866316a625b3bb",
+      "size": 7853,
       "source": "SpatialStudio/app/build/generated/ime-bridge-assets/guest-bin/qt_frontend.py"
     },
     "app/src/main/assets/guest-bin/spatial-ime-helper.py": {
@@ -659,8 +664,8 @@
       "source": "SpatialStudio/app/src/main/assets/store-icons/MPL-2.0.txt"
     },
     "app/src/main/assets/store-icons/NOTICES.md": {
-      "sha256": "127790a605068e07a8c2936816c18f054dfa524e23332ef2e26c0b4602f654ca",
-      "size": 4367,
+      "sha256": "174a3ba4986efefc4e0c2fe5e121aa625599e6fad48bff61b5017307dd15f1f9",
+      "size": 4710,
       "source": "SpatialStudio/app/src/main/assets/store-icons/NOTICES.md"
     },
     "app/src/main/assets/store-icons/adwaita-text-x-generic.svg": {
@@ -668,75 +673,20 @@
       "size": 2205,
       "source": "SpatialStudio/app/src/main/assets/store-icons/adwaita-text-x-generic.svg"
     },
-    "app/src/main/assets/store-icons/chromium.svg": {
-      "sha256": "8d258980e03725a15d842cce436f566ec9de945f9c306b547325458ac1efd900",
-      "size": 1028,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/chromium.svg"
-    },
     "app/src/main/assets/store-icons/deepseek-harness-windows.png": {
       "sha256": "12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972",
       "size": 128820,
       "source": "SpatialStudio/app/src/main/assets/store-icons/deepseek-harness-windows.png"
-    },
-    "app/src/main/assets/store-icons/evince.svg": {
-      "sha256": "0d2596135d3b2de4c32cd332f325faabe68c36912886ba2804d27c5b09b624c3",
-      "size": 7482,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/evince.svg"
-    },
-    "app/src/main/assets/store-icons/firefox.svg": {
-      "sha256": "f31b10673f2e62510a18cb79c32555d88aa806ede13b128e3e7e3072bfc05cbc",
-      "size": 10472,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/firefox.svg"
     },
     "app/src/main/assets/store-icons/foot.svg": {
       "sha256": "afd748355f6feffb2203982abc963d9c503121b8fb394c23dbbcc9ba546e6e04",
       "size": 3165,
       "source": "SpatialStudio/app/src/main/assets/store-icons/foot.svg"
     },
-    "app/src/main/assets/store-icons/gimp.svg": {
-      "sha256": "f16e91ac7ad855e30e5bf7b14eb734ece683ea65c743fb5ccdb7514aa2f549c6",
-      "size": 7666,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/gimp.svg"
-    },
-    "app/src/main/assets/store-icons/libreoffice_calc.svg": {
-      "sha256": "65fbdcda3f83f2b9bcd207449ee96891713bd93a5511304a291be2afd29f148a",
-      "size": 1283,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/libreoffice_calc.svg"
-    },
-    "app/src/main/assets/store-icons/libreoffice_impress.svg": {
-      "sha256": "799f3abba40d498ff67766b7bf2776fd9d3d9de367fd7e90ea6a38369eff309e",
-      "size": 1590,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/libreoffice_impress.svg"
-    },
-    "app/src/main/assets/store-icons/libreoffice_writer.svg": {
-      "sha256": "970ccdf16be181e13266f94b4ec3c2fe76e6846d4284151dd1f846ae7e4cece2",
-      "size": 1535,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/libreoffice_writer.svg"
-    },
-    "app/src/main/assets/store-icons/mousepad.svg": {
-      "sha256": "6af2a4728e5329af9b3b9acba1032fc6d919ac704fd4c6e5e366c7f76544d88d",
-      "size": 13699,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/mousepad.svg"
-    },
-    "app/src/main/assets/store-icons/mpv.svg": {
-      "sha256": "bf6082c81dcc8b8c6351326b53530f461258af9ca71c4642372654eba29c598f",
-      "size": 6774,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/mpv.svg"
-    },
-    "app/src/main/assets/store-icons/okular.svg": {
-      "sha256": "f049e5ddc1e7843ad55ae60f1873da793a8d6de2649fa37bd4c6a7a6288d3ff6",
-      "size": 19410,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/okular.svg"
-    },
     "app/src/main/assets/store-icons/osu-lazer.png": {
       "sha256": "30cf4df3fd76006b08a0bcb6a325fb2fdcf6a4371f77001da3c38cbce871bd51",
       "size": 448852,
       "source": "SpatialStudio/app/src/main/assets/store-icons/osu-lazer.png"
-    },
-    "app/src/main/assets/store-icons/papers.svg": {
-      "sha256": "8262ba8f8e9e588270146e50a393117d06766b8c18d663ce2db1b0c1a4c28575",
-      "size": 16364,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/papers.svg"
     },
     "app/src/main/assets/store-icons/pvz-fusion/original.ico": {
       "sha256": "34cd5aa27337a5fa83ad436c0c88e71074ce88cbaea4ab9108bff1abc12d76b7",
@@ -749,8 +699,8 @@
       "source": "SpatialStudio/app/src/main/assets/store-icons/sabbat-of-the-witch/original.ico"
     },
     "app/src/main/assets/store-icons/sources.json": {
-      "sha256": "8dfdcac23ecc208c1d5417e0715cee7cb1ed37ad7ecdf88a2e86dd62bb39b54b",
-      "size": 20231,
+      "sha256": "d0ccaecfd54a26579aa0db976771159b03eeb0dc40a293ec5ad3647812cd232b",
+      "size": 20253,
       "source": "SpatialStudio/app/src/main/assets/store-icons/sources.json"
     },
     "app/src/main/assets/store-icons/spatialstudio-files.svg": {
@@ -767,11 +717,6 @@
       "sha256": "aec40fbc5f528f5934f7709038ce600fdc7d7d72a33882bbf2ed23dc2a3dd9b8",
       "size": 876,
       "source": "SpatialStudio/app/src/main/assets/store-icons/spatialstudio-translation.svg"
-    },
-    "app/src/main/assets/store-icons/thunar.svg": {
-      "sha256": "f475521446244b0c30a39b04ddb8cc5cfed372507095abe9cad678823e9e5f39",
-      "size": 43894,
-      "source": "SpatialStudio/app/src/main/assets/store-icons/thunar.svg"
     },
     "app/src/main/assets/translation-icons/LICENSE-Apache-2.0.txt": {
       "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
@@ -909,8 +854,8 @@
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/ScreenshotSetting.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/SettingsPage.kt": {
-      "sha256": "1d8f00c224ec4f7946fab172ceecfe9a8ffaeaff566cebe33ab31587be11b93b",
-      "size": 35182,
+      "sha256": "46a1a251300a8cc0c3687867443d574ee8e3b50ba277d00119aa9d056b0beede",
+      "size": 42564,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/SettingsPage.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/SharedHomeArtwork.kt": {
@@ -1049,8 +994,8 @@
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/AppImageController.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/NavigationAppShortcuts.kt": {
-      "sha256": "b42aabd3df12eee474f18b6797676d3b0bff53a5442913125538d52f37f8e268",
-      "size": 18362,
+      "sha256": "22dcc463572de1f0d07f305f5cdd329cdf2c0a918c6c20bc3505e8ac736173a0",
+      "size": 18441,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/NavigationAppShortcuts.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/RunningWindows.kt": {
@@ -1064,28 +1009,28 @@
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/ShortcutButton.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreController.kt": {
-      "sha256": "0b3cb5a8653ecd5a6794228dbc748e2649e72503b1ebc1d307f910b2e907e4b1",
-      "size": 31548,
+      "sha256": "ce28dd3a05802b7fd3a60d2f57ba0ad3aa842f977098b61ea85717e58cc97a85",
+      "size": 32029,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/StoreController.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreDirectoryRepository.kt": {
-      "sha256": "92e61040888f37c02a3ac552fd38d6c311e9cc52fc83775f72da3d3c4d86dc04",
-      "size": 5139,
+      "sha256": "bbb0002fed04ed0fd758b339539871aa1b65072aadefb6484ba16e9750b8c04f",
+      "size": 5866,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/StoreDirectoryRepository.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreDirectoryUpdate.kt": {
-      "sha256": "66030a11938b9e5f6cda61ed325b65a3e9a2a003ee6ab05c93225ca9888719f0",
-      "size": 5386,
+      "sha256": "2b3820499c1df95828d3e5eb0dfc07ce705a071fc1a31bfb48751b5502762164",
+      "size": 5379,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/StoreDirectoryUpdate.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreIconDecoder.kt": {
-      "sha256": "f3d383edc0671b2e3ebd87a4d429f2842d6597d30697c86f20829545c8c26b71",
-      "size": 5975,
+      "sha256": "049d50b8af710ee94f99d54c7e89744e14a88427a90e6995ae78e4413ae15aa0",
+      "size": 6395,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/StoreIconDecoder.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreIcons.kt": {
-      "sha256": "cbf71bcb907d19004df44ac004e5fcc6844bf7225adf8ea784cb1e3a74e56e3f",
-      "size": 2022,
+      "sha256": "57b05fe411d6d36b7022258c54ce1b975d2809cf06552ab03c0daf254dbfa07c",
+      "size": 474,
       "source": "SpatialStudio/build/generated/appcenter-client/app/StoreIcons.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreIssuePrompts.kt": {
@@ -1104,8 +1049,8 @@
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/StoreLockRepairPrompt.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StorePages.kt": {
-      "sha256": "0d3f1b7f2de53f0aa4c408d680527a403589c6546a4eabd5e5b47de4ce2c0e02",
-      "size": 18050,
+      "sha256": "b2f1e72f10da417e8e6e6d1ee9f0b72c5aa7a6e21ff90f7aeea329721fc9acf6",
+      "size": 18505,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/StorePages.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreTransactions.kt": {
@@ -1114,8 +1059,8 @@
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/StoreTransactions.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreUi.kt": {
-      "sha256": "362764710399d821231fb17987af53c3f9604a9014f402f8c5d077bca453923a",
-      "size": 28985,
+      "sha256": "94e9a04c7144b29779b9d772124797d1e8ebfc22a052188f9b63043de8272158",
+      "size": 29127,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/store/StoreUi.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/content/store/StoreWineRecoveryPrompt.kt": {
@@ -1214,8 +1159,8 @@
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/platform/LinuxStartupWarmup.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/platform/MicrophoneAccess.kt": {
-      "sha256": "5f2564c96ca5114592c5b85e8656979741f230941f3574cbdf4e62a37aecfd57",
-      "size": 2493,
+      "sha256": "f0ef135a28524d0fb1052af52267189fa0e79359f27c04a46a89203f6b992ff3",
+      "size": 2892,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/platform/MicrophoneAccess.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/platform/PeerExecutable.kt": {
@@ -1244,13 +1189,13 @@
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/platform/ShortcutInstaller.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/platform/ShortcutOpenActivity.kt": {
-      "sha256": "ed4a1995675bf776bf002d7732cb8b27048cff4163502684290ef03b5c155245",
-      "size": 6063,
+      "sha256": "b27ccda7038a29167ecbd61885ad4492c03e29ef34d6f9ae2c8472e0bdfda3bd",
+      "size": 3873,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/platform/ShortcutOpenActivity.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/platform/SpatialApplication.kt": {
-      "sha256": "e2075e022cb7362ac3bbc891b7da87725c382ab447ce3574c84c44168a3e778b",
-      "size": 55024,
+      "sha256": "db95a623bc6ae1d5030e51288d6bdb84e7ec1bccde2e75ad6958f16ec1c5e58b",
+      "size": 57399,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/platform/SpatialApplication.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/platform/WindowNameController.kt": {
@@ -1284,8 +1229,8 @@
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/settings/DisplayLanguage.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/settings/SettingsRepository.kt": {
-      "sha256": "2ff6b5c00b561e76f4e0562d88b647186768f739e950086735364f6918606863",
-      "size": 30096,
+      "sha256": "765febc53d84ec24810769f0629dfc2fd34dd569517143562c0a8b1c2e1e00c6",
+      "size": 30970,
       "source": "SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/settings/SettingsRepository.kt"
     },
     "app/src/main/java/com/zkwz/spatialstudio/storage/AndroidFileAccess.kt": {
@@ -1304,13 +1249,13 @@
       "source": "SpatialStudio/app/build/runtimeJniLibs/arm64-v8a/libspatial_guestinit.so"
     },
     "app/src/main/jniLibs/arm64-v8a/libspatial_native.so": {
-      "sha256": "3aa954d9887667b5a5528faeee2988501dd2efb2527d597c1ae7af2285e72fa4",
-      "size": 6331424,
+      "sha256": "4d8905f208b75ff63a6d8cb1a6723848dfa27923167405cad11364dbcebf886c",
+      "size": 6331904,
       "source": "SpatialStudio/app/build/rustJniLibs/arm64-v8a/libspatial_native.so"
     },
     "app/src/main/jniLibs/arm64-v8a/libspatial_runtime.so": {
-      "sha256": "0b49ffba8d35764d34f1d3d47664a6e437502be4c6cb4f6797ed8da2077908fd",
-      "size": 150880,
+      "sha256": "8d26a88acf2ca9f96abdcded1f2457f263fe9f13855c6672e3d69f39b6e5ae48",
+      "size": 150896,
       "source": "SpatialStudio/app/build/runtimeJniLibs/arm64-v8a/libspatial_runtime.so"
     },
     "app/src/main/jniLibs/arm64-v8a/libxkbcommon.so": {
@@ -1358,120 +1303,10 @@
       "size": 7938,
       "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_adwaita_text_generic.png"
     },
-    "app/src/main/res/drawable-nodpi/store_chromium.png": {
-      "sha256": "dfd244e09f80c68d64bf3cc135df96ab4dcefde3a9221b722b1484a84f715f20",
-      "size": 27659,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_chromium.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_codex.png": {
-      "sha256": "1ff91ad6f119757c94191e6d3ed883b47eac8f9c577dabc324d9bbbe2a918443",
-      "size": 160298,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_codex.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_deepseek_harness.png": {
-      "sha256": "f6f48f1e28a1bc0fde00fc04a861115c0492d6204be11c8666cc17b3bf2d955e",
-      "size": 99156,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_deepseek_harness.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_evince.png": {
-      "sha256": "64eaf941763469b5a32a8359f9a527523f0b2661cd834aeb16d9f2c522b3d054",
-      "size": 13870,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_evince.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_firefox.png": {
-      "sha256": "124ca8054dd0abb6472787efe2aba980268406403cab9d7be291e001e2a3948b",
-      "size": 118529,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_firefox.png"
-    },
     "app/src/main/res/drawable-nodpi/store_foot.png": {
       "sha256": "b4d397e2478df18241eaef92aaa6ece85d4aba196ea68ed0fc046358f77b0053",
       "size": 11080,
       "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_foot.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_gimp.png": {
-      "sha256": "aaf7e63f072bf7a0a3bfbc3c7e196a75b64aee8fdeef782708af0cf9fc34ffe2",
-      "size": 31476,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_gimp.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_libreoffice_calc.png": {
-      "sha256": "66b4191682fb49710831ff20fd4433961658cc03acff586b7b0a7a81a44d5013",
-      "size": 39540,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_libreoffice_calc.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_libreoffice_impress.png": {
-      "sha256": "deb4e45725640f2aa1dac1e0340951a5f78b8b2aab1cc866a3f7fd0db47e2d70",
-      "size": 36745,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_libreoffice_impress.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_libreoffice_writer.png": {
-      "sha256": "a6c9188820e96a91b128fabfd17ba9947104f2d04ee90c855f81456e276da270",
-      "size": 45796,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_libreoffice_writer.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_moonlight.png": {
-      "sha256": "06c2fdb2fa7ad1e20603f23153789708f8e4649d957ced13dc0e3eb0d12b5696",
-      "size": 23493,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_moonlight.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_mousepad.png": {
-      "sha256": "d8218883c355410bae9bf187ea4133b2bcf019f9f81c4b5bd2e42fb3bf14e7c5",
-      "size": 20880,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_mousepad.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_mpv.png": {
-      "sha256": "5c1b1e9046b9ed4b7c3d5d4a878d504e6c9bebcbe9cb19ea2f044849b6d77e61",
-      "size": 54729,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_mpv.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_obsidian.png": {
-      "sha256": "0ce0f10af877ff6f336ba13e3c23aa6fec51f672b8607d4aaf3f54ae9b15be40",
-      "size": 35719,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_obsidian.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_okular.png": {
-      "sha256": "a61a146206c3d9df70fe6e3c946673c2c5963c0575ae245b6deae258ad37ba38",
-      "size": 30808,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_okular.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_osu.png": {
-      "sha256": "30cf4df3fd76006b08a0bcb6a325fb2fdcf6a4371f77001da3c38cbce871bd51",
-      "size": 448852,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_osu.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_papers.png": {
-      "sha256": "6e382b3c45d2abcfd2fa0d4c85f834b18dd2b821bb5f0550ca002df48ed5b942",
-      "size": 41450,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_papers.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_postman.png": {
-      "sha256": "76c3eb0c79f71dd50337b8cca2c3006ff0a5dd774fb18601ba8a9497574a4735",
-      "size": 10274,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_postman.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_pvz_fusion.png": {
-      "sha256": "76f5aa31e740346cfdaffae0aa6bef46036ebe1dbfd4340a490e8e30f82d0604",
-      "size": 74904,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_pvz_fusion.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_qq.png": {
-      "sha256": "528af132230a1a5bdc2bffe57bc6665b424c972a612daedb1399be759c503f05",
-      "size": 15756,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_qq.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_remmina.png": {
-      "sha256": "d169a131cf69905ce0cbd07713818f8d44dea6b1c25d508043ae6520901281cb",
-      "size": 49062,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_remmina.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_sabbat_of_the_witch.png": {
-      "sha256": "595219f52df68e472a1686da99b8524c8caa903ed74b3ecd4bb64501f92d1ad8",
-      "size": 79733,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_sabbat_of_the_witch.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_slacky.png": {
-      "sha256": "e9341948c7717e0c3dbbb4adc7db0bf92ba3959f137f4e5f0a00a77bc9d32763",
-      "size": 15652,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_slacky.png"
     },
     "app/src/main/res/drawable-nodpi/store_spatialstudio_files.png": {
       "sha256": "01381f0ffaeba1c1033add60fb037f5effb684f8df4b4d168e5bf4e2514a22c6",
@@ -1487,46 +1322,6 @@
       "sha256": "22ac10f327360f5d7e47d945d8c8c7cd2375ef0a0a190a99f4d9a69cc5d294dc",
       "size": 38739,
       "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_spatialstudio_translation.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_tabby.png": {
-      "sha256": "28055562b649cadf0c626fbf87387a9f62b713311a4317750469e9932aab6ccc",
-      "size": 37103,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_tabby.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_thunar.png": {
-      "sha256": "3b3ddc4d03fb10174e9cd852edfeaf8544cbf00927df0b6d944881d72f702711",
-      "size": 36450,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_thunar.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_typora.png": {
-      "sha256": "0d54bc6d4e471caa887a74da88afc1d424cdca97769f3f4c5fc0c05be76a781c",
-      "size": 59444,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_typora.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_vesktop.png": {
-      "sha256": "2247e41a8ab3384b4aed5b1b9f07acbebad2bc0ebd7e0aace6fa9b084a4cf1dc",
-      "size": 17060,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_vesktop.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_vscode.png": {
-      "sha256": "f61ab96b2d673dc8a4f69d65996fb3c46f513b04a72e1de92e954f65c0dac928",
-      "size": 79709,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_vscode.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_wechat.png": {
-      "sha256": "cfe2d26bdea25d218794e96b6e05eec5173311313f5e472bb23fd46384001a9d",
-      "size": 92968,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_wechat.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_wps_office.png": {
-      "sha256": "9aacc6e0136462ce08017602c4933dc29403d6f6d42195b3e932e72f61cb206d",
-      "size": 78209,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_wps_office.png"
-    },
-    "app/src/main/res/drawable-nodpi/store_zotero.png": {
-      "sha256": "83668c039474e48dec9bbfbe5c6c45ce31538f33a8125a4554d36ac5bc434e99",
-      "size": 74525,
-      "source": "SpatialStudio/app/src/main/res/drawable-nodpi/store_zotero.png"
     },
     "app/src/main/res/drawable/ic_prop_blackboard.xml": {
       "sha256": "0a6f6aaefe2129574c6818873adafb476820c2e31438df93fac97c1829d90ced",
@@ -1718,11 +1513,6 @@
       "size": 351,
       "source": "SpatialStudio/app/src/main/res/drawable/store_generic.xml"
     },
-    "app/src/main/res/drawable/store_image.xml": {
-      "sha256": "6190485275b9ddab2c4ac616253c6d96ba81f388853d9c028ae941e8f08566fd",
-      "size": 597,
-      "source": "SpatialStudio/app/src/main/res/drawable/store_image.xml"
-    },
     "app/src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png": {
       "sha256": "482d3ab17340bb1908258e3ca5d28c5a0fdbf17c7705f368cfaa60216515c884",
       "size": 291482,
@@ -1759,8 +1549,8 @@
       "source": "SpatialStudio/app/src/main/res/values-zh/guest_account.xml"
     },
     "app/src/main/res/values-zh/management_strings.xml": {
-      "sha256": "cccc16ec02932b8a2f7cc890e71ec8848611b5bbab1c665cb11437f05ab15576",
-      "size": 25848,
+      "sha256": "9cef9f828f8e0a5e8e8baccc1bf5488b65031c4ed2d9f96b98c345aa883e895f",
+      "size": 25592,
       "source": "SpatialStudio/app/src/main/res/values-zh/management_strings.xml"
     },
     "app/src/main/res/values-zh/onboarding_strings.xml": {
@@ -1787,6 +1577,11 @@
       "sha256": "a99384d6291ef795370e626aa68892d39cfe9e13e648878b0bbfcb70b97fe73c",
       "size": 6232,
       "source": "SpatialStudio/app/src/main/res/values-zh/status_strings.xml"
+    },
+    "app/src/main/res/values-zh/store_directory.xml": {
+      "sha256": "1ec03da9fa2b8faedb2c012e254933710d3b580a6c4d2b065cbd7c8b74953f3c",
+      "size": 150,
+      "source": "SpatialStudio/app/src/main/res/values-zh/store_directory.xml"
     },
     "app/src/main/res/values-zh/strings.xml": {
       "sha256": "a7aaf659d72045fc2891d287c8827d131f9f178db5fe4870511cb8072ea74ef6",
@@ -1839,8 +1634,8 @@
       "source": "SpatialStudio/app/src/main/res/values/guest_account.xml"
     },
     "app/src/main/res/values/management_strings.xml": {
-      "sha256": "25e886f036fb6158daf51513b331f01a912489ea793efd577876fd96e40153c2",
-      "size": 27332,
+      "sha256": "8ae9b593d45bb8c20e421f35e8b2e77db30459f7ecb7b1479108acc43a08c81b",
+      "size": 26996,
       "source": "SpatialStudio/app/src/main/res/values/management_strings.xml"
     },
     "app/src/main/res/values/onboarding_strings.xml": {
@@ -1867,6 +1662,11 @@
       "sha256": "5aa2c89abe433c4ec26cfa2c5fa1bf8847729e4233a77f21ed0d0a6ed38b086f",
       "size": 6553,
       "source": "SpatialStudio/app/src/main/res/values/status_strings.xml"
+    },
+    "app/src/main/res/values/store_directory.xml": {
+      "sha256": "ec253d211874aece5b63d6024c6991057b4fcd9332d3967d068a9c575bb65bd8",
+      "size": 170,
+      "source": "SpatialStudio/app/src/main/res/values/store_directory.xml"
     },
     "app/src/main/res/values/strings.xml": {
       "sha256": "484fc2ef5fb6b4c32b436145435d0256a029905e9fa950447ff841e673a7cff9",
@@ -1999,13 +1799,13 @@
       "source": "SpatialStudio/compositor-host/build.gradle.kts"
     },
     "compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/AudioSink.kt": {
-      "sha256": "88ad5e29a413c9e9124441de0fa7f91cd29b0b3926b158ae00b88a4d5a7697b6",
-      "size": 5933,
+      "sha256": "cb24f7f2b8907a9c797a49ce1c00f1f52584ee20fd608b5be21a3046899afabe",
+      "size": 8868,
       "source": "SpatialStudio/compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/AudioSink.kt"
     },
     "compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/CompositorHost.kt": {
-      "sha256": "49fe6b18126e22e209c2b88f5fdbea6877b2952436c471699b54895eda7af96a",
-      "size": 47018,
+      "sha256": "0c34062eaf11e6ac97689221963cb4a07d5af1d07e56b0b05659fa1e670e44a5",
+      "size": 47328,
       "source": "SpatialStudio/compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/CompositorHost.kt"
     },
     "compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/CompositorNative.kt": {
@@ -2019,8 +1819,8 @@
       "source": "SpatialStudio/compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/GuestDragState.kt"
     },
     "compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/MicrophoneSource.kt": {
-      "sha256": "e20f1830b47e8ea0fc35d38a765e5cb8fa4a7e213e4b9aad6a832a714f322b83",
-      "size": 4948,
+      "sha256": "3c229225160eb3b3497a35b38af7a46b82945ff469a306314d00f38429491be6",
+      "size": 11512,
       "source": "SpatialStudio/compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/MicrophoneSource.kt"
     },
     "compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/NativeWindowObservation.kt": {
@@ -2069,8 +1869,8 @@
       "source": "SpatialStudio/diagnostics/src/main/kotlin/com/zkwz/spatialstudio/diagnostics/Sanitizer.kt"
     },
     "diagnostics/src/main/kotlin/com/zkwz/spatialstudio/diagnostics/Schema.kt": {
-      "sha256": "261c954503f957bcefd3845c7c898c252686f1eaa308c62b4df126c26ef80b96",
-      "size": 4868,
+      "sha256": "ae3ea2afff3f456b86bc63bef5b8745c3065b2939548ef0e060bd0d55daa9a77",
+      "size": 4917,
       "source": "SpatialStudio/diagnostics/src/main/kotlin/com/zkwz/spatialstudio/diagnostics/Schema.kt"
     },
     "diagnostics/src/main/kotlin/com/zkwz/spatialstudio/diagnostics/Sink.kt": {
@@ -2244,8 +2044,8 @@
       "source": "SpatialStudio/package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/ApplicationBundle.kt"
     },
     "package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/CandidateProfiles.kt": {
-      "sha256": "fb430253123929302a6c5f682f4edb0d5d8524f282fa4e0aa36fa15325d8bb89",
-      "size": 3421,
+      "sha256": "6bd7f0c73118a0cbdca3caf5580c83279bce8d24abe48e684fe298d211db6741",
+      "size": 3458,
       "source": "SpatialStudio/package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/CandidateProfiles.kt"
     },
     "package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/PackageClient.kt": {
@@ -2274,13 +2074,13 @@
       "source": "SpatialStudio/package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/PackageResponseReader.kt"
     },
     "package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/ProjectRepository.kt": {
-      "sha256": "54e75387357e70989bf92394e47fbf3af0409c4cfd1dc875fb874817225d8e2a",
-      "size": 30391,
+      "sha256": "67a99fc66884f8c729c4312e2f14a27f2788475c25693109070ad0fbbead3795",
+      "size": 30511,
       "source": "SpatialStudio/package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/ProjectRepository.kt"
     },
     "package-manager/src/main/resources/candidate-apps.json": {
-      "sha256": "f3623624898fb23052121a8173ad6e792f8cb6cf12af5823e4256348424fbd71",
-      "size": 18406,
+      "sha256": "12270f75f3f2b06e68e85ee65565c48a579fabff5fefa7c5c51488ba5733388a",
+      "size": 12337,
       "source": "SpatialStudio/build/generated/appcenter-client/package-manager/candidate-apps.json"
     },
     "reproduction/SpatialStudio/codec-bridge/src/main/c/codec_pixels.c": {
@@ -2444,8 +2244,8 @@
       "source": "native/crates/guest-init/src/appimage/tests.rs"
     },
     "reproduction/native/crates/guest-init/src/exec_helpers.rs": {
-      "sha256": "52c76be492f568d036cebcedb5b9b47170fca0ac2fa0211ed64eaa54069a8913",
-      "size": 10133,
+      "sha256": "bfd155442bf3e1c0c39d35226c00ff566e57afd4779d348b363582e95c287bb2",
+      "size": 10046,
       "source": "native/crates/guest-init/src/exec_helpers.rs"
     },
     "reproduction/native/crates/guest-init/src/host_open.rs": {
@@ -2514,8 +2314,8 @@
       "source": "native/crates/host-renderer/src/backend_impl.rs"
     },
     "reproduction/native/crates/host-renderer/src/device.rs": {
-      "sha256": "299279e6630887852164743ee34187bb0183ae6453c464966a37bd5986dbbc29",
-      "size": 3232,
+      "sha256": "511c65f4bf66d8f228e6bab8588604cf6341edb7f7cc530c11597260468779f5",
+      "size": 3225,
       "source": "native/crates/host-renderer/src/device.rs"
     },
     "reproduction/native/crates/host-renderer/src/dmabuf_sync.rs": {
@@ -2634,8 +2434,8 @@
       "source": "native/crates/rootfs-extract/Cargo.toml"
     },
     "reproduction/native/crates/rootfs-extract/src/lib.rs": {
-      "sha256": "e50882d80cce812134ff6d722cbbcf22d355e0bd3ef22fd01008e23c06c935ed",
-      "size": 19598,
+      "sha256": "7cc1f85b25495b876772957ef1f6aa7a02f2ccebdf6b59817402360e9659a4e7",
+      "size": 19574,
       "source": "native/crates/rootfs-extract/src/lib.rs"
     },
     "reproduction/native/crates/rootfs-extract/tests/extract.rs": {
@@ -2759,8 +2559,8 @@
       "source": "native/crates/wayland-core/src/selection_transfer.rs"
     },
     "reproduction/native/crates/wayland-core/src/state.rs": {
-      "sha256": "5d5112c4080306292464b235f5dfdecd2291637d625bfa7a0a969870870b0505",
-      "size": 124281,
+      "sha256": "a860cdf4da3c732c32a553e84589a57202f587e8e0966893439a61caf98d6262",
+      "size": 124691,
       "source": "native/crates/wayland-core/src/state.rs"
     },
     "reproduction/native/crates/wayland-core/src/stop_barrier.rs": {
@@ -2959,8 +2759,8 @@
       "source": "native/rust-toolchain.toml"
     },
     "reproduction/native/v4l2-codec/README.md": {
-      "sha256": "210043bf0e489a862aa81b132a7aff90c138bd0ca68d19a0275a138c5fd2a53a",
-      "size": 11272,
+      "sha256": "db47c587d2052d0f10a55d5473ec28f1655443abef21d1f7fcd36b7a936a11bb",
+      "size": 11226,
       "source": "native/v4l2-codec/README.md"
     },
     "reproduction/native/v4l2-codec/build-in-arch.sh": {
@@ -3064,8 +2864,8 @@
       "source": "scripts/guest-audio/media-session.conf"
     },
     "reproduction/scripts/guest-audio/microphone.c": {
-      "sha256": "e5469fecc55dd0e231fe28893465899d40ffec8690b813e2045655a1ca6541dd",
-      "size": 4365,
+      "sha256": "1404db3ec9abe93a7c3a8428b9f1f89fea619c5fab3534f317b4cf1f22c96b55",
+      "size": 6229,
       "source": "scripts/guest-audio/microphone.c"
     },
     "reproduction/scripts/guest-audio/packages.json": {
@@ -3074,13 +2874,13 @@
       "source": "scripts/guest-audio/packages.json"
     },
     "reproduction/scripts/guest-audio/pipewire.conf": {
-      "sha256": "6df6d506f375bc415eeb1585c560ebcb442285c04bcab714b6228f4b591619b2",
-      "size": 1478,
+      "sha256": "e3f34513db7ed9d4b9423a5ae2668a354a8aeb34502511e9a909968be1fc45b5",
+      "size": 1972,
       "source": "scripts/guest-audio/pipewire.conf"
     },
     "reproduction/scripts/guest-audio/prepare.py": {
-      "sha256": "c2769be09b8ddb4c448d33cfad52ab7a52cba0bb81df37797a6760e95ebd8052",
-      "size": 7126,
+      "sha256": "c6be20490e02d6bc99dba96e6761c3c722db3c89d2302383b3b4473798886172",
+      "size": 7144,
       "source": "scripts/guest-audio/prepare.py"
     },
     "reproduction/scripts/guest-audio/ready.c": {
@@ -3089,8 +2889,8 @@
       "source": "scripts/guest-audio/ready.c"
     },
     "reproduction/scripts/guest-audio/session.sh": {
-      "sha256": "c7e8cc34c4ebfffb44e34b1a2ff988cc7f99bc411d64017cb8d49297416c65bb",
-      "size": 1097,
+      "sha256": "7d203ddd204fcf6f94dc0b882438c800a1f148123990464086af51156a6835a4",
+      "size": 1275,
       "source": "scripts/guest-audio/session.sh"
     },
     "reproduction/upstream/patches/smithay/0001-egl-load-libegl-so-on-android.patch": {
@@ -3124,7 +2924,7 @@
       "source": "upstream/patches/usvg/0001-author-important-cascade.patch"
     },
     "reproduction/versions/manifest.json": {
-      "sha256": "a58222cad9aad109cf1dbe89ad11e97be033ff9299478f112d1be176ac097132",
+      "sha256": "1885c4632b64b6f968d9362fb503e3d64edaa46ba615122ad68c1fe2ef013877",
       "size": 18946,
       "source": "versions/manifest.json"
     },
@@ -3278,10 +3078,10 @@
       "size": 808,
       "source": "SpatialStudio/runtime-supervisor/src/main/AndroidManifest.xml"
     },
-    "runtime-supervisor/src/main/assets/guest-audio/7e7e54bb41e4a64fa273.zip": {
-      "sha256": "d9e33a0c01b1749b0adf2faf9b13e5cbdc49e0e4391b51792e5f09e5f092ac2f",
-      "size": 4725441,
-      "source": "SpatialStudio/runtime-supervisor/build/generated/guest-audio/guest-audio/7e7e54bb41e4a64fa273.zip"
+    "runtime-supervisor/src/main/assets/guest-audio/a1b5f423ed27fe150997.zip": {
+      "sha256": "1bed2288e51233b52248fecc2164bff2ce097b22f3907d06504fef58a2ed5f02",
+      "size": 4959858,
+      "source": "SpatialStudio/runtime-supervisor/build/generated/guest-audio/guest-audio/a1b5f423ed27fe150997.zip"
     },
     "runtime-supervisor/src/main/assets/guest-preloads/wps-popup.so": {
       "sha256": "3f991aa736b72bba7f66067de46e1e37019bd660965892f17be68059896481ba",
@@ -3324,8 +3124,8 @@
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/CredentialProtocol.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAppLauncher.kt": {
-      "sha256": "80a72262f1209ab7184c2ddc9d741889b80370c3537ba2aa805cb3f848b4b614",
-      "size": 26629,
+      "sha256": "fb091c4a73f1ed9933ac3c40a9c04fbe311b6ce85b8f0a633e600cd57ee3d611",
+      "size": 26960,
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAppLauncher.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAudioComponent.kt": {
@@ -3364,8 +3164,8 @@
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestFontConfiguration.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestImeSession.kt": {
-      "sha256": "36fc256c4bcb9a28eca77d9398f47202b76f187975eb36d97ee103d0429df86b",
-      "size": 11426,
+      "sha256": "18f9fc4480cb3709ff6cb548e42e9960c66d5bbb403b1952c709b9a3c40eeb87",
+      "size": 11636,
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestImeSession.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestLocaleConfiguration.kt": {
@@ -3434,8 +3234,8 @@
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/MprisSession.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/PipeWireRuntime.kt": {
-      "sha256": "487676ae702796969a4124615dd68a55dbc242355faf3882c14b32fcc663a37b",
-      "size": 712,
+      "sha256": "0f16742f972fa2e09f78891cb09cd57110b1ecd3c99988942b4221e7eef702f3",
+      "size": 754,
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/PipeWireRuntime.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/ProjectDownloadCaches.kt": {
@@ -3714,8 +3514,8 @@
       "source": "SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/LinuxGuestDrag.kt"
     },
     "spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/LinuxImeView.kt": {
-      "sha256": "1def05e2613b49d2abf8a03b22fc3042c0c96108451a8ad5aafe9dc323e12c7d",
-      "size": 29704,
+      "sha256": "e2f3f0a8099c4c2ee05a6077ed9e0be07352651d4624f9a346206abcd1d287ca",
+      "size": 32908,
       "source": "SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/LinuxImeView.kt"
     },
     "spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/LinuxInput.kt": {
@@ -3729,8 +3529,8 @@
       "source": "SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/LinuxLoadingView.kt"
     },
     "spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/LinuxSurfaceSink.kt": {
-      "sha256": "6c5d1d6f16e139bf40ba9fe3d902f4ff3ef1cf14b98d647f9eb4e2da35b0d6fe",
-      "size": 6109,
+      "sha256": "48a36c4f5c7cd8b6d7a25643a5115a938dbd46488da327cceaa1e0ae51c7aff7",
+      "size": 6130,
       "source": "SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/LinuxSurfaceSink.kt"
     },
     "spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/LinuxWindowSizingState.kt": {
@@ -4474,8 +4274,8 @@
       "source": "SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ModelHover.kt"
     },
     "spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ModelImeEndpoint.kt": {
-      "sha256": "4f56a885d4361dfbf89a9e5d11936103192482f35703d57a89f11584b9203598",
-      "size": 2639,
+      "sha256": "5a470c8102bd34cc5ecf06d8a1656f761b03cae09d1ee4470960680552f9fa92",
+      "size": 2653,
       "source": "SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ModelImeEndpoint.kt"
     },
     "spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ModelKeyboard.kt": {
@@ -4589,8 +4389,8 @@
       "source": "SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ModelUiRendering.kt"
     },
     "spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ModelWindow.kt": {
-      "sha256": "d9af1a4cad3062628671dfbf8b856390f4b9a3dc36153f3b4d8ac8cadf8afb62",
-      "size": 102251,
+      "sha256": "0266494ce372e0452c2a5fffab2a6e3e239c89e2de78a522a25d208b6cfa231c",
+      "size": 102997,
       "source": "SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ModelWindow.kt"
     },
     "spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ModelWindowLayers.kt": {
@@ -5874,8 +5674,8 @@
       "source": "SpatialStudio/translation/src/main/kotlin/com/zkwz/spatialstudio/translation/TranslationService.kt"
     }
   },
-  "prebuiltCommit": "59d88a766a66cefc9c93d9b441e8164559eb088b",
-  "sourceCommit": "59d88a766a66cefc9c93d9b441e8164559eb088b",
+  "prebuiltCommit": "86b8ab00b91fc29dc20202736db667fed98a01b1",
+  "sourceCommit": "fbfab35b208338b8851e4f7883f5865ef2217cac",
   "submodules": {
     "smithay": "96e0fa2652a075a8b83691d8e0ff12faeebf1f14"
   },

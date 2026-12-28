@@ -120,6 +120,6 @@ class StoreDirectoryUpdate internal constructor(
     }
 
     private companion object {
-        const val CHECK_INTERVAL_MILLIS = 5 * 60 * 1000L
+        const val CHECK_INTERVAL_MILLIS = 30_000L
     }
 }

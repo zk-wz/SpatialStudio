@@ -68,6 +68,11 @@ class GuestImeSession(
     private var qt: LocalSocket? = null
     @Volatile private var replies: Channel<JSONObject>? = null
 
+    fun deleteQt(epoch: Long, before: Int, after: Int) {
+        replies?.trySend(JSONObject().put("v", 1).put("epoch", epoch).put("op", "delete")
+            .put("before", before).put("after", after))
+    }
+
     fun sendQt(epoch: Long, text: String, cursor: Int?) {
         replies?.trySend(JSONObject().put("v", 1).put("epoch", epoch)
             .put("op", if (cursor == null) "commit" else "preedit").put("text", text).put("cursor", cursor))

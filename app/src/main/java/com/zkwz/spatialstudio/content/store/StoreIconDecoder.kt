@@ -43,6 +43,17 @@ class StoreIconDecoder(
         return bitmap
     }
 
+    internal fun decodeDirectory(png: String, targetPx: Int): Bitmap? {
+        val key = "ota:$targetPx:$png"
+        memory.get(key)?.let { return it }
+        val bytes = try { java.util.Base64.getDecoder().decode(png) }
+            catch (_: IllegalArgumentException) { return null }
+        return decodeBytes(bytes, targetPx)?.also {
+            it.prepareToDraw()
+            memory.put(key, it)
+        }
+    }
+
     private fun resourceKey(resourceId: Int, targetPx: Int) = "apk:$resourceId@$targetPx"
 
     // An already-decoded APK icon can be displayed on the first composition without I/O.

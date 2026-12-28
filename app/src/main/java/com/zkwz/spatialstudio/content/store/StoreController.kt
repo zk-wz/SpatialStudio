@@ -362,6 +362,22 @@ class StoreController(
             listOfNotNull(service.resolve(path, desktopId, prepare = provisioner::ensureProvisioned))
         }?.firstOrNull()
 
+    private fun installationProfile(item: StoreItemSnapshot): com.zkwz.spatialstudio.pkgman.CandidateProfile? {
+        val local = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
+            it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
+        }
+        val directory = item.installationProfile?.let {
+            com.zkwz.spatialstudio.pkgman.CandidateProfiles.fromDirectory(org.json.JSONObject(it))
+        }?.takeIf {
+            it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
+        }
+        return when {
+            local == null -> directory
+            directory == null -> local
+            else -> local.copy(extraPackages = directory.extraPackages)
+        }
+    }
+
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return
         if (catalog.store.value.discover.none { it.source == com.zkwz.spatialstudio.catalog.StoreSource.DOWNLOAD &&
@@ -370,9 +386,7 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.INSTALL,item,"应用不在当前项目分发目录中")
             return
         }
-        val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
-            it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
-        }
+        val profile = installationProfile(item)
         val directory = projectRepository?.currentCatalog
         fun install() = transactions.plan(StoreTxState.Kind.INSTALL, item, directory) {
             val names = profile?.let(com.zkwz.spatialstudio.pkgman.CandidateProfiles::installationPackages)
@@ -472,9 +486,7 @@ class StoreController(
     private suspend fun openSuspend(item: StoreItemSnapshot, reinitializeWine: Boolean): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
-        val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
-            it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
-        }
+        val profile = installationProfile(item)
         val prerequisites = profile?.installationRequirements.orEmpty()
         if (prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(prerequisites, item.name, item.appId) != true)
             return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY)

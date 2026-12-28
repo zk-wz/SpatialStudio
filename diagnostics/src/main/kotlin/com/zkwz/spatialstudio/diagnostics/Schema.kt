@@ -3,7 +3,7 @@ package com.zkwz.spatialstudio.diagnostics
 /**
  * Unified structured-log schema, component names, and event names.
  *
- * JSON event keys (camelCase), as defined by docs/progress/phases/phase-1.md §4:
+ * JSON event keys (camelCase). Device evidence: docs/evidence/baseline/logging.md.
  * timestampMono, timestampWall, sessionId, component, level, event,
  * windowId, launchId, pid, durationMs, result, errorCode, fields.
  * Readers MUST ignore unknown keys (forward compatibility).
@@ -29,6 +29,7 @@ enum class Component(val id: String) {
  */
 object Events {
     const val MICROPHONE = "microphone"
+    const val AUDIO_PLAYBACK = "audio_playback"
     const val SHARED_HOME_ARTWORK = "shared_home_artwork"
     const val SPATIAL_ENVIRONMENT = "spatial_environment"
     const val WORKSPACE_PRESENTATION = "workspace_presentation"
