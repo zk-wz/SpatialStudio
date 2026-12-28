@@ -11,10 +11,10 @@
 
 ## 2.2 命令行环境
 
-- [默认构建](../../README.zh-CN.md#首次配置)由 SBK 管理容器工具链、SDK/NDK 和缓存，不要求宿主安装 Android SDK 或 pacman。仅已配齐工具链的 Linux 主机使用[自部署](../guides/CONFIGURATION.md#全局编译工具链)。不要直接改容器内的源码副本或快照。
+- [日常构建](../../README.zh-CN.md#构建与验证)在当前宿主的仓库根执行。Windows 用 PowerShell，Linux 用 Bash；默认复用同一 Docker 引擎上的 `sbk-builder`，不要求宿主安装 Android SDK 或 pacman。仅 Linux 可选择[原生工具链](../guides/CONFIGURATION.md#全局编译工具链)。不要直接改容器内的源码副本或快照。
 - ARM 编译输入按 `spatial-build.toml` 获取；日常构建不制作 rootfs、环境补丁或应用合集，不修改宿主包数据库或密钥环。
 - 本机覆盖项从 `spatialstudio.local.toml` 读取，标准工具链环境变量与 PATH 用于全局自动发现，Git 只分发参考配置。不得硬编码机器路径、设备序列号或 ADB 地址/端口；业务配置不得使用散落环境变量绕过 schema。
-- [设备连接](../guides/CONFIGURATION.md#adb-连接)由宿主提供。WSL2 使用 Windows USB 时走 SBK 的 `wsl-adb`，不改防火墙。正式入口禁止调用 Windows PowerShell 或 `cmd.exe`。
+- [设备连接](../guides/CONFIGURATION.md#adb-连接)由宿主提供。仅从 WSL2 使用 Windows USB 时走 SBK 的 `wsl-adb`，不改防火墙。Linux 脚本禁止调用 Windows PowerShell 或 `cmd.exe`。
 - 后台脚本使用绝对工具路径或自行探测，不依赖交互终端的 PATH。
 - 浏览器自动验证显式使用无头模式（如 `headed: false`），不以有界面浏览器或图形包装器作为失败回退，不为浏览器验证安装宿主图形库。关闭标签页后须核对本轮启动的浏览器进程已退出；遗留进程只按核实的实例/PID关闭，不批量终止用户浏览器。
 

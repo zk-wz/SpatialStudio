@@ -1,10 +1,10 @@
 # SpatialStudio 本机配置
 
-所有命令从项目根目录的 WSL2/Linux Bash 执行，相对路径以项目根目录为基准。应用中心的地址、端口和证书配置见 [APP-CENTER.md](APP-CENTER.md)。
+从仓库根目录运行，路径以仓库根为基准。Windows 用 PowerShell 调用 `python sbk`，Linux 用 Bash 调用 `./sbk`。下文 `./sbk` 示例在 Windows 替换前缀即可，单独的 `.sh` 脚本是 Linux 入口。应用中心的地址、端口和证书配置见 [APP-CENTER.md](APP-CENTER.md)。
 
 ## 首次配置
 
-按[首次配置](../../README.zh-CN.md#首次配置)选择 Docker 或原生 Linux 构建。设备操作用宿主 PICO CLI 和 ADB。仅在自部署、非标准服务端口或本地应用中心等场景复制参考配置；已有 `spatialstudio.local.toml` 时直接编辑，避免覆盖本机设置。
+按[构建与验证](../../README.zh-CN.md#构建与验证)选择一条命令。普通 Docker 构建不需要 `spatialstudio.local.toml`。仅在 Linux 自部署、非标准服务端口或本地应用中心等场景复制参考配置；已有文件时直接编辑，避免覆盖本机设置。
 
 ```bash
 cp spatialstudio.local.example.toml spatialstudio.local.toml
@@ -16,7 +16,20 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 ./scripts/config-linux.sh validate
 ```
 
-脚本读取不提交的 `spatialstudio.local.toml`。设备操作统一通过 `scripts/adb-linux.sh`，本机差异不要写进公共脚本。
+Linux 脚本读取不提交的 `spatialstudio.local.toml`。本机差异不要写进公共脚本。
+
+## Docker 构建
+
+Windows 和 Linux 都使用 Docker 的 Linux 容器。确认当前 Docker 引擎可用，首次按提示只共享构建所需目录，不必共享仓库的父目录。SBK 临时挂载源码进行增量同步，编译使用 Volume 中的工作区，宿主只接收导出产物。
+
+| 情况 | 操作 |
+| --- | --- |
+| 已有同版 Builder，运行中或已停止 | 直接执行日常构建，SBK 会复用或启动它。切换项目不需要 `init`。 |
+| 从未初始化 | 确认 Docker context 正确，再按首页运行一次 `init`。宿主不另装 SDK。 |
+| 版本冲突 | 用 `./sbk status` 对照 [kit](../../spatial-build.toml)。先确认其它项目使用的版本，不自行改锁或删除容器。 |
+| 需要确认空间占用 | 用 `./sbk usage` 看大小，`./sbk workspaces` 对应检出，`./sbk volumes` 看本项目路径。 |
+
+同一引擎的可信项目共享 SDK、NDK、Gradle、Cargo 和 Debug 密钥；工作区和编译产物按检出隔离。`./sbk stop` 会移除共享容器，不是暂停。只有明确要切换版本时才按 [SBK 容器管理](https://github.com/zk-wz/SpatialBuildKit#容器与缓存)操作。不要清空共享卷或重新生成签名。
 
 ## 配置项
 
@@ -31,11 +44,11 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 
 ## 全局编译工具链
 
-原生 Linux 可按 [SBK 的 Linux 宿主依赖清单](https://github.com/zk-wz/SpatialBuildKit#按需配置)准备系统工具和 JDK 17，再用 `./sbk --local init` 安装用户级工具链。已有匹配工具链时可直接配置下列路径。`--local` 放在子命令前，不启动 Docker。
+原生 Linux 可按 [SBK 的 Linux 宿主依赖清单](https://github.com/zk-wz/SpatialBuildKit#linux-原生工具链)准备系统工具和 JDK 17，再用 `./sbk --local init` 安装用户级工具链。已有匹配工具链时可直接配置下列路径。`--local` 放在子命令前，不启动 Docker。
 
-以下仅用于非容器自部署。`./sbk --local debug` 需要 JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370、Rust 1.100.1 和 `versions/manifest.json` 中的工具；安装 GNU AArch64 交叉编译器、wayland-scanner 和 wayland-protocols 后不需要 pacman。Android SDK 按可选 `toolchain.android_sdk`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android info sdk` 的顺序解析；没有 Android CLI 时尝试 `~/Android/Sdk`。NDK 优先使用可选 `toolchain.android_ndk` 或标准 NDK 环境变量，否则优先定位锁定版本。JDK 使用可选 `toolchain.java_home`、`JAVA_HOME` 或 PATH 中 `javac` 所属安装。
+以下仅用于非容器自部署。`./sbk --local debug checkModuleBoundaries` 需要 JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370、Rust 1.100.1 和 `versions/manifest.json` 中的工具；安装 GNU AArch64 交叉编译器、wayland-scanner 和 wayland-protocols 后不需要 pacman。SBK 使用 `SBK_LOCAL_HOME`（默认 `~/.local/share/spatialbuildkit`），优先使用已配置的 `ANDROID_HOME`、`ANDROID_NDK_HOME`、`CARGO_HOME` 和 `RUSTUP_HOME`。
 
-自部署复用 `~/.gradle` 中的 Wrapper、Android/PICO Maven 制品，以及全局 Rust/Cargo、Meson/Ninja 和 Zig；已有 `GRADLE_USER_HOME`、`CARGO_HOME`、`RUSTUP_HOME` 保持有效。项目 bootstrap 不安装 Android/PICO CLI 或局部 skill，不改全局 skill 配置。PICO CLI 及插件按下节单独准备。缺失 Zig 时将锁定版本安装到用户数据目录，并通过 `~/.local/bin/zig` 共享。
+不经 SBK 直接使用 Linux 脚本时，Android SDK 按可选 `toolchain.android_sdk`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android info sdk` 的顺序解析；没有 Android CLI 时尝试 `~/Android/Sdk`。NDK 优先使用可选 `toolchain.android_ndk` 或标准 NDK 环境变量，否则优先定位锁定版本。JDK 使用可选 `toolchain.java_home`、`JAVA_HOME` 或 PATH 中 `javac` 所属安装。复用 `GRADLE_USER_HOME`（默认 `~/.gradle`）中的 Wrapper 和 Android/PICO Maven 制品。
 
 `./scripts/test-package-pages-linux.sh` 和 `./scripts/fetch-guest-base-linux.sh` 使用非 root Docker 容器，不需要宿主 pacman、Android SDK 或本机配置。前者离线测试容器 libalpm；后者仅供[初始补丁维护](PATCH-AND-APK-BUILD.md#固定基础rootfs)，不属于日常构建。已有本机配置请移除旧的 `[windows.xserver]` 表，保留独立的 `[windows.network]`。
 
@@ -83,14 +96,8 @@ scripts/spatial-build.sh debug checkModuleBoundaries
 
 ## ADB 连接
 
-`./sbk adb` 和 `scripts/adb-linux.sh` 默认用宿主 PATH 中的 `adb`，也可用 `ADB_PATH` 覆盖。Linux 原生 USB 使用 Platform Tools；WSL 若由 Windows 持有 USB，在 WSL PATH 中将 SpatialBuildKit 的 `wsl-adb` 安装为 `adb`，并提供 `adb.exe`。不需要添加 USB 设备节点、改防火墙或重启 ADB。应用中心专用的 `windows.network.loopback_relay_executable` 仅在确实需要跨宿主回环转发时配置。
+Windows 用 `python sbk adb`，Linux 用 `./sbk adb` 或 `scripts/adb-linux.sh`，均由宿主提供 Platform Tools，默认从 PATH 查找 `adb`，也可设置 `ADB_PATH`。构建容器不接管 USB。仅从 WSL 访问 Windows 持有的 USB 时，才在 WSL PATH 中将 SpatialBuildKit 的 `wsl-adb` 安装为 `adb` 并提供 `adb.exe`。不需要添加 USB 设备节点、改防火墙或重启 ADB。应用中心专用的 `windows.network.loopback_relay_executable` 仅在确实需要跨宿主回环转发时配置。
 
 ### 检查连接
 
-配置完成后检查设备：
-
-```bash
-./scripts/adb-linux.sh devices -l
-```
-
-列表为空时，运行 `./scripts/adb-linux.sh server-status` 查看服务端的 `os`。由 Windows 持有 USB 时应显示 Windows。若显示 Linux，检查 WSL 中的 `adb` 是否为 SpatialBuildKit 的 `wsl-adb`，以及 Windows 的 ADB 端口是否被 WSL 转发到 Linux 服务。加载 `scripts/lib/linux-common.sh` 后仍优先使用宿主 PATH 中的客户端，SDK 的 Platform Tools 作为后备。设备显示 `unauthorized` 时在头显上允许调试。
+使用[对应宿主的命令](../../README.zh-CN.md#debug-真机)查看设备。显示 `unauthorized` 时在头显上允许调试。列表为空时，Windows 用 `python sbk adb server-status`，Linux 用 `./scripts/adb-linux.sh server-status` 查看服务端的 `os`。只有 WSL 借用 Windows USB 时才需要检查 `wsl-adb` 路由及 ADB 端口是否被转发给 Linux 服务。加载 `scripts/lib/linux-common.sh` 后仍优先使用宿主 PATH 中的客户端，SDK 的 Platform Tools 作为后备。

@@ -22,12 +22,12 @@ Apply the linked rules relevant to the task. Module instructions never grant per
 
 ## Build and delivery
 
-Run Linux or WSL2 Bash at the repository root. Use `spatialstudio.local.toml` for machine settings and `scripts/adb-linux.sh` for device access. The Android project lives in `SpatialStudio/`. See [first-time setup](README.md#first-time-setup).
+Use the [repository root](README.md#first-time-setup), not `SpatialStudio/`. Windows + Docker: `python sbk debug checkModuleBoundaries` (PowerShell with uv: `& (uv python find 3.12) sbk debug checkModuleBoundaries`); Linux + Docker: `./sbk debug checkModuleBoundaries`; native Linux: `./sbk --local debug checkModuleBoundaries`. Do not switch Windows to WSL. Reuse `sbk-builder`: `debug` starts it if stopped. Only initialize a missing builder on a running engine. Report mismatched pins; do not recreate containers, clear volumes or change locks.
 
 | Scope | Action |
 | --- | --- |
 | Documentation only | Check paths, anchors, document lengths, and directory counts. Run `python3 scripts/check_todos.py` for changes to task lists. No APK build or device operations. |
-| APK changes | Run module-specific static checks and `./sbk debug checkModuleBoundaries` (Docker) or `./sbk --local debug checkModuleBoundaries` (native Linux). Confirm this build exported `tmp/sbk/app-debug.apk`, then run `./scripts/install-linux.sh --configuration Debug --no-launch`. For a [direct native build](docs/guides/CONFIGURATION.md), specify this build's APK with `--apk`. |
+| APK changes | Run module-specific static checks and the build above. Confirm this build exported `tmp/sbk/app-debug.apk`, then [install without launching](README.md#installing-on-a-headset). For a [direct native build](docs/guides/CONFIGURATION.md#原生脚本构建), specify this build's APK with `--apk`. |
 | Build or CI changes | Read [GitHub Actions](docs/guides/VIBELAB.md#github-actions). Update `producer_inputs`, snapshot mappings, and final APK inspection together. Check new Guest headers and linked libraries against the [pinned ARM sysroot](docs/guides/PATCH-AND-APK-BUILD.md). |
 | Authorized push | Track Android Actions build and package inspection for the pushed SHA. Report the first error or an unfinished run. Local Debug success is not CI evidence. |
 

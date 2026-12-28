@@ -16,7 +16,7 @@
 
 ## 选一条最短验证路径
 
-从仓库根运行。下面使用 Docker 形式；原生 SBK 在子命令前加 `--local`。首次构建后，SBK 才能复用相同快照和编译输入。完全不用 SBK 时按[原生脚本构建](CONFIGURATION.md#原生脚本构建)自行准备输入，并用 `--apk` 指向本次 Gradle 产物。
+从仓库根按[构建与验证](../../README.zh-CN.md#构建与验证)选定宿主。下文用 Linux + Docker 举例；Windows + Docker 把 `./sbk` 换成 `python sbk`，Linux 原生在子命令前加 `--local`。`exec` 中的 Bash 命令在所选构建环境执行。完全不用 SBK 时按[原生脚本构建](CONFIGURATION.md#原生脚本构建)自行准备输入，并用 `--apk` 指向本次 Gradle 产物。
 
 ### 窗口与桌面
 

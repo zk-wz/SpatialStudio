@@ -21,7 +21,7 @@
 | [test-package-requests-linux.sh](../../../scripts/test-package-requests-linux.sh) | 帧边界、输入预算、字段类型与请求语料，包含 C 和 Python 侧的解析对照。 | 请求解析与事务提交分开验收。 |
 | [test-package-pages-linux.sh](../../../scripts/test-package-pages-linux.sh) | 容器内用真实 libalpm、libarchive 和生产 C 路径检查分页、计划、数据库状态、锁、损坏元数据与请求分发。 | 使用隔离的数据库和测试文件，不是实际 ARM 包安装。 |
 
-分页脚本通过 [run-arch-linux.sh](../../../scripts/run-arch-linux.sh) 进入非 root 的 Arch 构建容器。已位于容器的 `/work` 时直接运行。[容器入口](../../../scripts/guest-base/test-package-pages-in-wsl.sh)在容器临时目录中调用 [prepare 和 verify](../../../scripts/test_package_pages.py)，使用容器的编译器、库与数据库样本。它不修改宿主 pacman 数据库，也不模拟设备的 Linux 会话。
+分页脚本通过 [run-arch-linux.sh](../../../scripts/run-arch-linux.sh) 进入非 root 的 Arch 构建容器。已位于 SBK 的 `$SBK_WORKSPACE` 时直接运行。[容器入口](../../../scripts/guest-base/test-package-pages-in-wsl.sh)在容器临时目录中调用 [prepare 和 verify](../../../scripts/test_package_pages.py)，使用容器的编译器、库与数据库样本。它不修改宿主 pacman 数据库，也不模拟设备的 Linux 会话。
 
 列表、搜索、详情和计划需要核对完整条目、游标、快照、边界字节及失败后的状态。空计划不能制造写入；旧页、已变更的计划或坏输入不能变成可提交结果。外部锁要保留，未读取回复的对端不能永久占锁。以本次生成的报告和完成标志判断结果，不能只看外层进程退出码。字段和恢复语义见 [PackageService v5](../../../protocol/package-schema/v5.md)。
 

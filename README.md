@@ -69,7 +69,7 @@ You can build a Debug APK without a headset. For a first contribution, pick a vi
 
 ## First-time setup
 
-Use x86-64 Linux or WSL2 with Git, Python 3.11.4 or later, and the [GitHub CLI](https://cli.github.com/). Sign in with `gh auth login` if needed. The first build downloads pinned ARM inputs from this repository’s GitHub Releases. Access to the source alone may not grant access to those assets.
+Use Windows or x86-64 Linux with Git, Python 3.11.4 or later, and the [GitHub CLI](https://cli.github.com/). Sign in with `gh auth login` if needed. The first build downloads pinned ARM inputs from this repository’s GitHub Releases. Access to the source alone may not grant access to those assets.
 
 ```bash
 git clone --recurse-submodules https://github.com/zk-wz/SpatialStudio.git
@@ -77,36 +77,34 @@ cd SpatialStudio
 gh auth status
 ```
 
-Stay at the repository root, **not** in the nested `SpatialStudio/` Android project. The included `./sbk` launcher fetches the pinned [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit) for you.
+Stay at the repository root, **not** in the nested `SpatialStudio/` Android project. The included `sbk` launcher fetches the pinned [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit) for you.
 
 <a name="构建与验证"></a>
 
 ## Building and verifying
 
-**With Docker (recommended):** start a Docker engine that supports `volume-subpath`. Initialize the toolchain once, then build the APK and check module boundaries. You don’t need an Android SDK on the host.
+Choose one row. **For an existing setup, run the build command directly.** Docker is recommended: start an engine with `linux/amd64` containers and `volume-subpath` support. No host JDK, Android SDK or NDK is required with Docker.
 
-```bash
-./sbk init
-./sbk debug checkModuleBoundaries
-```
+| Environment | Build and check module boundaries | First-time setup only |
+| --- | --- | --- |
+| Windows + Docker (PowerShell) | `python sbk debug checkModuleBoundaries` | `python sbk init` |
+| Linux + Docker (Bash) | `./sbk debug checkModuleBoundaries` | `./sbk init` |
+| Native Linux (x86-64 Bash) | `./sbk --local debug checkModuleBoundaries` | Install the [host prerequisites](docs/guides/CONFIGURATION.md#全局编译工具链), then run `./sbk --local init` |
 
-**On native Linux:** install the [host toolchain](docs/guides/CONFIGURATION.md#全局编译工具链) first, then run:
+On Windows, use PowerShell directly, without entering WSL. With a uv-managed Python 3.12, use `& (uv python find 3.12) sbk debug checkModuleBoundaries`. Use the same prefix for other commands. `--local` is Linux-only.
 
-```bash
-./sbk --local init
-./sbk --local debug checkModuleBoundaries
-```
+Docker builds share `sbk-builder` and its caches. `debug` restarts a stopped builder. Run `init` only if the engine has no builder. On a version mismatch, compare `sbk status` with the [project pin](spatial-build.toml) before [switching versions](docs/guides/CONFIGURATION.md#docker-构建).
 
-Both routes export **`tmp/sbk/app-debug.apk`**. These commands do not run unit tests or embed a Linux root filesystem in the APK. For custom paths and download issues see [configuration](docs/guides/CONFIGURATION.md) and [ARM build inputs](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入).
+All three paths export **`tmp/sbk/app-debug.apk`**. These commands do not run unit tests or embed a Linux root filesystem in the APK. For custom paths and download issues see [configuration](docs/guides/CONFIGURATION.md) and [ARM build inputs](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入).
 
 ### Installing on a headset
 
-Install PICO CLI and ADB on the host, enable developer debugging on the headset, and connect it. If WSL2 uses a Windows USB connection, follow the [ADB setup guide](docs/guides/CONFIGURATION.md#adb-连接). Check the target before installing:
+Install ADB on the host and connect a headset with developer debugging enabled. Check the target and install only after this build succeeds. Replace `SERIAL` with its device serial. See [ADB setup](docs/guides/CONFIGURATION.md#adb-连接) for WSL with Windows USB.
 
-```bash
-./scripts/adb-linux.sh devices -l
-./scripts/install-linux.sh --configuration Debug --no-launch
-```
+| Host | List devices | Install without launching |
+| --- | --- | --- |
+| Windows | `python sbk adb devices -l` | `python sbk adb -s SERIAL install -r tmp/sbk/app-debug.apk` |
+| Linux | `./scripts/adb-linux.sh devices -l` | `./scripts/install-linux.sh --configuration Debug --no-launch` |
 
 Open **Spatial Studio Debug** manually. After setup, type in a terminal and switch spaces with it open. Debug and release builds have separate app data and Linux home directories. If Android reports a signing conflict, **do not uninstall**: that would delete the app’s data.
 

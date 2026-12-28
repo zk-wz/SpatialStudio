@@ -4,7 +4,7 @@
 
 ## 宿主与入口
 
-在 WSL2/Linux Bash 从仓库根执行。SBK 默认在 Docker 内构建，`./sbk exec` 在源码副本执行命令，不回写宿主源码或自动导出 APK。非容器自部署见[全局编译工具链](../../guides/CONFIGURATION.md#全局编译工具链)。
+从仓库根按[宿主环境](../../../README.zh-CN.md#构建与验证)选择入口。Windows 用 PowerShell，Linux 用 Bash。Docker 模式下 `sbk exec` 在工作区副本执行命令，不回写宿主源码或自动导出 APK；`--local exec` 直接在 Linux 宿主执行，见[全局编译工具链](../../guides/CONFIGURATION.md#全局编译工具链)。
 
 本机差异只写入 Git 忽略的 `spatialstudio.local.toml`，通过 `lib/project_config.py` 读取，不 `source` 配置。不得硬编码机器路径、设备序列号和服务端口。临时验证产物放 `tmp/`。
 
@@ -18,7 +18,7 @@
 
 `run-arch-linux.sh` 供应用配方、客体维护和专项测试使用，默认在非 root 容器中执行。ARM 目标依赖经 `lib/arch-build-common.sh` 处理，不写宿主包状态。
 
-[run-arch-linux.sh](../../../scripts/run-arch-linux.sh) 在 SBK 容器的 `/work` 内直接执行。没有可用的 Docker 配置、已有 `tools/arch-host` 且具备 `bwrap` 时，只有脚本明确列出的 ALPM 或 Linux 宿主编译任务能走隔离的本地工具链。依赖真实容器的包分页检查仍需非 root 容器。设备上的 Linux 会话由 SRT 提供，与上述宿主构建域无关。
+[run-arch-linux.sh](../../../scripts/run-arch-linux.sh) 在 SBK 容器的 `$SBK_WORKSPACE` 内直接执行，不把 `/work` 当作项目根。没有可用的 Docker 配置、已有 `tools/arch-host` 且具备 `bwrap` 时，只有脚本明确列出的 ALPM 或 Linux 宿主编译任务能走隔离的本地工具链。依赖真实容器的包分页检查仍需非 root 容器。设备上的 Linux 会话由 SRT 提供，与上述宿主构建域无关。
 
 Host libmpv 由 Gradle 直接调用 `build-libmpv-android-linux.sh`，复用宿主全局 autotools/Ninja 和 Android NDK，不为这条 Android 交叉编译路径初始化另一份宿主软件包。
 

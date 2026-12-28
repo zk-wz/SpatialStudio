@@ -4,7 +4,7 @@
 
 ## 连接和安装
 
-[设备连接](../../guides/CONFIGURATION.md#adb-连接)留在宿主。`scripts/adb-linux.sh` 使用 `adb` 或 `ADB_PATH`，Windows 持有 USB 时用 `wsl-adb`。正式入口不调用 PowerShell 或 `cmd.exe`，不另起跨主机 ADB 服务。
+[设备连接](../../guides/CONFIGURATION.md#adb-连接)留在宿主。Windows 直接使用 `python sbk adb`，Linux 的 `scripts/adb-linux.sh` 使用 `adb` 或 `ADB_PATH`，仅从 WSL 访问 Windows USB 时用 `wsl-adb`。Linux 脚本不调用 PowerShell 或 `cmd.exe`，不另起跨主机 ADB 服务。
 
 这些入口的 Python 实现共享 `lib/device_common.py`，禁止再复制设备发现、ADB server 端口选择、签名冲突、rootfs 恢复、日志轮转和下载校验代码。
 

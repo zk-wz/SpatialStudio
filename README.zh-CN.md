@@ -69,7 +69,7 @@ Mac 键盘用 `Control + Option` 代替 `Ctrl + Alt`。如果程序收进了系�
 
 ## 首次配置
 
-准备 x86-64 Linux 或 WSL2、Git、Python 3.11.4 及以上版本和 [GitHub CLI](https://cli.github.com/)。尚未登录时先执行 `gh auth login`。首次构建要从本仓库的 GitHub Releases 下载锁定的 ARM 编译输入，能克隆源码不一定有权读取全部附件。
+准备 Windows 或 x86-64 Linux、Git、Python 3.11.4 及以上版本和 [GitHub CLI](https://cli.github.com/)。尚未登录时先执行 `gh auth login`。首次构建要从本仓库的 GitHub Releases 下载锁定的 ARM 编译输入，能克隆源码不一定有权读取全部附件。
 
 ```bash
 git clone --recurse-submodules https://github.com/zk-wz/SpatialStudio.git
@@ -77,34 +77,32 @@ cd SpatialStudio
 gh auth status
 ```
 
-后续命令都在**仓库根目录**执行，不要再进入同名的 `SpatialStudio/` Android 工程。仓库自带的 `./sbk` 会获取锁定版本的 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)，不用另行克隆。
+后续命令都在**仓库根目录**执行，不要再进入同名的 `SpatialStudio/` Android 工程。仓库自带的 `sbk` 会获取锁定版本的 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)，不用另行克隆。
 
 ## 构建与验证
 
-**推荐 Docker。** 启动支持 `volume-subpath` 的 Docker，首次初始化工具链，然后构建 APK 并检查模块依赖。宿主机不用另装 Android SDK。
+选一行，**已有环境直接执行日常命令**。推荐 Docker：先启动支持 `linux/amd64` 容器和 `volume-subpath` 的引擎，宿主机不用另装 JDK、Android SDK 或 NDK。
 
-```bash
-./sbk init
-./sbk debug checkModuleBoundaries
-```
+| 构建方式 | 日常构建并检查模块边界 | 首次准备 |
+| --- | --- | --- |
+| Windows + Docker（PowerShell） | `python sbk debug checkModuleBoundaries` | `python sbk init` |
+| Linux + Docker（Bash） | `./sbk debug checkModuleBoundaries` | `./sbk init` |
+| Linux 原生（x86-64 Bash） | `./sbk --local debug checkModuleBoundaries` | 按[工具链说明](docs/guides/CONFIGURATION.md#全局编译工具链)准备系统依赖，再执行 `./sbk --local init` |
 
-**使用原生 Linux。** 先按[工具链说明](docs/guides/CONFIGURATION.md#全局编译工具链)准备系统依赖，再运行：
+Windows 直接用 PowerShell，不需要进入 WSL。若由 uv 管理 Python 3.12，可用 `& (uv python find 3.12) sbk debug checkModuleBoundaries`，其他命令同样替换 `python`。`--local` 只用于 Linux。
 
-```bash
-./sbk --local init
-./sbk --local debug checkModuleBoundaries
-```
+Docker 构建共享 `sbk-builder` 和缓存。已停止的容器由 `debug` 自动启动，当前引擎尚无 Builder 时才执行 `init`。版本冲突先对照 `sbk status` 和[项目锁](spatial-build.toml)，不要自行[切换版本](docs/guides/CONFIGURATION.md#docker-构建)。
 
-两种方式都会导出 **`tmp/sbk/app-debug.apk`**。上述命令不运行单元测试，也不把整个 Linux 系统打进 APK。需要自定义路径或遇到下载问题，见[本机配置](docs/guides/CONFIGURATION.md)和 [ARM 编译输入](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入)。
+三种方式都会导出 **`tmp/sbk/app-debug.apk`**。上述命令不运行单元测试，也不把整个 Linux 系统打进 APK。需要自定义路径或遇到下载问题，见[本机配置](docs/guides/CONFIGURATION.md)和 [ARM 编译输入](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入)。
 
 ### Debug 真机
 
-在宿主机准备 PICO CLI 和 ADB，连接已打开开发者调试的头显。WSL2 使用 Windows USB 时先看 [ADB 连接](docs/guides/CONFIGURATION.md#adb-连接)。确认能看到目标设备后再安装：
+在宿主机准备 ADB，连接已打开开发者调试的头显。本次构建成功后确认目标再安装，将 `SERIAL` 换为设备序列号。WSL2 使用 Windows USB 时见 [ADB 连接](docs/guides/CONFIGURATION.md#adb-连接)。
 
-```bash
-./scripts/adb-linux.sh devices -l
-./scripts/install-linux.sh --configuration Debug --no-launch
-```
+| 宿主 | 查看设备 | 安装但不启动 |
+| --- | --- | --- |
+| Windows | `python sbk adb devices -l` | `python sbk adb -s SERIAL install -r tmp/sbk/app-debug.apk` |
+| Linux | `./scripts/adb-linux.sh devices -l` | `./scripts/install-linux.sh --configuration Debug --no-launch` |
 
 在头显里手动打开 **Spatial Studio Debug**。初始化完成后，试着在终端输入文字，再带着终端切换空间。Debug 与正式版使用独立的应用数据和 Linux 主目录。如果提示签名冲突，**不要直接卸载**，卸载会删除该应用的数据。
 

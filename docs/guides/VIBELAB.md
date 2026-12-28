@@ -46,7 +46,7 @@
 
 ## 分步生产和复用
 
-日常从源码调试使用 `./sbk debug`，可追加 Gradle 参数。自部署 Linux 可用 `./sbk --local init` 和 `./sbk --local debug`。以下为底层分步接口，需在独立、干净且可写的 Linux 原生检出中准备好 `SPATIAL_INPUTS`、JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370 和开发工具链。预制目录不是可构建工程，不含调试播放器或签名。
+日常从源码调试按[宿主选择 Debug 构建命令](../../README.zh-CN.md#构建与验证)，可追加 Gradle 参数。以下为底层分步接口，需在独立、干净且可写的 Linux 原生检出中准备好 `SPATIAL_INPUTS`、JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370 和开发工具链。预制目录不是可构建工程，不含调试播放器或签名。
 
 ```bash
 scripts/spatial-build.sh prepare "$PWD/tmp/release-overlay"
