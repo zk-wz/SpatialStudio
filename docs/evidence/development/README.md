@@ -2,6 +2,12 @@
 
 [验证索引](../README.md)
 
+## [ARM64 原生应用](arm-native.md)
+
+- [Luciole](arm-native.md#luciole)
+- [oh-my-pi](arm-native.md#oh-my-pi)
+- [Tern](arm-native.md#tern)
+
 ## [Tabby 启动、依赖与配置（1）](tabby.md)
 
 - [Tabby普通启动失败的分层诊断](tabby.md#tabby普通启动失败的分层诊断)

@@ -62,6 +62,8 @@ Wine 按构建目标的 Linux 头文件选择内核写跟踪接口。PE 映像�
 
 辅助向量 AT_PHDR 指向程序头表在进程中的实际地址。即使 ELF 没有独立的 PT_PHDR，也按[Linux 6.12 装载逻辑](https://github.com/torvalds/linux/blob/v6.12/fs/binfmt_elf.c#L1110-L1119)由覆盖程序头表起点的 PT_LOAD 换算段内偏移，加到该段已重定位的虚拟地址。静态程序和 PIE 共用此规则。
 
+可写 PT_LOAD 中完全由文件提供的整页保留私有文件映射。这样程序修改只触发本进程写时复制，[MADV_DONTNEED](https://man7.org/linux/man-pages/man2/madvise.2.html) 后再次访问时能从原文件恢复，而不是丢失嵌入式资源。段首尾不完整页保留逐字节初始化；超出文件数据的 BSS 继续清零。不改变执行权限、原来的短读处理或客户进程的内存回收策略。
+
 对照 [execve](https://man7.org/linux/man-pages/man2/execve.2.html) 与 [seccomp](https://man7.org/linux/man-pages/man2/seccomp.2.html)，exec 后过滤器保留、已捕获的信号处理器复位。采用独立静态加载器，将其自身可执行段与 Guest 区分，同一版本重复执行时加载器段位置稳定。受测 Linux ELF 请求执行时，先按目录解析并打开目标，借内核重新执行 APK 内的加载器，继承环境、参数、标准流、工作目录和未要求关闭的描述符。新进程重新安装信号处理器，沿用进程已有的过滤器。实验支持固定 ARM64 ELF、单层脚本与已测客户信号处理。加载器使用高地址以避开 QEMU 的低位内存映射。额外客户策略、通用信号语义与并发身份变更仍需验证。不改变宿主过滤器或 Android 权限。
 
 ## 图形实验

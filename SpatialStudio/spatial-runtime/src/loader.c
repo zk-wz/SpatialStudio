@@ -70,6 +70,16 @@ static Image load(int fd, int *image_fd) {
             if (mmap((void *)base, length, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS | map_mode, -1, 0) == MAP_FAILED) fail("data");
             if (pread(fd, (void *)p.p_vaddr, p.p_filesz, p.p_offset) != (ssize_t)p.p_filesz) fail("init");
+            // Keep the checked read and zeroed partial pages. Only whole file
+            // pages may be discarded and faulted back without exposing BSS data.
+            unsigned long first = (p.p_vaddr + mask) & ~mask;
+            size_t initialized = p.p_filesz < p.p_memsz ? p.p_filesz : p.p_memsz;
+            unsigned long end = (p.p_vaddr + initialized) & ~mask;
+            if (first < end && ((p.p_vaddr ^ p.p_offset) & mask) == 0) {
+                off_t offset = p.p_offset + (first - p.p_vaddr);
+                if (mmap((void *)first, end - first, PROT_READ | PROT_WRITE,
+                         MAP_PRIVATE | MAP_FIXED, fd, offset) == MAP_FAILED) fail("data");
+            }
         } else {
             int prot = PROT_READ;
             if (p.p_flags & PF_X) {

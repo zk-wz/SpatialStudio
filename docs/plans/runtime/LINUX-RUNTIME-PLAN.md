@@ -16,6 +16,8 @@
 
 按[子进程与加载器](../../design/platform/runtime/execution.md#子进程与加载器)将[静态 ELF 程序头地址对照](../../evidence/development/chatgpt.md#codex-静态-elf-程序头地址对照)通过的地址换算合入共用加载器。构建并保留数据安装 Next Debug，由用户从应用中心打开 ChatGPT 复验组织设置读取。
 
+按[子进程与加载器](../../design/platform/runtime/execution.md#子进程与加载器)对照可写页回收。在 PIE 和固定地址 ELF 中分别改写已初始化整页和 BSS，丢弃后核对原始字节、两端初始化值和零填充；再用不加环境开关的 [oh-my-pi](../../evidence/development/arm-native.md#oh-my-pi) 验证内嵌文件和终端输入。与普通图形应用及 Wine 的启动对照，不按程序名称分派。
+
 按[子进程与加载器](../../design/platform/runtime/execution.md#子进程与加载器)隔离共享地址空间的短期子进程信号栈。针对[常驻后端启动失败](../../evidence/development/chatgpt.md#chatgpt-常驻后端启动失败)，先用相同 Next 系统和临时 HOME 对比修复前后的握手，再构建安装并检查原入口。
 
 ## 产品主线切换
