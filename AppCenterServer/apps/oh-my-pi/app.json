@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "oh-my-pi",
+  "packageName": "oh-my-pi",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "oh-my-pi",
+      "desktopId": "oh-my-pi.desktop",
+      "packageName": "oh-my-pi",
+      "launchProfileId": "oh-my-pi-foot-v1",
+      "homepage": "https://omp.sh/",
+      "license": "MIT"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "oh-my-pi",
+      "desktopId": "oh-my-pi.desktop",
+      "packageName": "oh-my-pi",
+      "validation": "unverified"
+    }
+  ],
+  "management": {
+    "installPackages": ["oh-my-pi", "spatialdesktop-app-entries"],
+    "removePackages": ["oh-my-pi"],
+    "installArgv": ["pacman", "-Syu", "--", "oh-my-pi", "spatialdesktop-app-entries"],
+    "removeArgv": ["pacman", "-Rns", "--", "oh-my-pi"]
+  },
+  "adaptation": "保留上游独立 ARM64 ELF 和 MIT 许可；应用中心用内置 foot 承载交互界面，已有终端直接执行 omp。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "oh-my-pi.desktop",
+      "name": "oh-my-pi",
+      "iconResource": "store_oh_my_pi",
+      "summary": "终端 AI 编程助手",
+      "description": "oh-my-pi 是在终端中使用的 AI 编程助手。它可以在项目中搜索和编辑代码、运行命令，并借助语言服务器查看符号和诊断信息。支持切换模型服务、恢复会话和扩展工具。",
+      "descriptionSources": [
+        "https://github.com/can1357/oh-my-pi/tree/v19.8.16",
+        "https://github.com/can1357/oh-my-pi/blob/v19.8.16/docs/cli-reference.md"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {"19.8.16-1": "19.8.16"},
+      "attributes": {
+        "categories": ["Development"],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": ["/usr/bin/foot", "--app-id=oh-my-pi", "--", "/usr/bin/omp"],
+          "windowComment": "终端 AI 编程助手",
+          "guestIcon": "oh-my-pi"
+        },
+        "windowResize": {"enabled": false},
+        "launchNotice": {"enabled": false},
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {"enabled": false},
+        "defaultFileHandler": {"enabled": false}
+      },
+      "translations": {
+        "en": {
+          "name": "oh-my-pi",
+          "summary": "AI coding assistant for the terminal",
+          "description": "Search and edit code, run commands, and inspect symbols and diagnostics through language servers. Switch model providers, resume sessions, and add tools with extensions."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "version": "19.8.16",
+  "mode": "binary",
+  "packageVersion": "19.8.16-1",
+  "package": {
+    "name": "oh-my-pi",
+    "version": "19.8.16-1",
+    "architecture": "aarch64",
+    "filename": "oh-my-pi-19.8.16-1-aarch64.pkg.tar.xz",
+    "license": ["MIT"]
+  },
+  "patches": [],
+  "source": {
+    "format": "elf",
+    "packageName": "oh-my-pi",
+    "architecture": "arm64",
+    "version": "19.8.16",
+    "filename": "omp-linux-arm64",
+    "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.8.16/omp-linux-arm64",
+    "size": 371051952,
+    "sha256": "be61766ad3cb4ec9f4d231571cd60f9ff1d95e089d2992737ab8efe1177fe485",
+    "licenseUrl": "https://raw.githubusercontent.com/can1357/oh-my-pi/v19.8.16/LICENSE"
+  },
+  "build": {
+    "buildDate": 1798588800,
+    "primaryBinary": "usr/lib/oh-my-pi/omp",
+    "inputs": ["LICENSE"],
+    "desktopId": "oh-my-pi.desktop",
+    "desktopIcon": "store_oh_my_pi.png",
+    "terminal": true,
+    "desktopAcceptsUrls": false,
+    "depends": ["glibc", "gcc-libs", "ca-certificates", "foot"],
+    "commandEntries": [
+      {"path": "usr/bin/omp", "target": "usr/lib/oh-my-pi/omp"}
+    ]
+  },
+  "dependencies": []
+}

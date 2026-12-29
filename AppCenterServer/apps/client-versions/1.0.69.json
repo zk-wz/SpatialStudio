@@ -136,6 +136,13 @@
       "validation": "unverified"
     },
     {
+      "appId": "oh-my-pi",
+      "recipe": "oh-my-pi",
+      "version": "19.8.16-1",
+      "recipeVersion": "19.8.16",
+      "validation": "unverified"
+    },
+    {
       "appId": "deepseek-harness",
       "recipe": "deepseek-harness",
       "version": "0.3.0.rc2-2",
@@ -367,6 +374,7 @@
     "com.microsoft.VSCode.desktop",
     "chatgpt.desktop",
     "deepseek-harness.desktop",
+    "oh-my-pi.desktop",
     "postman.desktop",
     "obsidian.desktop",
     "qq.desktop",
