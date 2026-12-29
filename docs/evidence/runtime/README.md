@@ -39,6 +39,7 @@
 
 ## [sudo 认证、权限与缓存](sudo.md)
 
+- [Pacman 的受限下载](sudo.md#pacman-的受限下载)
 - [sudo 旧时间戳目录与终端缓存](sudo.md#sudo-旧时间戳目录与终端缓存)
 - [sudo 文件权限与重复认证复验](sudo.md#sudo-文件权限与重复认证复验)
 - [原生 sudo 升级后功能复核](sudo.md#原生-sudo-升级后功能复核)

@@ -2,11 +2,9 @@
 
 [Linux 会话与 Windows 兼容](README.md)
 
+终端提权、认证缓存和受限下载见[身份计划](GUEST-IDENTITY-PLAN.md#终端提权和受限下载)。
+
 按[子进程与加载器](../../design/platform/runtime/execution.md#子进程与加载器)处理[WPS 主程序查找同目录库失败](../../evidence/office/wps.md#wps-启动无窗口)。将当前进程数字 PID 的 exe 链接读取与 self 共用同一客体路径及截断规则，保留其他进程行为。Debug 覆盖安装后复验已安装的 WPS。
-
-根据用户连续执行 sudo su 时报告的 /run/sudo/ts 属主错误，按[终端文件身份和重复认证](../../design/platform/runtime/identity.md#终端文件身份和重复认证)修正旧系统运行目录映射，已完成[原目录与终端缓存复验](../../evidence/runtime/sudo.md#sudo-旧时间戳目录与终端缓存)，覆盖连续认证、失效及不同终端隔离。
-
-按[受管文件身份与原生 sudo](../../design/platform/runtime/identity.md#受管文件身份与原生-sudo)处理[认证前退出](../../evidence/runtime/sudo.md#原生-sudo-在认证前退出)。2026-12-22 已接入包记录、SRT 执行身份和会话 PTY 归属，通过[真机交互验证](../../evidence/runtime/sudo.md#原生-sudo-交互认证)后制作 261215 → 261222 通用补丁，已在隔离目录复验本地成品。已公开发布、匿名回读并更新通用清单，Debug 覆盖安装后已读回目标版本。[升级后功能复核](../../evidence/runtime/sudo.md#原生-sudo-升级后功能复核)确认设备已到 261222。按[终端文件身份和重复认证](../../design/platform/runtime/identity.md#终端文件身份和重复认证)先区分目标身份和调用者，再统一文件元数据与访问语义，最后在隔离目录对照普通用户、sudo、sudoedit 及直接 su。更新 APK 内 SRT 与 guest-init 后，[Debug 隔离复验](../../evidence/runtime/sudo.md#sudo-文件权限与重复认证复验)通过 sudo su 单次认证、sudoedit 写回及文件写权限检查。设置页交互过程和首次安装待验。
 
 按[子进程与加载器](../../design/platform/runtime/execution.md#子进程与加载器)处理[微信启动失败](../../evidence/communication/wechat.md#微信启动时找不到同目录动态库)。核对启动入口和 ELF 搜索路径，初始装载和子进程重执行共用主程序描述符反查，保留参数及 AppImage 描述符管理。覆盖安装 Debug 后由用户从应用中心打开已安装的微信，确认不再异常退出并显示登录页或主窗。
 

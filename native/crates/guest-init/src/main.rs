@@ -15,7 +15,7 @@ mod unix_main {
     use crate::protected_tree::ProtectedTrees;
     use std::collections::HashMap;
     use std::io::{Read, Write};
-    use std::os::unix::io::RawFd;
+    use std::os::unix::io::{AsRawFd, RawFd};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -46,6 +46,33 @@ mod unix_main {
         }
     }
 
+    // Only the first connection speaks the launch protocol. Subsequent
+    // probes have no request body and can only inspect a task of their peer.
+    #[cfg(target_os = "linux")]
+    fn reply_thread_filters(listener: &UnixListener) -> Option<()> {
+        use std::os::linux::net::SocketAddrExt;
+
+        let (stream, addr) = listener.accept().ok()?;
+        let name = addr.as_abstract_name()?.strip_prefix(b"srt-fc:")?;
+        let tid = u32::from_ne_bytes(name.try_into().ok()?);
+        let mut peer = std::mem::MaybeUninit::<libc::ucred>::uninit();
+        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        let fd = stream.as_raw_fd();
+        let pid = unsafe {
+            if libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, peer.as_mut_ptr().cast(), &mut len) != 0 {
+                return None;
+            }
+            peer.assume_init().pid
+        };
+        let status = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/status")).ok()?;
+        let field = status.lines().find_map(|line| line.strip_prefix("Seccomp_filters:"))?;
+        let count = field.trim().parse::<u32>().ok()?.to_ne_bytes();
+        unsafe {
+            libc::send(fd, count.as_ptr().cast(), count.len(), libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL);
+        }
+        Some(())
+    }
+
     pub fn run() {
         let socket_path = std::env::args()
             .nth(1)
@@ -65,6 +92,8 @@ mod unix_main {
             eprintln!("guest-init: accept failed: {e}");
             std::process::exit(1);
         });
+        #[cfg(target_os = "linux")]
+        listener.set_nonblocking(true).expect("guest control listener");
 
         // SIGCHLD self-pipe: handler writes one byte; poll wakes the loop.
         let (sig_read, sig_write) = {
@@ -101,11 +130,11 @@ mod unix_main {
         let mut exec_pipes: HashMap<RawFd, (u32, String)> = HashMap::new();
         let sock_fd = fd_of(&sock);
         let mut buffer: Vec<u8> = Vec::with_capacity(crate::protocol::MAX_LINE_BYTES);
-        let mut pollfds = Vec::with_capacity(2);
+        let mut pollfds = Vec::with_capacity(3);
 
         loop {
             pollfds.clear();
-            pollfds.reserve(2 + exec_pipes.len());
+            pollfds.reserve(3 + exec_pipes.len());
             pollfds.push(libc::pollfd {
                 fd: sock_fd,
                 events: libc::POLLIN,
@@ -116,6 +145,13 @@ mod unix_main {
                 events: libc::POLLIN,
                 revents: 0,
             });
+            #[cfg(target_os = "linux")]
+            pollfds.push(libc::pollfd {
+                fd: listener.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            });
+            let first_pipe = pollfds.len();
             for &fd in exec_pipes.keys() {
                 pollfds.push(libc::pollfd {
                     fd,
@@ -147,11 +183,15 @@ mod unix_main {
                     break;
                 }
             }
+            #[cfg(target_os = "linux")]
+            if pollfds[2].revents & libc::POLLIN != 0 {
+                reply_thread_filters(&listener);
+            }
 
             // exec-fail pipes: 'E' byte = execve failed; EOF/POLLHUP = exec
             // succeeded. Ignoring a HUP-only result leaves the fd level-ready
             // forever and spins guest-init at 100% of one CPU.
-            for p in &pollfds[2..] {
+            for p in &pollfds[first_pipe..] {
                 if !exec_pipe_ready(p.revents) {
                     continue;
                 }
@@ -442,7 +482,6 @@ mod unix_main {
         std::process::exit(127);
     }
     fn fd_of(s: &UnixStream) -> RawFd {
-        use std::os::unix::io::AsRawFd;
         // caller keeps the stream alive for the fd's lifetime
         s.as_raw_fd()
     }

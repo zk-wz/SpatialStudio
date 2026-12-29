@@ -521,7 +521,7 @@ class GuestProvisioner(
     }
 
     /** Apply the distribution policy on every session, including existing environments. */
-    private fun configureUnsignedPacman() {
+    private fun configurePacman() {
         val file = File(rootfsBase, "etc/pacman.conf")
         if (!file.isFile) return
         check(!java.nio.file.Files.isSymbolicLink(file.toPath()))
@@ -536,6 +536,11 @@ class GuestProvisioner(
         else {
             val end = (options + 1 until lines.size).firstOrNull { lines[it].substringBefore('#').trim().startsWith('[') } ?: lines.size
             val declared = lines.subList(options + 1, end).map { it.substringBefore('#').substringBefore('=').trim() }.toSet()
+            // The download child still drops privileges and enters Landlock.
+            // A second syscall filter masks the host's thread-registration trap.
+            if ("DownloadUser" in declared && "DisableSandbox" !in declared && "DisableSandboxSyscalls" !in declared) {
+                lines.add(options + 1, "DisableSandboxSyscalls")
+            }
             lines.addAll(options + 1, directives.filter { it !in declared }.map { "$it = Never" })
         }
         val updated = lines.joinToString("\n")
@@ -549,7 +554,7 @@ class GuestProvisioner(
 
     /** Host-side writes only. App configs are owned by RootfsManager. */
     private fun stageHostFiles() {
-        configureUnsignedPacman()
+        configurePacman()
         prepareApplicationDefaults(rootfsBase)
         val binDir = File(rootfsBase, "usr/local/bin")
         binDir.mkdirs()

@@ -2,6 +2,18 @@
 
 [Linux 会话、账户与文件系统](README.md)
 
+## Pacman 的受限下载
+
+2026-12-29，PICO OS 6.4.0、Android 16、普通 Debug，通用环境 261222，Arch ARM pacman 7.1.0.r9.g54d9411-3。对照包为原有 Debug 与本地保留数据安装的 Debug（APK 摘要前缀 374f8e8b3e1c0a）。两种身份各用临时数据库、缓存和日志，沿用当前配置的选项，仅将仓库替换为设备回环 HTTP 服务。`-Syu --print` 同步一个空包库，不改真实系统。
+
+原先直接使用 `localhost` 并只关闭 libalpm 附加系统调用过滤可以同步；改用同样解析为回环地址、需要启动解析线程的 `localhost.localdomain`，root 和普通用户经 sudo 都收到 SIGSYS，服务端均未收到请求。此时线程注册（AArch64 99）仍触发宿主过滤。单独降权到 alpm 可建线程；加 Landlock 后，读取 `/proc/thread-self/status` 返回 EACCES，无法确认过滤器层数，SRT 保留原信号。
+
+在临时子进程分别叠加 ALLOW、EPERM、TRAP。getppid 能区分放行与拒绝，但同一线程的 99 在三组都向客户处理器报告 SIGSYS、调用号 99、标记 0。模拟标记层后，同值 TRAP 仍不能区分。按调用号、标记或层数直接放行会误吞客户策略，未采用。[设计边界](../../design/platform/runtime/lifetime.md#线程注册与附加过滤器)。
+
+修订后不传关闭沙箱的命令行选项，配置仅停用 pacman 的附加系统调用过滤。root 与 sudo 都退出 0，各收到一次请求，实际同步文件逐字节等于服务端响应。两组日志均确认 alpm 和 Landlock ABI 6；单独调用下载沙箱后 UID/GID 970，缓存内可写、外侧同属主目录写入返回 13，建线程及解析成功。再叠加任一客户过滤层，仍收到 SIGSYS；原处理器、异值和同值 TRAP、KILL 的对照结果与旧包一致。
+
+已清理测试目录，原包库无遗留锁。未刷新真实镜像或执行整机升级、密钥更新、包脚本和内核安装。这里验证的是下载与线程兼容，不代表滚动升级全部软件包都适用于 Android 共享内核的 Guest。
+
 ## sudo 旧时间戳目录与终端缓存
 
 2026-12-22，PICO OS 6.4.0（20261221031107），Android 16 API 36 arm64，Debug 1.1.2，261222，Arch ARM sudo 1.9.17.p2-6。用户在同一终端连续两次 sudo su 均报 /run/sudo/ts 属主 1000 应为 0，均要求密码。上次隔离测试由 sudo 新建目录，漏测升级前已存在且无 SRT 属主记录的目录。通过仓库 ADB 入口在已安装 SRT 只读查询，/run、/run/sudo、/run/sudo/ts 均显示 1000:1000。旧映射将整个 /run 归普通用户。

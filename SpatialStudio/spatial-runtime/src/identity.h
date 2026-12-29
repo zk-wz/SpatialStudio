@@ -15,6 +15,7 @@ struct snapshot {
 static struct identity initial;
 static unsigned initial_groups[NGROUPS_MAX];
 static unsigned host_uid, host_gid, account_uid, account_gid, session_filters;
+static unsigned session_leader;
 static struct snapshot *snapshots;
 __attribute__((visibility("hidden"))) const struct identity *task_ids[1u << 22];
 
@@ -93,6 +94,7 @@ void setup_identity(const char *state, unsigned long *aux) {
     account_uid = parse_id(&state);
     account_gid = parse_id(&state);
     session_filters = parse_id(&state);
+    if (session_filters) session_leader = parse_id(&state);
     initial.groups = initial_groups;
     while (*state) initial_groups[initial.count++] = parse_id(&state);
     aux[0] = initial.user.real;
@@ -118,6 +120,7 @@ static void export_identity(char *p, const struct identity *who) {
     p = write_id(p, account_uid);
     p = write_id(p, account_gid);
     p = write_id(p, session_filters);
+    if (session_filters) p = write_id(p, session_leader);
     for (unsigned i = 0; i < who->count; ++i) p = write_id(p, who->groups[i]);
     p[-1] = 0;
 }

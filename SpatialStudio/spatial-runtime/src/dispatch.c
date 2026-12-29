@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <poll.h>
 #include <linux/filter.h>
 #include <linux/netlink.h>
 #include <asm/termbits.h>
@@ -309,7 +310,7 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     const struct identity *who = current_identity();
     // Neither argv nor the supplementary group list is bounded by the work stack.
     size_t vector_bytes = (n + 13UL + mount_count) * sizeof(char *);
-    size_t bytes = vector_bytes + (8UL + who->count) * 11;
+    size_t bytes = vector_bytes + (9UL + who->count) * 11;
     // A successful vfork child exec leaves its old mappings with the parent.
     // Keep its original argument storage on the parent-reclaimed spawn stack.
     _Alignas(void *) char local[spawn ? bytes : 1];
@@ -410,6 +411,36 @@ static long socket_at_parent(long nr, long socket_fd, char *path) {
         result = invoke(nr, socket_fd, (long)&addr, len, 0, 0);
     }
     invoke(SYS_close, dir, 0, 0, 0, 0);
+    return result;
+}
+
+// Landlock can deny /proc to a download worker. Ask the existing session
+// leader for this task's count, never the process leader's or a cached value.
+// The peer address carries the TID so accept() needs no blocking request read.
+static __attribute__((noinline)) unsigned query_thread_filters(void) {
+    const char path[] = "/run/spatialdesktop/control.sock";
+    const struct binding *runtime = binding_at(path);
+    char mapped[PATH_MAX];
+    if (!runtime || host_name(mapped, path, runtime)) return 0;
+    long fd = invoke(SYS_socket, AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, 0, 0);
+    if (fd < 0) return 0;
+    unsigned result = 0;
+    struct sockaddr_un client = { .sun_family = AF_UNIX, .sun_path = "\0srt-fc:" };
+    unsigned tid = invoke(SYS_gettid, 0, 0, 0, 0, 0);
+    size_t offset = sizeof "\0srt-fc:" - 1;
+    __builtin_memcpy(client.sun_path + offset, &tid, sizeof tid);
+    if (invoke(SYS_bind, fd, (long)&client, offsetof(struct sockaddr_un, sun_path) + offset + sizeof tid, 0, 0) ||
+            socket_at_parent(SYS_connect, fd, mapped)) goto done;
+    struct ucred peer;
+    socklen_t length = sizeof peer;
+    if (invoke(SYS_getsockopt, fd, SOL_SOCKET, SO_PEERCRED, (long)&peer, (long)&length) ||
+            (unsigned)peer.pid != session_leader) goto done;
+    struct pollfd reply = { .fd = fd, .events = POLLIN };
+    struct timespec timeout = { .tv_nsec = 100000000 };
+    if (invoke(SYS_ppoll, (long)&reply, 1, (long)&timeout, 0, 0) == 1 &&
+            invoke(SYS_read, fd, (long)&result, sizeof result, 0, 0) != sizeof result) result = 0;
+done:
+    invoke(SYS_close, fd, 0, 0, 0, 0);
     return result;
 }
 
@@ -746,19 +777,19 @@ static void dispatch(int sig, siginfo_t *info, void *frame, int spawn_stack) {
     int nr = info->si_syscall;
     if (info->si_code == SYS_SECCOMP && !info->si_errno && semaphores &&
         (nr == SYS_semget || nr == SYS_semctl || nr == SYS_semop || nr == SYS_semtimedop) &&
-        session_filters && filter_count() == session_filters) {
+        session_filters && filter_count(0) == session_filters) {
         mc->regs[0] = semaphore_call(nr, (const unsigned long *)mc->regs);
         return;
     }
     if (info->si_code == SYS_SECCOMP && !info->si_errno && queues &&
         (nr == SYS_msgget || nr == SYS_msgctl || nr == SYS_msgsnd || nr == SYS_msgrcv) &&
-        session_filters && filter_count() == session_filters) {
+        session_filters && filter_count(0) == session_filters) {
         mc->regs[0] = message_call(nr, (const unsigned long *)mc->regs);
         return;
     }
     if (info->si_code == SYS_SECCOMP && !info->si_errno && segments &&
         (nr == SYS_shmget || nr == SYS_shmat || nr == SYS_shmctl || nr == SYS_shmdt) &&
-        session_filters && filter_count() == session_filters) {
+        session_filters && filter_count(0) == session_filters) {
         mc->regs[0] = shared_memory(nr, mc->regs[0], mc->regs[1], mc->regs[2]);
         return;
     }
@@ -772,7 +803,8 @@ static void dispatch(int sig, siginfo_t *info, void *frame, int spawn_stack) {
          (!guest_sys.handler && (nr == SYS_keyctl || nr == SYS_openat2 ||
                                  nr == SYS_get_mempolicy || nr == SYS_futex_waitv ||
                                  (nr >= 295 && nr <= 402)))) &&
-        session_filters && filter_count() == session_filters) {
+        session_filters && filter_count(!guest_sys.handler &&
+            (nr == SYS_set_robust_list || nr == SYS_rseq)) == session_filters) {
         mc->regs[0] = -ENOSYS;
         return;
     }
@@ -1046,7 +1078,8 @@ void install_dispatch(int root, const char *exe, int inherited, int image_fd) {
         perror("signal mask");
         exit(1);
     }
-    unsigned filters = filter_count();
+    session_leader = invoke(SYS_getpid, 0, 0, 0, 0, 0);
+    unsigned filters = filter_count(0);
     session_filters = filters ? filters + 1 : 0;
     // exec retains the filter. The static loader owns the same RX span
     // during child startup, before it can reinstall the signal handler.

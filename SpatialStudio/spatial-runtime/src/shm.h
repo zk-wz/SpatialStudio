@@ -13,9 +13,12 @@ static struct attachment { long address; unsigned long size; int id; } attached[
 
 static unsigned long page_bytes;
 
-static unsigned filter_count(void) {
+static unsigned query_thread_filters(void);
+
+static unsigned filter_count(int registration) {
     char status[4096];
     long fd = invoke(SYS_openat, AT_FDCWD, (long)"/proc/thread-self/status", O_RDONLY | O_CLOEXEC, 0, 0);
+    if (fd == -EACCES && registration) return query_thread_filters();
     if (fd < 0) return 0;
     long n = invoke(SYS_read, fd, (long)status, sizeof status - 1, 0, 0);
     invoke(SYS_close, fd, 0, 0, 0, 0);
