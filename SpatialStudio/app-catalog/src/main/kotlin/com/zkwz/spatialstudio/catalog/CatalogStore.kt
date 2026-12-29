@@ -26,10 +26,12 @@ class CatalogStore(
     private val hostDocument = JSONObject(curatedJson())
     private val policies = DirectoryPolicies(policyFile)
     private var clientDocument = hostDocument
+    // The compositor reads the published policy without waiting for directory scans.
+    @Volatile
     private var client = Client(hostDocument)
 
     private class Client(val clientDocument: JSONObject) {
-        val fixedResizeAppIds by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val fixedResizeAppIds = run {
             val rows = clientDocument.optJSONArray("apps") ?: JSONArray()
             (0 until rows.length()).mapNotNull { index ->
                 val config = rows.optJSONObject(index)?.optJSONObject("windowResize") ?: return@mapNotNull null
@@ -64,7 +66,6 @@ class CatalogStore(
         }
     }
 
-    @Synchronized
     fun usesFixedWindowResize(waylandAppId: String): Boolean = waylandAppId in client.fixedResizeAppIds
 
     private var curatedEntries = parseCurated()

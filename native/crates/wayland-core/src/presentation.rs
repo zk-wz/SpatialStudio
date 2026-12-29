@@ -80,13 +80,15 @@ impl CoreState {
             let scale = self.window_ui_scales.get(id).copied().unwrap_or_default();
             self.host_presentation_revisions
                 .insert(id.clone(), revision);
-            self.callbacks.on_window_request(
+            let natural = (scale.pixels(geometry.size.w), scale.pixels(geometry.size.h));
+            let fixed = self.callbacks.on_window_request(
                 id.0.clone(),
                 previous.app_id.clone(),
                 previous.pid,
                 None,
-                scale.pixels(geometry.size.w),
-                scale.pixels(geometry.size.h),
+                natural.0,
+                natural.1,
+                natural,
                 scale.pixels(min.w),
                 scale.pixels(min.h),
                 scale.pixels(max.w),
@@ -94,6 +96,7 @@ impl CoreState {
                 revision,
                 false,
             );
+            self.models.get_mut(id).unwrap().fixed_render_pixels = fixed.then_some(natural);
             self.publish_window_metadata(id);
             return;
         }

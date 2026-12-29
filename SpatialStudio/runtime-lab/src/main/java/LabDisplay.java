@@ -233,10 +233,11 @@ final class LabDisplay implements CompositorNative.CompositorListener, AutoClose
         if (reader != null) reader.close();
     }
 
-    public void onWindowRequest(String id, String appId, int pid, String parent, int width, int height,
-            int minW, int minH, int maxW, int maxH, int rev, boolean preparing) {
+    public boolean onWindowRequest(String id, String appId, int pid, String parent, int width, int height,
+            int naturalWidth, int naturalHeight, int minW, int minH, int maxW, int maxH, int rev, boolean preparing) {
         revision = rev;
         window.compareAndSet(null, id);
+        return false; // The offscreen lab has no application catalog.
     }
     public void onFatal(int code, String detail) { fatal = code; }
     public void onWindowFrameSubmitted(String id, long handle, int rev, int x, int y, int w, int h, int l, int t, int rw, int rh) {}

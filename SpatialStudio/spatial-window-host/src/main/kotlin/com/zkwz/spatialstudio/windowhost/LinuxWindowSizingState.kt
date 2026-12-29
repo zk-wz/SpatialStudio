@@ -19,6 +19,13 @@ internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
     var pendingZoomPercent: Int? = null
     val zoom = WindowDisplayZoom()
 
+    /** A new raster starts at the requested display size, not at the texture's pixel dimensions. */
+    fun fixedDisplaySeed(pixels: IntSize, restoredPixels: IntSize?): IntSize {
+        if (temporaryRenderSize != null) return pixels
+        if (pixels == restoredPixels) committed?.let { return it }
+        return IntSize(natural.width, natural.height)
+    }
+
     fun displayPixels(pixels: IntSize): IntSize =
         IntSize((pixels.width * zoom.factor).roundToInt(), (pixels.height * zoom.factor).roundToInt())
 

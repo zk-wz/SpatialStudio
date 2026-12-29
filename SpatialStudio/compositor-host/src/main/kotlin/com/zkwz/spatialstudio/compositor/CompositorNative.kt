@@ -116,6 +116,7 @@ object CompositorNative {
      * implementation (CompositorHost) marshals to the main thread itself.
      */
     interface CompositorListener {
+        /** Returns the fixed-raster policy for this request before native sends a size configure. */
         fun onWindowRequest(
             windowId: String,
             appId: String,
@@ -123,13 +124,15 @@ object CompositorNative {
             parentId: String?,
             width: Int,
             height: Int,
+            naturalWidth: Int,
+            naturalHeight: Int,
             minWidth: Int,
             minHeight: Int,
             maxWidth: Int,
             maxHeight: Int,
             presentationRevision: Int,
             preparing: Boolean,
-        )
+        ): Boolean
         fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int,
             contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int,
             renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int)

@@ -13,6 +13,7 @@
 
 ## [Wine 会话、Z 盘与融合版](wine.md)
 
+- [融合版客户区右侧和底部裁切](wine.md#融合版客户区右侧和底部裁切)
 - [Proton ARM64 首次初始化](wine.md#proton-arm64-首次初始化)
 - [融合版首帧、播放输出与游戏内退出](wine.md#融合版首帧)
 - [Wine当前能力验证](wine.md#wine当前能力验证)

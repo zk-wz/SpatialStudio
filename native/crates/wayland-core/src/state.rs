@@ -584,6 +584,13 @@ impl CoreState {
         }
     }
 
+    fn render_budget(&self, id: &WindowId, width: i32, height: i32) -> (i32, i32) {
+        let host = (width.max(1), height.max(1));
+        self.models.get(id).map_or(host, |model| {
+            model.render_pixels(host, self.embedded_root_requested_sizes.contains_key(id))
+        })
+    }
+
     /// Paint/input scale only. Never advertise this to Wayland or use it for configure.
     pub(crate) fn presentation_scale(&self, id: &WindowId) -> f64 {
         let root = self.root_window_ref(id);
@@ -1290,8 +1297,25 @@ impl CoreState {
                 };
                 let submitted = (handle, revision, [content_rect, render_rect]);
                 if self.submitted_surface_handles.get(&root_id) != Some(&submitted) {
-                    self.submitted_surface_handles
-                        .insert(root_id.clone(), submitted);
+                    let previous = self.submitted_surface_handles.insert(root_id.clone(), submitted);
+                    // Trace a new endpoint or client raster, not every step of a display drag.
+                    if self.models[&root_id].fixed_render_pixels.is_some()
+                        && previous.is_none_or(|(old, _, rects)| old != handle || rects[1] != render_rect)
+                    {
+                        info!(
+                            name: "window_frame_geometry",
+                            window_id = root_id.0,
+                            handle = handle.0,
+                            revision,
+                            output = ?self.physical_surface_sizes.get(&root_id),
+                            render = ?self.render_surface_sizes.get(&root_id),
+                            geometry = ?self.window_geometries.get(&root_id),
+                            target = ?self.window_sizes.get(&root_id),
+                            scale = self.presentation_scale(&root_id),
+                            ?content_rect,
+                            ?render_rect,
+                        );
+                    }
                     self.callbacks.on_window_frame_submitted(
                         root_id.0.clone(),
                         handle.0,
@@ -1645,7 +1669,7 @@ impl CoreState {
         let previous_output = self.physical_surface_sizes
             .insert(window_id.clone(), (width, height));
         let scale = self.ui_scale(&window_id);
-        let render_size = (render_width.max(1), render_height.max(1));
+        let render_size = self.render_budget(&window_id, render_width, render_height);
         let previous_render = self.render_surface_sizes.insert(window_id.clone(), render_size);
         let output_only = previous_render == Some(render_size) && previous_output != Some((width, height));
         let actual_size = Size::from((scale.logical(render_size.0), scale.logical(render_size.1)));
@@ -1732,7 +1756,7 @@ impl CoreState {
                 }
             }
         }
-        let render_size = (render_width.max(1), render_height.max(1));
+        let render_size = self.render_budget(&window_id, render_width, render_height);
         let render_changed = self.render_surface_sizes.insert(window_id.clone(), render_size)
             != Some(render_size);
         if !self

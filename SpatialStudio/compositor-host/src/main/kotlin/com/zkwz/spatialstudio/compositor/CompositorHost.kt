@@ -4,6 +4,7 @@ import com.zkwz.spatialstudio.windowhost.GuestDragAction
 import com.zkwz.spatialstudio.windowhost.GuestDragRequest
 import android.os.Handler
 import android.os.Looper
+import android.util.Size
 import android.view.Surface
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
@@ -57,7 +58,7 @@ class CompositorHost(
     private val launchLookup: (Int) -> String? = { null },
     /** Escalation terminus: stop a launch by id (idempotent in the supervisor). */
     private val stopLaunch: (String) -> Unit = {},
-    /** Explicit app capability; unknown app_ids retain the PICO system fallback. */
+    /** In-memory catalog snapshot only: queried synchronously on the compositor thread. */
     private val fixedWindowResizeLookup: (String) -> Boolean = { false },
 ) : LinuxSurfaceSink {
 
@@ -76,6 +77,7 @@ class CompositorHost(
         val pid: Int,
         val parentId: String?,
         val sizing: LinuxWindowSizing,
+        val fixedRender: Size?,
         val revision: Int,
         val preparing: Boolean,
         val title: String? = null,
@@ -115,16 +117,22 @@ class CompositorHost(
             parentId: String?,
             width: Int,
             height: Int,
+            naturalWidth: Int,
+            naturalHeight: Int,
             minWidth: Int,
             minHeight: Int,
             maxWidth: Int,
             maxHeight: Int,
             presentationRevision: Int,
             preparing: Boolean,
-        ) {
+        ): Boolean {
+            // Native and the queued presentation must agree even if the catalog changes in between.
+            val fixedRender = if (!preparing && fixedWindowResizeLookup(appId))
+                Size(naturalWidth, naturalHeight) else null
             val sizing = LinuxWindowSizing(width, height, minWidth, minHeight, maxWidth, maxHeight)
             mainHandler.post {
-                val request = WindowRequest(windowId, appId, pid, parentId, sizing, presentationRevision, preparing)
+                val request = WindowRequest(windowId, appId, pid, parentId, sizing, fixedRender,
+                    presentationRevision, preparing)
                 if (windowHost.workspace.state.value.switching || deferredWindows.isNotEmpty()) {
                     deferredWindows[windowId] = request.copy(title = deferredWindows[windowId]?.title)
                     scheduleDeferredWindowDrain()
@@ -132,6 +140,7 @@ class CompositorHost(
                     presentWindowRequest(request)
                 }
             }
+            return fixedRender != null
         }
 
         override fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int,
@@ -383,12 +392,11 @@ class CompositorHost(
         val sizing = request.sizing
         val parent = request.parentId ?: PARENT_ID_MAIN
         try {
-            val fixedResize = !request.preparing && fixedWindowResizeLookup(request.appId)
             val current = windowHost.registry.windows.value[id]
             if (current != null && current.presentationRevision == request.revision) {
                 windowHost.registry.updateMetadata(id, request.appId, request.title)
                 if (!request.preparing) {
-                    windowHost.updateLinuxWindowSizing(id, sizing, request.revision, fixedResize)
+                    windowHost.updateLinuxWindowSizing(id, sizing, request.revision, request.fixedRender)
                     windowHost.onLinuxMapped(id, request.revision)
                     val resize = ClientResizeRequest(sizing.width, sizing.height, false)
                     if (deferred) pendingClientResizes.putIfAbsent(request.id, resize)
@@ -397,7 +405,7 @@ class CompositorHost(
                 }
             } else {
                 windowHost.openLinuxWindow(id, parent, sizing, request.appId,
-                    peerPid = request.pid, presentationRevision = request.revision, fixedResize = fixedResize,
+                    peerPid = request.pid, presentationRevision = request.revision, fixedRender = request.fixedRender,
                     guestMapped = !request.preparing)
                 request.title?.let { windowHost.registry.updateTitle(id, it) }
             }

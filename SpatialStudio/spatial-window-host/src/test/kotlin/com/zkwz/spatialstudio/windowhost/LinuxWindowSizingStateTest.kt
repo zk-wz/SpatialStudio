@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -47,6 +48,28 @@ class LinuxWindowSizingStateTest {
         state.requestResize(800, 600, true)
         assertEquals(800, state.effective.width)
         assertEquals(1000, state.effective.maxWidth)
+    }
+
+    @Test fun fixedRasterKeepsTheStartupBudgetUntilADisplaySizeCommits() {
+        val state = LinuxWindowSizingState(LinuxWindowSizing(1872, 1032))
+        val raster = IntSize(2410, 1393)
+        state.updateNatural(LinuxWindowSizing(2151, 1243))
+        assertEquals(IntSize(2151, 1243), state.fixedDisplaySeed(raster, null))
+        assertEquals(IntSize(2151, 1243), state.fixedDisplaySeed(raster, raster))
+
+        val dragged = IntSize(1800, 1040)
+        state.onPresentationCommitted(dragged.width, dragged.height)
+        state.changeSpace()
+        assertEquals(dragged, state.fixedDisplaySeed(raster, raster))
+        val overflow = IntSize(2600, 1600)
+        state.updateTemporaryRenderSize(overflow)
+        assertEquals(overflow, state.fixedDisplaySeed(overflow, raster))
+        state.updateTemporaryRenderSize(null)
+        assertEquals(dragged, state.fixedDisplaySeed(raster, raster))
+
+        val changed = IntSize(1600, 900)
+        state.requestResize(changed.width, changed.height, false)
+        assertEquals(changed, state.fixedDisplaySeed(changed, raster))
     }
 
     @Test fun spaceRoundTripKeepsCommittedSizesAndCurrentGuestBounds() {

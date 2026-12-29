@@ -34,7 +34,7 @@ fn compositor_lock() -> &'static Mutex<Option<wayland_core::CompositorHandle>> {
 
 /// Reuse the compositor thread's attachment until it exits. Each upcall gets
 /// its own local frame, including error paths and reentrant Java callbacks.
-fn with_env(f: impl FnOnce(&mut Env) -> jni::errors::Result<()>) -> jni::errors::Result<()> {
+fn with_env<T>(f: impl FnOnce(&mut Env) -> jni::errors::Result<T>) -> jni::errors::Result<T> {
     JavaVM::singleton()?.attach_current_thread(f)
 }
 
@@ -71,14 +71,15 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         parent_id: Option<String>,
         width: i32,
         height: i32,
+        natural: (i32, i32),
         min_width: i32,
         min_height: i32,
         max_width: i32,
         max_height: i32,
         presentation_revision: u32,
         preparing: bool,
-    ) {
-        let _ = with_env(|env| {
+    ) -> bool {
+        with_env(|env| {
             let wid = env.new_string(window_id)?;
             let aid = env.new_string(app_id)?;
             let wid_obj: JObject = wid.into();
@@ -97,6 +98,8 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 JValue::Object(&parent_obj).as_jni(),
                 JValue::Int(width).as_jni(),
                 JValue::Int(height).as_jni(),
+                JValue::Int(natural.0).as_jni(),
+                JValue::Int(natural.1).as_jni(),
                 JValue::Int(min_width).as_jni(),
                 JValue::Int(min_height).as_jni(),
                 JValue::Int(max_width).as_jni(),
@@ -108,12 +111,16 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 env.call_method_unchecked(
                     &self.listener,
                     self.on_window_request,
-                    ReturnType::Primitive(Primitive::Void),
+                    ReturnType::Primitive(Primitive::Boolean),
                     &args,
                 )
-                .map(|_| ())
+                .and_then(|value| value.z())
             }
-        });
+        })
+        .unwrap_or_else(|error| {
+            tracing::warn!(name: "window_request_failed", detail = %error);
+            false
+        })
     }
 
     fn on_window_frame_submitted(
@@ -551,7 +558,7 @@ impl JniCompositorCallbacks {
                 .get_method_id(
                     class,
                     jni_str!("onWindowRequest"),
-                    jni_sig!("(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIIIIZ)V"),
+                    jni_sig!("(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIIIIIIZ)Z"),
                 )
                 .map_err(missing)?,
             on_window_resize_request: env

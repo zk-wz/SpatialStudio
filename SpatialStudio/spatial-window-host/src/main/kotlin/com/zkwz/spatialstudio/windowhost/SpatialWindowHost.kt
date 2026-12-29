@@ -9,6 +9,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Size
 import android.view.SurfaceView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -489,7 +490,7 @@ class SpatialWindowHost(
         appId: String = "",
         peerPid: Int = 0,
         presentationRevision: Int = 0,
-        fixedResize: Boolean = false,
+        fixedRender: Size? = null,
         guestMapped: Boolean = false,
     ): WindowId {
         check(!workspace.state.value.switching) { "workspace switch in progress" }
@@ -514,7 +515,7 @@ class SpatialWindowHost(
             linuxSizing[windowId]?.pendingZoomPercent = windowZoomPreferences.getInt(appId, 0).takeUnless { it == 0 }
         }
         registry.updatePeerPid(windowId, peerPid)
-        if (fixedResize) setFixedLinuxResize(windowId, IntSize(sizing.width, sizing.height))
+        fixedRender?.let { setFixedLinuxResize(windowId, IntSize(it.width, it.height)) }
         if (registry.windows.value[windowId]?.parkedInFull == true) {
             registry.onContainerOpened(windowId)
             surfaceSink()?.onVisibility(windowId, 0)
@@ -600,11 +601,11 @@ class SpatialWindowHost(
     internal fun currentLinuxWindowSizing(id: WindowId, generation: Int, revision: Int): LinuxWindowSizingState? =
         linuxSizing[id]?.takeIf { ownsLinuxEndpoint(id, generation, revision) }
 
-    fun updateLinuxWindowSizing(id: WindowId, sizing: LinuxWindowSizing, revision: Int, fixedResize: Boolean = false) {
+    fun updateLinuxWindowSizing(id: WindowId, sizing: LinuxWindowSizing, revision: Int, fixedRender: Size?) {
         if (registry.windows.value[id]?.presentationRevision != revision) return
         val normalized = sizing.normalized()
         linuxSizing[id]?.updateNatural(normalized)
-        if (fixedResize && fixedLinuxRenderSize(id) == null) setFixedLinuxResize(id, IntSize(sizing.width, sizing.height))
+        fixedRender?.let { setFixedLinuxResize(id, IntSize(it.width, it.height)) }
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             workspace.presenter?.constraintsChanged(id,linuxDisplaySizing(id,normalized))
             return

@@ -6,9 +6,11 @@
 # compositor_jni.rs 的 FindClass / GetMethodID 与解压工作线程的进度回调。
 -keep,includedescriptorclasses interface com.zkwz.spatialstudio.compositor.CompositorNative$CompositorListener {
     public void on*(...);
+    public boolean onWindowRequest(...);
 }
 -keepclassmembers,includedescriptorclasses class * implements com.zkwz.spatialstudio.compositor.CompositorNative$CompositorListener {
     public void on*(...);
+    public boolean onWindowRequest(...);
 }
 -keep interface com.zkwz.spatialstudio.NativeBridge$RootfsProgressListener {
     public void onProgress(long,long,java.lang.String);

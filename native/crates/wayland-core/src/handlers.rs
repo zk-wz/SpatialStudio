@@ -210,6 +210,7 @@ impl CompositorHandler for CoreState {
                     model.parent_id.clone().map(|p| p.0),
                     scale.pixels(size.0),
                     scale.pixels(size.1),
+                    (scale.pixels(size.0), scale.pixels(size.1)),
                     0,
                     0,
                     0,
@@ -289,7 +290,7 @@ impl CompositorHandler for CoreState {
                     && self.models[&window_id].parent_id.is_none())
             {
                 let scale = self.ui_scale(&window_id);
-                let target = if self.window_ui_scales.contains_key(&window_id) {
+                let suggested = if self.window_ui_scales.contains_key(&window_id) {
                     scale.initial_size(
                         (geometry.size.w, geometry.size.h),
                         (min_size.w, min_size.h),
@@ -303,25 +304,19 @@ impl CompositorHandler for CoreState {
                 } else {
                     (geometry.size.w, geometry.size.h)
                 };
-                self.window_sizes
-                    .insert(window_id.clone(), Size::from(target));
-                if target != (geometry.size.w, geometry.size.h) {
-                    self.send_resize_configure(&window_id, false);
-                    self.resize_settle_deadlines.insert(
-                        window_id.clone(),
-                        Instant::now() + std::time::Duration::from_millis(500),
-                    );
-                }
-                let model = self.models.get(&window_id).expect("model still present");
+                let display_size = (scale.pixels(suggested.0), scale.pixels(suggested.1));
+                let natural = (scale.pixels(geometry.size.w), scale.pixels(geometry.size.h));
+                let model = self.models.get_mut(&window_id).expect("model still present");
                 self.host_presentation_revisions
                     .insert(window_id.clone(), model.presentation_revision);
-                self.callbacks.on_window_request(
+                let fixed = self.callbacks.on_window_request(
                     window_id.0.clone(),
                     model.app_id.clone(),
                     model.pid,
                     model.parent_id.clone().map(|p| p.0),
-                    scale.pixels(target.0),
-                    scale.pixels(target.1),
+                    display_size.0,
+                    display_size.1,
+                    natural,
                     scale.pixels(min_size.w),
                     scale.pixels(min_size.h),
                     scale.pixels(max_size.w),
@@ -329,12 +324,35 @@ impl CompositorHandler for CoreState {
                     model.presentation_revision,
                     false,
                 );
+                model.fixed_render_pixels = fixed.then_some(natural);
+                let target = if fixed {
+                    // The loading Surface may already be attached. Fit the whole
+                    // tree into it from the very first draw, before Android resizes.
+                    self.render_surface_sizes.insert(window_id.clone(), natural);
+                    geometry.size
+                } else {
+                    Size::from(suggested)
+                };
+                self.window_sizes.insert(window_id.clone(), target);
+                if target != geometry.size {
+                    self.send_resize_configure(&window_id, false);
+                    self.resize_settle_deadlines.insert(
+                        window_id.clone(),
+                        Instant::now() + std::time::Duration::from_millis(500),
+                    );
+                }
                 self.publish_window_metadata(&window_id);
                 info!(
                     name: "container_size_requested",
                     window_id = window_id.0,
                     width = geometry.size.w,
                     height = geometry.size.h,
+                    fixed,
+                    target_width = target.w,
+                    target_height = target.h,
+                    display_width = display_size.0,
+                    display_height = display_size.1,
+                    committed_serial,
                     buffer_width = natural_size.w,
                     buffer_height = natural_size.h,
                     geometry_x = geometry.loc.x,
@@ -365,10 +383,20 @@ impl CompositorHandler for CoreState {
                     .map(|value| (value.w, value.h)),
                 resize_response || self.resize_settle_deadlines.contains_key(&window_id),
             ) {
+                let scale = self.ui_scale(&window_id);
+                let pixels = (scale.pixels(requested_size.0), scale.pixels(requested_size.1));
+                if let Some(fixed) = self.models.get_mut(&window_id)
+                    .and_then(|model| model.fixed_render_pixels.as_mut())
+                {
+                    *fixed = pixels;
+                    self.window_sizes.insert(window_id.clone(), geometry.size);
+                    self.render_surface_sizes.insert(window_id.clone(), pixels);
+                    resize_applied = true;
+                }
                 self.callbacks.on_window_resize_request(
                     window_id.0.clone(),
-                    self.ui_scale(&window_id).pixels(requested_size.0),
-                    self.ui_scale(&window_id).pixels(requested_size.1),
+                    pixels.0,
+                    pixels.1,
                     false,
                 );
                 info!(

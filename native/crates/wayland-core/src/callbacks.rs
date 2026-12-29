@@ -8,6 +8,9 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// `pid` is the guest process pid (0 = unknown), for launch registry
     /// association on the host side. `parent_id` is the business WindowId of
     /// the xdg parent toplevel (None = top-level window).
+    /// `width` and `height` suggest a display size; `natural` is the uncapped
+    /// geometry in pixels. Returns whether the catalog fixes the Guest raster
+    /// to that geometry, from the same snapshot queued for presentation.
     fn on_window_request(
         &self,
         window_id: String,
@@ -16,13 +19,14 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
         parent_id: Option<String>,
         width: i32,
         height: i32,
+        natural: (i32, i32),
         min_width: i32,
         min_height: i32,
         max_width: i32,
         max_height: i32,
         presentation_revision: u32,
         preparing: bool,
-    );
+    ) -> bool;
 
     /// Successful output swap for this exact Android endpoint, never a buffer arrival.
     /// `content_rect` is the actually drawn visible body rect inside that Surface in physical

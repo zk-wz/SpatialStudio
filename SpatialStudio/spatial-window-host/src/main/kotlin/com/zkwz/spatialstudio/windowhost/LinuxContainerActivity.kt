@@ -515,7 +515,7 @@ class LinuxContainerActivity : ComponentActivity() {
             val zoomPercent = state?.zoom?.percent ?: 0
             val visualPolicy = policy.copy(aspect=pixels)
             val reference = remember(id,pixels,temporary,zoomPercent) {
-                val seed = if(!temporary && pixels==restoredFixedSize)state?.committedDisplaySize?:pixels else pixels
+                val seed = state?.fixedDisplaySeed(pixels, restoredFixedSize) ?: pixels
                 visualPolicy.sharedReference(if (temporary) seed else state?.displayPixels(seed) ?: seed,frameEdgePx)
             }
             androidx.compose.runtime.SideEffect { if (!temporary) restoredFixedSize = pixels }

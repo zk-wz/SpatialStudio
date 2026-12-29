@@ -140,6 +140,8 @@ pub struct ToplevelModel {
     /// registry once the peer pid is known.
     pub launch_id: Option<String>,
     pub app_id: String,
+    /// Physical raster owned by an independent client, not by its display Surface.
+    pub fixed_render_pixels: Option<(i32, i32)>,
     pub parent_id: Option<WindowId>,
     /// Parent of the last successfully presented tree; may lag the protocol request.
     pub presentation_parent_id: Option<WindowId>,
@@ -184,6 +186,7 @@ impl ToplevelModel {
             window_id,
             launch_id: None,
             app_id,
+            fixed_render_pixels: None,
             presentation_parent_id: parent_id.clone(),
             presentation_revision: 0,
             parent_id,
@@ -422,6 +425,16 @@ impl ToplevelModel {
             .collect()
     }
 
+    /// A loading Surface may arrive after the first real commit. Only an explicit
+    /// child-containment transaction may temporarily supersede the client raster.
+    pub fn render_pixels(&self, host: (i32, i32), transient_overflow: bool) -> (i32, i32) {
+        if transient_overflow {
+            host
+        } else {
+            self.fixed_render_pixels.unwrap_or(host)
+        }
+    }
+
     pub fn unmapped(&self) -> bool {
         self.container_state == ContainerState::Unmapped
     }
@@ -432,6 +445,7 @@ impl ToplevelModel {
         self.lifecycle = Lifecycle::Creating;
         self.container_state = ContainerState::Unmapped;
         self.container_requested = false;
+        self.fixed_render_pixels = None;
         self.surface_ready = false;
         self.surface_detached = true;
         self.configure_acked = false;
@@ -646,6 +660,28 @@ mod tests {
             m.close(CloseInitiator::Guest),
             Some(WindowEvent::Closed { by: CloseInitiator::Guest })
         );
+    }
+
+    #[test]
+    fn fixed_raster_survives_loading_and_output_changes_but_not_an_unmap() {
+        let mut m = mapped_model();
+        let scale = UiScale::Medium;
+        let geometry = (1928, 1114);
+        let display = scale.initial_size(geometry, (0, 0), (0, 0), (1712, 1152), 24);
+        let suggested = (scale.pixels(display.0), scale.pixels(display.1));
+        assert_eq!(suggested, (2151, 1243));
+        assert_eq!(m.render_pixels(suggested, false), suggested);
+
+        m.fixed_render_pixels = Some((scale.pixels(geometry.0), scale.pixels(geometry.1)));
+        for output in [(1872, 1032), suggested, (3200, 1850)] {
+            let raster = m.render_pixels(output, false);
+            assert_eq!(raster, (2410, 1393));
+            assert_eq!((scale.logical(raster.0), scale.logical(raster.1)), geometry);
+        }
+        assert_eq!(m.render_pixels((2640, 1600), true), (2640, 1600));
+        assert_eq!(m.render_pixels(suggested, false), (2410, 1393));
+        m.unmap();
+        assert_eq!(m.render_pixels(suggested, false), suggested);
     }
 
     #[test]
