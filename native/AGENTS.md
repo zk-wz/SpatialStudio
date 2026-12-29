@@ -16,12 +16,13 @@
 
 ## Smithay vendoring
 
-`upstream/smithay` is a Git submodule at tag `v0.7.0`, commit `a166cf4c`. `Cargo.toml` uses `[patch.crates-io]`. On a new machine, run `scripts/sync-submodules.sh`. Keep patches in the submodule working tree; never commit them to the submodule.
+`upstream/smithay` is a Git submodule at tag `v0.7.0`, commit `96e0fa26`. `Cargo.toml` uses `[patch.crates-io]`. Keep patches in the submodule working tree; never commit them to the submodule.
 
 - `upstream/patches/smithay/0001-egl-load-libegl-so-on-android.patch`: prefer `libEGL.so`.
-- `upstream/patches/smithay/0002-compositor-as-text-input-ime.patch`: compositor as text-input-v3 IME.
-- `upstream/patches/smithay/0003-selection-source-send.patch`: expose `SelectionSource::send`.
+- `upstream/patches/smithay/0002-text-input-editor-state.patch`: expose committed editor state for the compositor IME.
+- `upstream/patches/smithay/0003-selection-source.patch`: expose `SelectionSource::send`.
 - `upstream/patches/smithay/0004-gles-strided-memory-update.patch`: strided texture refresh with synchronization and format conversion preserved.
+- `upstream/patches/smithay/0005-gles-strided-memory-import.patch`: handle padded rows on the initial upload.
 
 ## Crate invariants
 
