@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {"id": "wine-runtime", "zh": "安装 Windows 运行库", "en": "Install Windows runtime"},
+    {"id": "wine-launcher", "zh": "安装 Windows 启动器", "en": "Install Windows launcher"},
+    {"id": "catalog", "zh": "刷新应用列表", "en": "Refresh application list"}
+  ]
+}

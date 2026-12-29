@@ -1,0 +1,45 @@
+Subject: [PATCH] ntdll: use the target syscall ABI and private storage for PE code
+
+The i386 userfaultfd number is not the AArch64 number. Use the definition
+from the target syscall headers, like the other optional Linux interfaces.
+
+On Android a file mapping dirtied by zero fill, hybrid fixups or relocation
+may no longer be made executable. Use the existing read path into the
+anonymous image reservation for private executable sections. Leave shared
+sections, data and final PE protections alone.
+
+--- a/dlls/ntdll/unix/uffd_tmp_defs.h
++++ b/dlls/ntdll/unix/uffd_tmp_defs.h
+@@ -3,12 +3,6 @@
+ 
+ #define UFFD_USER_MODE_ONLY 1
+ 
+-#ifdef __x86_64__
+-#define __NR_userfaultfd 323
+-#else
+-#define __NR_userfaultfd 374
+-#endif
+-
+ #ifndef UFFD_FEATURE_WP_ASYNC
+ #define UFFD_FEATURE_WP_UNPOPULATED		(1<<13)
+ #define UFFD_FEATURE_WP_ASYNC			(1<<15)
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -84,7 +84,7 @@
+ # include <linux/fs.h>
+ #include "uffd_tmp_defs.h"
+ 
+-#if defined(UFFD_FEATURE_WP_ASYNC) && defined(PM_SCAN_WP_MATCHING)
++#if defined(__NR_userfaultfd) && defined(UFFD_FEATURE_WP_ASYNC) && defined(PM_SCAN_WP_MATCHING)
+ #define USE_UFFD_WRITEWATCH
+ #endif
+ #endif
+@@ -3426,7 +3426,7 @@
+             end < file_start ||
+             map_file_into_view( view, fd, sec[i].VirtualAddress, file_size, file_start,
+                                 VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY,
+-                                removable ) != STATUS_SUCCESS)
++                                removable || (sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) ) != STATUS_SUCCESS)
+         {
+             ERR_(module)( "Could not map %s section %.8s, file probably truncated\n",
+                           debugstr_us(nt_name), sec[i].Name );

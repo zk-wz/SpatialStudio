@@ -42,7 +42,7 @@ D-Bus、音频及密钥助手使用常驻服务提交句柄：有效 Started 登
 
 旧会话结束后只清理自有端点和锁，保留 Host 的 `audio.pcm`。
 
-Wine 全版本共用 APK 的 `guest-bin/spatial-wine`；普通供给与 Wine 归档完成自身安装和检查后都刷新同一受管入口，不通过音频归档打第二份启动器。新、旧前缀只在没有显式选择时提供 ALSA 默认值。QEMU 只向被仿真的 amd64 loader 传入独立音频库。
+Wine 全版本共用 APK 的 `guest-bin/spatial-wine`；普通供给与 Wine 归档完成自身安装和检查后都刷新同一受管入口，不通过音频归档打第二份启动器。新、旧前缀只在没有显式选择时提供 ALSA 默认值。ARM64 Wine 继承会话的 PipeWire 和 ALSA 配置，不再启动 x86 Linux 音频客户端。只有未升级的已发布运行库继续使用其原有的 amd64 客户端。
 
 Guest 的 `PULSE_SERVER` 与 PipeWire 的本地监听地址均为 `unix:/run/spatialdesktop/pulse/native`，保留 [libpulse 禁用自动拉起旧服务的契约](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/pulse/client-conf.c)，仅设置变量不能证明协议可用。旧会话退出后清理该套接字并保留同目录下的客户端状态。
 

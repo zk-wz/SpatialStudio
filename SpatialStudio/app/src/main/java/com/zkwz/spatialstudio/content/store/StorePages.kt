@@ -194,6 +194,11 @@ fun StoreDetailPage(
                     stringResource(R.string.management_app_update_versions, item.installedPackageVersion.orEmpty(), target))
                 ManagementBody(stringResource(R.string.management_app_update_steps))
             }
+            if (item.installed && remember(controller, item) { controller.usesWine(item) }) {
+                ManagementButton(onClick = controller::checkWineUpdate, enabled = !tx.inFlight && !starting) {
+                    Text(stringResource(R.string.management_check_wine_update))
+                }
+            }
             if (item.description.isNotBlank() || item.communityClient || item.notice.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (item.description.isNotBlank()) DetailSection(stringResource(R.string.management_intro),

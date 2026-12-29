@@ -470,6 +470,7 @@ val generateAppCenterDebugAssets by tasks.registering(GenerateAppCenterDebugAsse
     resourceDirectory.set(layout.buildDirectory.dir("generated/appcenter-res"))
     assetDirectory.set(layout.buildDirectory.dir("generated/appcenter-assets"))
     commandLine("python3", rootProject.file("../AppCenterServer/scripts/generate-debug-assets.py"))
+    providers.gradleProperty("localWine").orNull?.let { args("--local-wine", it) }
     outputs.upToDateWhen { false }
 }
 val androidComponents = extensions.getByType<ApplicationAndroidComponentsExtension>()

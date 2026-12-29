@@ -1,0 +1,61 @@
+Subject: [PATCH] winebus: build the shared device filter without the SDL backend
+
+Valve's udev backend calls the same predicate as SDL. It reads environment
+variables only, and does not need SDL headers or a running SDL instance.
+
+--- a/dlls/winebus.sys/bus_sdl.c
++++ b/dlls/winebus.sys/bus_sdl.c
+@@ -29,6 +29,7 @@
+ #include <stdarg.h>
+ #include <stdlib.h>
+ #include <stdio.h>
++#include <string.h>
+ #include <unistd.h>
+ #include <sys/types.h>
+ #include <dlfcn.h>
+@@ -58,6 +59,22 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(hid);
+ 
++/* logic from SDL2's SDL_ShouldIgnoreGameController */
++BOOL is_sdl_ignored_device(WORD vid, WORD pid)
++{
++    const char *whitelist = getenv("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT");
++    const char *blacklist = getenv("SDL_GAMECONTROLLER_IGNORE_DEVICES");
++    char needle[16];
++
++    if (vid == 0x056a) return TRUE; /* all Wacom devices */
++    if (vid == 0x28de && pid == 0x11ff) return TRUE; /* Steam Input virtual controller, handled with evdev */
++
++    sprintf(needle, "0x%04x/0x%04x", vid, pid);
++    if (whitelist) return strcasestr(whitelist, needle) == NULL;
++    if (blacklist) return strcasestr(blacklist, needle) != NULL;
++    return FALSE;
++}
++
+ #ifdef SONAME_LIBSDL2
+ 
+ static pthread_mutex_t sdl_cs = PTHREAD_MUTEX_INITIALIZER;
+@@ -928,22 +945,6 @@
+     return FALSE;
+ }
+ 
+-/* logic from SDL2's SDL_ShouldIgnoreGameController */
+-BOOL is_sdl_ignored_device(WORD vid, WORD pid)
+-{
+-    const char *whitelist = getenv("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT");
+-    const char *blacklist = getenv("SDL_GAMECONTROLLER_IGNORE_DEVICES");
+-    char needle[16];
+-
+-    if (vid == 0x056a) return TRUE; /* all Wacom devices */
+-    if (vid == 0x28de && pid == 0x11ff) return TRUE; /* Steam Input virtual controller, handled with evdev */
+-
+-    sprintf(needle, "0x%04x/0x%04x", vid, pid);
+-    if (whitelist) return strcasestr(whitelist, needle) == NULL;
+-    if (blacklist) return strcasestr(blacklist, needle) != NULL;
+-    return FALSE;
+-}
+-
+ static void sdl_add_device(unsigned int index)
+ {
+     struct device_desc desc =

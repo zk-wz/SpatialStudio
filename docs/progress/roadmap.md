@@ -14,6 +14,7 @@
 ## 不能退回的约定
 
 - **用户资料独立于交付物。** 普通用户账户、HOME、环境和软件数据要可持续升级。固定 rootfs、通用补丁、可选 Wine、应用目录与场景负载分别管理。APK 记录来源，不内嵌整个环境。旧版附件继续服务已发布客户端。详见[用户身份](../design/platform/GUEST-IDENTITY.md)、[安装和供给](../engineering/CONTRACTS.md)及[制品检查](../guides/ARTIFACT-VALIDATION.md)。
+- **Windows 兼容。** [Proton ARM64 核心与 FEX](../design/platform/runtime/execution.md#windows-应用与-proton)按可选 Wine 扩展交付。新装和保留数据升级分别验证 x86、x64、图形与声音；不包含 Linux x86 应用转译。
 - **应用的状态由应用确认。** 文件打开、输入、模态父子、关闭和保存按真实对象与协议处理；临时容器消失、画面没有变化和等待超时都不是处理成功的凭据。系统返回不得充当关闭按钮。
 - **性能按真实链路计量。** Guest 端硬件绘制、缓冲区传递、Host GPU 合成和光学呈现分别取证。L1 的 CPU 映射与上传如实记录。视频独立路径不能替代一般窗口导入，独立解码能力也不能证明浏览器实际硬解。以[设备基线](../evidence/baseline/README.md)、[图形研究](../research/graphics/README.md)和[渲染专项](../work/rendering.md)为准。
 - **故障保持可诊断。** 协议版本、稳定身份、资源所有权、原始事务结果和脱敏日志有不同用途。没有确认写入结果时不启动第二个写入或假设已经回滚。应用层配置只处理该软件特有的问题，公共问题回到承担该语义的层级。

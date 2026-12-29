@@ -15,9 +15,9 @@ tar --no-same-owner -xf AppCenterServer/apps/libreoffice/workspace/26.8.0-3/outp
 for archive in downloads/appcenter/snapshots/releases/moonlight-codec-r9-final-20261008/repo/{liblangtag-0.6.8-1,harfbuzz-icu-14.5.0-1,gpgmepp-2.2.0-1,liborcus-0.21.0-8,md4c-0.5.3-1,xmlsec-1.3.12-1,libixion-0.20.0-9,libxslt-1.1.45-2,argon2-20190702-7,zxing-cpp-3.1.1-1,libnumbertext-1.0.11-3,zint-2.16.0-2,clucene-2.3.3.4-17,libxkbfile-1.2.0-1}-aarch64.pkg.tar.xz; do
     tar --no-same-owner -xf "$archive" -C "$work/linux" usr/lib
 done
-python3 SpatialStudio/runtime-lab/desktop.py
 mkdir -p "$work/desktop/wine"
-tar --no-same-owner -xf "environment-patches/$(python3 -c 'import json; print(json.load(open("versions/wine-patches.json"))["selectedPatches"][0])')/workspace/output/payload/wine-runtime.tar.zst" -C "$work/desktop/wine"
+tar --no-same-owner -xf "environment-patches/$(python3 -c 'import json; print(json.load(open("versions/wine-patches.json"))["developmentPatch"])')/workspace/output/payload/wine-runtime.tar.zst" -C "$work/desktop/wine"
+python3 SpatialStudio/runtime-lab/desktop.py
 tar xf downloads/appcenter/snapshots/releases/moonlight-codec-r9-final-20261008/repo/liblangtag-*.xz -C "$work/desktop/share" --strip-components=2 usr/share/liblangtag
 cp --remove-destination "$work/linux/etc/libreoffice/psprint.conf" "$work/desktop/lo/share/psprint/psprint.conf"
 tar xf "$p/guest-base.tar.zst" -C "$work/desktop" ./etc/fonts ./usr/share/fontconfig ./usr/share/fonts

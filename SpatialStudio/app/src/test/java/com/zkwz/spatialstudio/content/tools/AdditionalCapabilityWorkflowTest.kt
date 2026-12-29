@@ -110,4 +110,23 @@ class AdditionalCapabilityWorkflowTest {
         finished(workflow)
         assertEquals(1, resumed)
     }
+
+    @Test fun standaloneCheckRequiresConsentAndReportsCurrentWithoutReinstalling() = runBlocking {
+        var version = "261215"
+        var installs = 0
+        val target = listOf(CapabilityRequirement("wine", "261228"))
+        val workflow = AdditionalCapabilityWorkflow(this,
+            inspect = { CapabilityAvailability(version, it.minVersion) },
+            install = { requirement, _ -> installs++; version = requirement.minVersion })
+        assertFalse(workflow.checkAndRequest(target, standalone = true))
+        assertEquals(CapabilityInstallPhase.CONFIRMATION, workflow.snapshot.value.phase)
+        assertEquals(0, installs)
+        workflow.confirm(workflow.snapshot.value.request)
+        finished(workflow)
+        assertEquals(CapabilityInstallPhase.CURRENT, workflow.snapshot.value.phase)
+        workflow.dismiss(workflow.snapshot.value.request)
+        assertTrue(workflow.checkAndRequest(target, standalone = true))
+        assertEquals(CapabilityInstallPhase.CURRENT, workflow.snapshot.value.phase)
+        assertEquals(1, installs)
+    }
 }

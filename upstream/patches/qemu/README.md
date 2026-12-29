@@ -1,6 +1,6 @@
-# Wine运行时的QEMU接口适配
+# 已发布 Wine 的 QEMU 接口适配记录
 
-[Wine 261215](../../../environment-patches/wine-261215/inputs/runtime-sources.json) 使用 QEMU 11.1.4 的 `x86_64-linux-user`，应用 0001、0009、0010、0011 和 0012。QEMU 在现有 SRT 会话内翻译 x86 指令，Wine 提供 Windows 兼容层。具体构建见[配方](../../../environment-patches/wine-261215/build.py)。
+[Wine 261215](../../../environment-patches/wine-261215/inputs/runtime-sources.json) 使用 QEMU 11.1.4 的 `x86_64-linux-user`，应用 0001、0009、0010、0011 和 0012。旧源码补丁和制作脚本保存在 Git 历史 `fbfab35`。[新配方](../../../environment-patches/wine-261229-1/README.md)不再构建或分发 QEMU。下列结论只适用于记录所列版本。
 
 ## GPU 接口与最初验证范围
 
@@ -20,7 +20,7 @@ sync_file请求均为固定8字节flags/fd，无嵌套指针。Vulkan导出的�
 
 依据为[QEMU10.0.13源代码](https://download.qemu.org/qemu-10.0.13.tar.xz)的linux-user/i386/cpu_loop.c、linux-user/syscall.c，以及[Linux x86用户描述符](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/x86/include/uapi/asm/ldt.h)和[32位系统调用表](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/x86/entry/syscalls/syscall_32.tbl)。不调用宿主TLS/LDT，不要求namespace或额外权限，不按Wine或游戏名称特判，不吞异常或跳过Wine配置。
 
-2026-11-12目标真机无窗口对照：原运行时对有效低4GiB描述符返回EFAULT；最终候选通过真实GDT/LDT FS读值、TLS set/get、EFAULT/EINVAL/ENOSYS及原生64位getpid。测试源为[scripts/tests/qemu-int80-compat.c](../../../scripts/tests/qemu-int80-compat.c)，制作入口为[build-qemu.py](../../../environment-patches/wine-261214-1/build-qemu.py)。二进制仅含0001与0009，-O2、保留断言、无LTO和诊断插桩。该原语结果不能独自证明Wine配置窗消失，完整应用证据另见[Wine能力记录](../../../docs/research/runtime/wine/README.md)。
+2026-11-12 目标真机无窗口对照：原运行时对有效低 4 GiB 描述符返回 EFAULT；最终候选通过真实 GDT/LDT FS 读值、TLS set/get、EFAULT/EINVAL/ENOSYS 及原生 64 位 getpid。测试源为 `qemu-int80-compat.c`，制作入口为 `build-qemu.py`（Git `fbfab35`）。二进制仅含 0001 与 0009，-O2、保留断言、无 LTO 和诊断插桩。该原语结果不能独自证明 Wine 配置窗消失，完整应用证据另见[Wine 能力记录](../../../docs/research/runtime/wine/README.md)。
 
 
 ## 同步 x86 信号帧保留真实 trap 编号

@@ -212,6 +212,11 @@
     <string name="management_mode_help">%1$s说明</string>
     <string name="management_hand_protection">防误触模式</string>
     <string name="management_capability_question">安装扩展</string>
+    <string name="management_check_wine_update">检查 Wine 更新</string>
+    <string name="management_wine_update">更新 Wine 扩展</string>
+    <string name="management_wine_versions">%1$s：当前 %2$s，目标 %3$s</string>
+    <string name="management_wine_update_message">请先退出所有 Windows 应用。更新适用于所有使用 Wine 的应用。下次打开时会在原目录更新 Windows 系统文件和部分注册表设置，保留存档和个人文件。</string>
+    <string name="management_wine_current">已安装 Wine %1$s 或更高版本，无需再更新。</string>
     <string name="management_capability_installing">安装中</string>
     <string name="management_capability_failed">额外能力安装未完成</string>
     <string name="management_capability_keep_open">安装期间，请勿关闭应用。</string>

@@ -119,6 +119,49 @@ with (prefix / 'boot').open('x') as receipt:
         self.assertEqual((self.windows / 'system32/d3d11.dll').read_text(), '261215d3d11.dll')
         self.assertEqual(json.loads(self.marker.read_text())['runtimeVersion'], '261215')
 
+    def test_native_upgrade_reuses_prefix_and_bootstraps_only_once(self):
+        self.upgrade()
+        runtime = self.new.parent.parent / '261228/runtime'
+        for _, arch, project, name in launcher['graphics_modules']('261228', True):
+            source = runtime / project / arch / name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(f'{project}/{arch}/{name}')
+        builtin = self.new / 'wine/lib/wine/x86_64-windows/d3d12.dll'
+        builtin.parent.mkdir(parents=True)
+        builtin.write_text('old builtin')
+        (self.windows / 'system32/d3d12.dll').write_bytes(builtin.read_bytes())
+        save = self.prefix / 'drive_c/save.dat'
+        save.write_bytes(b'keep')
+        drive = self.prefix / 'dosdevices/z:'
+        drive.parent.mkdir()
+        drive.symlink_to('/')
+        command, env, _ = launcher['wine_environment'](runtime, '261228', self.prefix, True)
+        self.assertEqual(command, [str(runtime / 'wine/bin/wine')])
+        self.assertFalse(any(key.startswith('QEMU_') for key in env))
+        boot = [sys.executable, '-c', """
+import os, sys
+from pathlib import Path
+prefix = Path(os.environ['WINEPREFIX'])
+with (prefix / 'native-boot').open('x') as receipt:
+    print(os.environ['WINEBOOTSTRAPMODE'], os.environ['WINEARCH'], sys.argv[-1], file=receipt)
+    receipt.write((prefix / 'drive_c/windows/system32/d3d12.dll').read_text())
+"""]
+        for _ in range(2):
+            launcher['prepare_prefix'](self.prefix, runtime, '261228', boot, env, False, True, None)
+        self.assertEqual((self.prefix / 'native-boot').read_text(), '1 wow64 --update\nold builtin')
+        self.assertNotIn('WINEBOOTSTRAPMODE', env)
+        self.assertEqual(save.read_bytes(), b'keep')
+        self.assertFalse(drive.is_symlink())
+        self.assertEqual(drive.read_bytes(), b'SpatialStudio Wine Z:/\n')
+        for system, arch in [('system32', 'x64'), ('syswow64', 'x32')]:
+            for project, name in [('dxvk', 'd3d9.dll'), ('dxvk', 'd3d11.dll'), ('vkd3d-proton', 'd3d12.dll')]:
+                self.assertEqual((self.windows / system / name).read_text(), f'{project}/{arch}/{name}')
+        custom = self.windows / 'system32/d3d12.dll'
+        custom.write_bytes(b'user')
+        with self.assertRaisesRegex(ValueError, 'Custom VKD3D-Proton'):
+            launcher['prepare_prefix'](self.prefix, runtime, '261228', boot, env, True, True, None)
+        self.assertEqual(custom.read_bytes(), b'user')
+
 
 if __name__ == '__main__':
     unittest.main()

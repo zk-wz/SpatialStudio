@@ -123,6 +123,7 @@ class StoreController(
     private val homeDirectory: File? = null,
     private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
     private val defaultFileAssociation: suspend (String) -> String? = { null },
+    private val wineTarget: String,
     val additionalCapabilities: com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow? = null,
     private val childProcessLimitingEnabled: () -> Boolean = { false },
 ) {
@@ -375,6 +376,18 @@ class StoreController(
             local == null -> directory
             directory == null -> local
             else -> local.copy(extraPackages = directory.extraPackages)
+        }
+    }
+
+    internal fun usesWine(item: StoreItemSnapshot): Boolean =
+        installationProfile(item)?.prerequisites?.any { it.capability == "wine" } == true
+
+    internal fun checkWineUpdate() {
+        scope.launch {
+            additionalCapabilities?.checkAndRequest(
+                listOf(com.zkwz.spatialstudio.pkgman.CapabilityRequirement("wine", wineTarget)),
+                appName = "Wine", standalone = true,
+            )
         }
     }
 

@@ -727,6 +727,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 homeDirectory = File(filesDir, "linux/home"),
                 recentApps = recentApps,
                 defaultFileAssociation = { path -> fileAssociations.resolve(path)?.desktopId },
+                wineTarget = wineRemote.selection.getString("targetVersion"),
                 additionalCapabilities = capabilities,
                 childProcessLimitingEnabled = ::childProcessLimitingEnabled,
             )

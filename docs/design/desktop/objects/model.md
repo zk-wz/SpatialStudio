@@ -80,7 +80,7 @@ Guest 只有一个受监管的 [PipeWire](https://docs.pipewire.org/page_man_pip
 
 安装或卸载 mpv 等应用可能改变 Linux 的音频依赖。工作台在启动应用时区分客户端库和配置：只有 `libpipewire` 而没有 `client.conf` 时，保留发行版的库和模块，只借用工作台自带的配置，不写入用户目录。已有的应用指定目录、个人或系统配置继续生效。播放期间不扫描文件或重启音频服务。
 
-首次安装、保留数据升级和终端子进程使用同一条路。历史补丁、应用依赖或用户安装的包可能仍包含 `pulseaudio`、`libpulse` 或 `winepulse`，不卸包也不重制归档；受管会话不启动旧服务，并阻止 [libpulse 自行拉起守护进程](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/pulse/client-conf.c)。Wine 使用当前 APK 的统一入口，为 x86 和 x64 Windows 程序提供同一套 amd64 ALSA→PipeWire 客户端；初始加载、再次执行和子进程使用同一份受管音频组件路径，amd64 库仅由 QEMU 传给被仿真的进程。仅给未指定音频驱动的前缀提供 ALSA 默认值，不覆盖用户的选择。Android 内置播放器不绕行 Guest，继续直接使用平台音频输出。MPRIS 只通过 Guest 会话 D-Bus 发现、展示和控制实际发布服务的播放器，不参与声音传输。
+首次安装、保留数据升级和终端子进程使用同一条路。历史补丁、应用依赖或用户安装的包可能仍包含 `pulseaudio`、`libpulse` 或 `winepulse`，不卸包也不重制归档；受管会话不启动旧服务，并阻止 [libpulse 自行拉起守护进程](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/pulse/client-conf.c)。[Windows 应用](../../platform/runtime/execution.md#windows-应用与-proton)共用当前 APK 的入口，初始进程、再次执行和子进程沿用同一套 ALSA→PipeWire 客户端。客户端位宽由 Wine 的 Unix 驱动决定，与 Windows 程序位宽无关。新扩展使用 ARM64 客户端，未升级的扩展仍能使用原有音频。仅给未指定音频驱动的前缀提供 ALSA 默认值。Android 内置播放器直接使用平台音频输出。MPRIS 只通过 Guest 会话 D-Bus 发现、展示和控制实际发布服务的播放器，不参与声音传输。
 
 轻点环盘，再点上方控制面板的展开按钮打开播放卡：第一行是封面、曲名、作者与已播／总时长，第二行点击或按住横向拖动进度，松手仅发送一次 MPRIS SetPosition；横拖归进度条不归外层纵向滚动。拖动期间保留预览，发送后短暂等待播放器实际位置；命令完成主动读取一次实际状态，后续 Seeked 继续同步，不把请求值当成播放成功。第三行依次为播放模式、上一首、播放／暂停、下一首。面板选择当前会话里实际提供 MPRIS 的播放器，不把混音分离成所选歌曲。播放器不提供封面时显示唱片图标，不提供队列、定位或模式写入时对应操作不可用。纯音频应用即使没有 MPRIS 也会驱动环盘；静音的 MPRIS 播放器可以操作但不会产生假的频谱。关闭面板、移除摆件均不改变播放器状态。本期不接入歌词、账号或特定音乐服务。
 

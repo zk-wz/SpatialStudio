@@ -48,7 +48,7 @@ versions/environment-patch-releases/
 
 通用环境保留 261214 完整包，261215 只包含 `/opt/spatial-gpu`、内置 yay 和宿主 XKB 数据的更新，不进入交叉编译 sysroot。Wine 是独立能力，261215 可从 260815 或 261214-1 安装，不必先下载旧 Wine。旧用户的 Wine 前缀、注册表和未托管 DLL 不能用新版模板覆盖。
 
-制作 261215 通用更新：在锁定的构建镜像内执行 `scripts/build-mesa-linux.sh`、`scripts/fetch-xkbdata-linux.sh`，将 `gpu-mesa.tar.zst`、`xkb.tar.zst`、`mesa-26.3.2.tar.xz`、`xkeyboard-config-2.49.tar.gz`、`yay_13.1.0_aarch64.tar.gz`、`yay_13.1.0_LICENSE` 放进同一个缓存目录。来源和摘要见 `versions/manifest.json`。运行 `python3 environment-patches/261215/build.py --cache <目录>`。Wine 单独使用 `bash environment-patches/wine-261215/build.sh`，两个产物分别在各自的 `workspace/final/`。
+制作 261215 通用更新：在锁定的构建镜像内执行 `scripts/build-mesa-linux.sh`、`scripts/fetch-xkbdata-linux.sh`，将 `gpu-mesa.tar.zst`、`xkb.tar.zst`、`mesa-26.3.2.tar.xz`、`xkeyboard-config-2.49.tar.gz`、`yay_13.1.0_aarch64.tar.gz`、`yay_13.1.0_LICENSE` 放进同一个缓存目录。来源和摘要见 `versions/manifest.json`。运行 `python3 environment-patches/261215/build.py --cache <目录>`。Wine 使用[独立制作入口](../../environment-patches/wine-261229-1/README.md)。
 
 先在隔离安装标识验证。正式发布可用 `AppCenterServer/scripts/publish-artifact.py`，也可在 GitCode 网页为每个补丁单独创建发行版。无论使用哪种方式，均须匿名下载完整附件、比对大小及 SHA-256 后再登记 `artifact.json`。不得填写推测的下载地址，也不要把工作区成品装入 APK。
 
@@ -181,7 +181,7 @@ Host在Guest外分别保存通用和Wine最后成功版本与pending事务。文
 
 ## Wine独立能力补丁
 
-Wine 使用 `versions/wine-patches.json` 独立选择版本路径，补丁目录及 ID 为 `wine-YYMMDD[-N]`，版本字段仍是 `YYMMDD[-N]`。[Wine 261215 完整包](../../environment-patches/wine-261215/artifact.json)可从未安装基线或 `261214-1` 安装。仅在应用需要、当前能力不满足且用户确认后才执行运行库、启动器两组操作与后置检查，再由 Host 记版和刷新目录。通用环境更新不触发 Wine 更新。
+Wine 使用 `versions/wine-patches.json` 独立选择版本路径，补丁目录及 ID 为 `wine-YYMMDD[-N]`，版本字段仍是 `YYMMDD[-N]`。[已发布的 261215](../../environment-patches/wine-261215/artifact.json)可从未安装基线或 `261214-1` 安装。仅显式指定本地来源的 Debug 切换到 261229-1。应用缺少所需能力或用户从已安装应用详情主动检查更新时，均须确认后才下载并执行运行库、启动器两组操作与后置检查，再由 Host 记版和刷新目录。通用环境更新不触发 Wine 更新。
 
 两条链共用固定GitCode成品、完整分卷/整体校验、私有资源缓存、单Host传输队列和既有SRT本地执行入口。Wine首次确认后才向版本文件追加wine=260815未安装基线并建立自己的Host记录，不能据此视为Wine已安装；每包后置检查成功才提交自己的目标日期。公共声明和其它版本行原样保留，已有Wine记录缺失或异常时不重新初始化。
 

@@ -1,0 +1,24 @@
+Subject: [PATCH] ntdll: bootstrap a win64 prefix made by a different Unix architecture
+
+Before wineboot has refreshed system32, its existing Wine-marked files
+can still describe AMD64. Resolve those system builtins from the native
+ARM64 tree, just like missing bootstrap files. Do not redirect application
+PE images, native overrides, SysWOW64 or normal loads.
+
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -1771,6 +1771,14 @@
+         loadorder = LO_BUILTIN;  /* builtin with no fallback since mapping a fake dll is not useful */
+     }
+ 
++    if (current_machine == IMAGE_FILE_MACHINE_ARM64 && search_machine == IMAGE_FILE_MACHINE_AMD64 &&
++        (image_info->wine_builtin || image_info->wine_fakedll) && is_prefix_bootstrap)
++    {
++        WORD system_machine;
++        if (is_builtin_path( nt_name, &system_machine ) && system_machine == current_machine)
++            search_machine = current_machine;
++    }
++
+     if (is_arm64ec() && image_info->is_hybrid && search_machine == IMAGE_FILE_MACHINE_AMD64)
+         search_machine = current_machine;
+ 

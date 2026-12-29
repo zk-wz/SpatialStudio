@@ -20,6 +20,8 @@ GitCode 仅供开发机恢复安装包，运行中的客户端仍访问本机 HT
 
 下载支持 Range 续传，完整归档按发布清单比较 SHA-256。目录服务识别新增发布，补充文件后客户端可重新安装。端口、地址或证书变更时重启服务，并为对应来源构建客户端。
 
+测试 [Wine 261229-1](../../environment-patches/wine-261229-1/README.md) 时，文件服务从 `appcenter_files.data_dir/wine-261229-1/` 提供 `/patches/wine-261229-1/wine-environment-patch-261229-1.tar`。通过 `-PlocalWine` 为 Debug 指定该 HTTPS 来源，不改变普通应用包、应用目录或正式 Wine 的来源。无需将 Wine 归档加入应用列表。
+
 `apps/defaults.json` 选择默认客户端清单。APK 从所选清单和配方生成离线入口。发布服务和 HTTPS 归档可按实际应用安装需求准备。下载的完整归档与分卷在解包前比较服务提供的 SHA-256。[供给验证](releases/bootstrap-validation.md)
 
 ## 配置与版本

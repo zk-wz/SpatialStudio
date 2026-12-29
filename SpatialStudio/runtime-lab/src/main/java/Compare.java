@@ -290,17 +290,20 @@ public final class Compare extends Instrumentation {
         return result.toString();
     }
 
+    private static final String WINE = "wine/wine/bin/wine";
+
     private void wineCommand(ProcessBuilder b, String prefix) {
-        String wine = "/desktop/wine/wine/bin/";
+        String wine = "/desktop/" + WINE;
         Map<String, String> env = b.environment();
         env.put("HOME", "/home/local");
         env.put("WINEPREFIX", prefix);
-        env.put("WINESERVER", wine + "wineserver");
-        env.put("WINELOADER", wine + "wine");
-        env.put("QEMU_CPU", "max,erms=off");
+        env.put("WINESERVER", wine + "server");
+        env.put("WINELOADER", wine);
+        env.put("WINEARCH", "wow64");
+        env.put("WINEFSYNC", "1");
+        env.put("FEX_APP_CONFIG_LOCATION", "Z:\\desktop\\wine\\share\\fex-emu\\");
+        env.put("LD_LIBRARY_PATH", env.get("LD_LIBRARY_PATH") + ":/desktop/wine/lib");
         env.put("WINEDEBUG", "-all,err+all");
-        b.command().addAll(Arrays.asList("-L", "/desktop/wine/x86", "-E",
-                "LD_LIBRARY_PATH=/desktop/wine/x86/usr/lib/x86_64-linux-gnu", wine + "wine"));
     }
 
     private void winePackage() throws Exception {
@@ -352,7 +355,7 @@ public final class Compare extends Instrumentation {
     private void winePrefix() throws Exception {
         String prefix = "/home/local/wine-bootstrap";
         new File(root, prefix.substring(1)).getParentFile().mkdirs();
-        ProcessBuilder b = application("wine/qemu-x86_64", "/desktop/common");
+        ProcessBuilder b = application(WINE, "/desktop/common");
         wineCommand(b, prefix);
         Map<String, String> env = b.environment();
         env.put("WINEDLLOVERRIDES", "mscoree,mshtml=");
@@ -389,7 +392,7 @@ public final class Compare extends Instrumentation {
 
     private void desktop() throws Exception {
         boolean pass = true;
-        for (String item : new String[]{"firefox/firefox", "lo/program/soffice", "code/code", "tabby/tabby", "wine/qemu-x86_64"}) {
+        for (String item : new String[]{"firefox/firefox", "lo/program/soffice", "code/code", "tabby/tabby", WINE}) {
             String name = item.startsWith("lo/") ? "office" : item.split("/")[0];
             if (!suite.equals("desktop") && !suite.equals("desktop-" + name)) continue;
             if (name.equals("code")) prepareTree();
@@ -402,10 +405,7 @@ public final class Compare extends Instrumentation {
                         + "console.log('items='+paths.filter(p=>p.endsWith('package.json')).length);"
                         + "console.log(process.versions.electron)"));
             } else {
-                if (name.equals("wine")) {
-                    b.command().addAll(Arrays.asList("-L", "/desktop/wine/x86", "-E",
-                            "LD_LIBRARY_PATH=/desktop/wine/x86/usr/lib/x86_64-linux-gnu", "/desktop/wine/wine/bin/wine"));
-                }
+                if (name.equals("wine")) wineCommand(b, "/home/local/wine-bootstrap");
                 if (name.equals("tabby"))
                     b.command().addAll(Files.readAllLines(new File(root, "desktop/tabby.args").toPath()));
                 b.command().add("--version");
@@ -451,7 +451,7 @@ public final class Compare extends Instrumentation {
         switch (name) {
             case "vk": case "egl": item = "bin/guest-" + name + "-probe"; break;
             case "game": item = "bin/python3"; break;
-            case "wine": item = "wine/qemu-x86_64"; break;
+            case "wine": item = WINE; break;
             case "foot": item = "bin/foot"; break;
             case "writer": case "calc": case "office": item = "lo/program/soffice"; break;
             case "code": item = "code/code"; break;

@@ -9,6 +9,7 @@
 - [Guest 用户身份重构及早期迁移记录](GUEST-IDENTITY-PLAN.md)
 - [Linux 会话异常退出恢复](LINUX-SESSION-RECOVERY-PLAN.md)
 - [Linux 首次静默准备](LINUX-STARTUP-WARMUP-PLAN.md)
+- [Windows 应用：Proton ARM64 与 FEX](WINE-PROTON-PLAN.md)
 - [Wine初始化失败恢复](WINE-INITIALIZATION-RECOVERY-PLAN.md)
 - [Windows x86同步异常信号兼容修复](WINE-X86-SIGNAL-PLAN.md)
 - [Wine 再次执行时的音频依赖](WINE-AUDIO-PLAN.md)

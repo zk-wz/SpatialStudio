@@ -102,6 +102,10 @@ def graphics():
     gallium, = (out/'gpu/lib').glob('libgallium-*.so')
     libraries = ['libEGL.so.1', 'libGL.so.1', 'libGLESv2.so.2', 'libvulkan.so.1',
                  'libEGL_mesa.so.0', 'libvulkan_freedreno.so', gallium.name]
+    wine = out/'wine'
+    unix = wine/'wine/lib/wine/aarch64-unix'
+    for image in (wine/'wine/bin/wineserver', unix/'wine', *unix.glob('*.so')):
+        libraries.extend(needed(image))
     libraries.extend(['libpackage2.so', 'libdeployment.so', 'libcuilo.so', 'libnumbertextlo.so', 'libsecret-1.so.0', 'oosplash', 'libvclplug_gtk3lo.so', 'libsdlo.so', 'libswlo.so', 'libsclo.so'])
     for path in (out/'code/resources/app/node_modules.asar.unpacked').rglob('*.node'):
         libraries.extend(needed(path))
@@ -113,7 +117,7 @@ def graphics():
         if filename in seen:
             continue
         seen.add(filename)
-        for directory in (out/'gpu/lib', lib/'libreoffice/program', lib, base):
+        for directory in (out/'gpu/lib', lib/'libreoffice/program', lib, base, wine/'lib', unix):
             image = directory/filename
             if image.is_file():
                 libraries.extend(needed(image))

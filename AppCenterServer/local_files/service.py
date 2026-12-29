@@ -24,6 +24,9 @@ class FileRoutes(dict):
         self.stamps = {}
 
     def get(self, route, default=None):
+        wine = re.fullmatch(r'/patches/(wine-([0-9]{6}(?:-[1-9][0-9]*)?))/(wine-environment-patch-\2\.tar)', route)
+        if wine:
+            return self._file(route, wine[1], wine[3], default)
         parts = route.split('/')
         if len(parts) != 4 or parts[1] != 'files': return default
         release, name = parts[2], unquote(parts[3])
@@ -31,6 +34,9 @@ class FileRoutes(dict):
                 or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', name)
                 or '..' in name or not name.endswith('.tar.gz')
                 or parts[3] != quote(name, safe='')): return default
+        return self._file(route, release, name, default)
+
+    def _file(self, route, release, name, default):
         directory = self.folder / release
         path = directory / name
         with self.lock:

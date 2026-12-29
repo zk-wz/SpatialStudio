@@ -2,9 +2,15 @@
 
 [运行时与平台兼容](README.md)
 
+## 2026-12-28 本地 Debug 运行链
+
+采用 [Proton 11.0-3](https://github.com/ValveSoftware/Proton/tree/proton-11.0-3) 所选的 Wine、FEX、DXVK 和 VKD3D-Proton，在 SRT 的 ARM64 环境中直接运行 Wine。FEX 通过 [ARM64EC 和 WoW64](https://wiki.fex-emu.com/index.php/Development:ARM64EC) 处理 Windows x64 和 x86 程序，不转译 Linux 用户空间。图形使用会话原生 Vulkan 与 Turnip，声音复用现有客户端。具体版本、制作及安装见[261229-1 配方](../../../environment-patches/wine-261229-1/README.md)。
+
+这不是整套 Steam 客户端或 umu 容器。2026-12-29 的头显证据覆盖[中断恢复、x86 D3D9 和 x64 D3D11/12 接口](../../evidence/games/wine.md#proton-arm64-首次初始化)及[融合版 D3D11 主菜单、点击、输出和退出](../../evidence/games/wine.md#融合版首帧)。旧 QEMU 前缀升级、32 位游戏呈现、D3D12 实际画面和性能仍须分别验证。以下历史真机证据不外推至新链路。
+
 ## 2026-12-15 运行链与发布状态
 
-当前开发链路为 SRT 承载 Arch Linux ARM，QEMU 用户态翻译 x86 指令，Wine WoW64 提供 Windows 兼容层，DXVK 经 Turnip/KGSL 渲染，Wayland 窗口由 Smithay 显示。已移除旧链路中的 PRoot。显示验证仍限 L1，不宣称 L2 零拷贝。基础环境与 Wine 分别安装、记版。
+当时由 SRT 承载 Arch Linux ARM，QEMU 用户态翻译 x86 指令，Wine WoW64 提供 Windows 兼容层，DXVK 经 Turnip/KGSL 渲染，Wayland 窗口由 Smithay 显示。已移除旧链路中的 PRoot。显示验证仍限 L1，不宣称 L2 零拷贝。基础环境与 Wine 分别安装、记版。
 
 工作台 1.1 选择通用环境和 Wine `261215`，见 [GitCode 制品管理](../../guides/GITCODE.md)。下列版本对应 `261215` 补丁。Wine 按需安装，已满足应用最低要求的旧版不会因更新 APK 而自动替换：
 
@@ -15,19 +21,19 @@
 
 当时测试的容器启动路径依赖 namespace，目标设备的前提检查返回 `EINVAL`，而项目要求不依赖 namespace。因此保留可直接在客体中运行的 Wine 与 QEMU 用户态路径。这是特定启动方案的限制，不是对所有 Proton 构建的结论，也不是 FEX 的性能测试结果。
 
-[Valve Proton 11.0 分支](https://github.com/ValveSoftware/Proton/blob/proton_11.0/.gitmodules)已列出 FEX 子模块。Proton 是面向 Steam 的兼容工具集；[FEX](https://fex-emu.com/) 是可独立使用的 ARM64 上的 x86/x86-64 翻译器。源码包含子模块不等于任一发行包都能直接在 PICO 上运行。若评估替换 QEMU，应单独验证 SRT 中的 Wine 接口、32/64 位执行、旧前缀升级及图形回归，不必先恢复原容器路径。
+[Valve Proton 11.0 分支](https://github.com/ValveSoftware/Proton/blob/proton_11.0/.gitmodules)已列出 FEX 子模块。Proton 是面向 Steam 的兼容工具集；[FEX](https://fex-emu.com/) 是可独立使用的 ARM64 上的 x86/x86-64 翻译器。源码包含子模块不等于发行包能直接在 PICO 上运行。新版选取其配套组件交叉编译，不恢复外层容器。
 
 ## 实际入口与图形
 
-Wine/preloader/wineserver均由受控QEMU入口执行，保留原始加载合同。主程序使用Z盘Windows路径，避免Unix入口把数据目录解释错误。公开图形修订只保留[QEMU0001](../../../upstream/patches/qemu/0001-linux-user-forward-known-lp64-gpu-ioctls.patch)的明确KGSL和dma-buf同步请求，以及[0009](../../../upstream/patches/qemu/0009-linux-user-x86-64-int80-tls-compat.patch)的TLS/LDT ABI。真实GPU回读、D3D11与融合版实际关卡已通过；同步补齐后用户确认旧画面回闪消失。
+旧版 Wine、preloader 和 wineserver 由受控 QEMU 入口执行，主程序使用 Z 盘 Windows 路径。QEMU 0001 转发明确的 KGSL 与 dma-buf 同步请求，0009 适配 TLS/LDT，见[历史对照](../../../upstream/patches/qemu/README.md)。真实 GPU 回读、D3D11 和融合版实际关卡已通过；同步补齐后用户确认旧画面回闪消失。
 
 ## 音频
 
-私有x86 Pulse依赖补齐后恢复声音；[Wine主循环补丁](../../../upstream/patches/wine/0001-winepulse-pa-mainloop-timers.patch)回移Valve Wine的9b6b66d调度方式，取消旧周期同步计时等待，保留原40ms缓冲、音量和PCM合同。目标真机记录与用户听感确认断续明显改善，随后确认音频问题解决；不使用扩大缓冲的办法，不声称所有内容零欠载。来源、构建与接口见[补丁说明](../../../upstream/patches/wine/README.md)。
+私有 x86 Pulse 依赖补齐后恢复声音；[Wine 主循环补丁](../../../upstream/patches/wine/README.md)回移 Valve Wine 的 9b6b66d 调度方式，取消旧周期同步计时等待，保留原 40 ms 缓冲、音量和 PCM 合同。目标真机记录与用户听感确认断续明显改善，随后确认音频问题解决；不使用扩大缓冲的办法，不声称所有内容零欠载。
 
 ## 加载和内存限制
 
-融合版当前安装包采用已被实际接受的UnityFS None存储布局，保留原始PE和逻辑资源内容；运行时关闭ERMS分派，未采用Crunch预解码或游戏逻辑修改。用户此前确认去插桩后的启动耗时无明显改善，新场景仍可能等待数秒，当前不能标记性能已解决。纹理/资源准备中的CPU工作与GPU呈现职责不同，没有证据表明全部开销都能转交GPU。
+融合版安装包采用已被实际接受的 UnityFS None 存储布局，保留原始 PE 和逻辑资源内容；旧 QEMU 运行时关闭 ERMS 分派，未采用 Crunch 预解码或游戏逻辑修改。用户此前确认去插桩后的启动耗时无明显改善，新场景仍可能等待数秒，当前不能标记性能已解决。纹理和资源准备中的 CPU 工作与 GPU 呈现职责不同，没有证据表明全部开销都能转交 GPU。
 
 一次宿主LOW_MEMORY退出已有记录，未把它当作已修复；后续需针对明确新问题另行授权诊断。已删除旧采样器、显式计时层与未晋升编译候选，不保留无效路线作为默认入口或构建依赖。
 

@@ -2,6 +2,36 @@
 
 [游戏、帧率与 Wine](README.md)
 
+## Proton ARM64 首次初始化
+
+2026-12-29，PICO OS 6.4.0（20261221031107，Android 16，内核 6.12.58），普通 Debug 主 APK，通用环境 261222，本地 Wine 261228。应用中心在头显下载融合版 4.1-2 的九卷共 920870250 字节，安装后可打开。原来没有默认前缀；首次打开报 4013，准备命令退出 78。会话先记录外部 SIGSYS（374，标记 0），随后配置 Wayland 驱动的 Wine 子进程退出 -31。留下初始化中标记，未生成注册表，没有游戏进程或窗口。这不是 Wayland 提交失败。
+
+[固定版 Valve Wine](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/ntdll/unix/uffd_tmp_defs.h#L6-L10) 将非 x86-64 的 `__NR_userfaultfd` 一律定义为 374。同批 ARM64 `virtual.o` 反汇编确认 `virtual_init` 向 `syscall` 传入 374。ARM64 的该接口实际为 282，374 在[未分配区间](../../design/platform/runtime/execution.md#内存策略查询)。[Wine 的可选内核写跟踪](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/ntdll/unix/virtual.c#L414-L437)在系统调用返回错误时保留普通写跟踪。SRT 恢复空号的 Linux 错误语义，不把 374 改派至 282，也不改头显权限。
+
+修订版普通 Debug 保留数据覆盖安装，设备与导出 APK 摘要一致。原 SRT 入口启动的普通 UID 1000 进程调用 295、374、402，均返回 -1，错误号为 38，进程正常退出。用户同意原位恢复后执行受管准备命令，创建注册表和目录，不再收到 374 信号。接下来 `wineboot.exe --update` 退出 1，准备命令退出 78，两个系统目录仍为空，未启动游戏。没有新增 Android 崩溃记录。
+
+同一前缀和会话内，引导和命令解释器均在加载 `ntdll.dll` 时报告 `.text`、`.hexpthk` 最终保护失败，随后栈溢出。目标 PE 的重定位表包含代码节内地址。数据分区未标记 `noexec`。同 UID 对同一文件页做三组读写转只读可执行的对照，不执行页内代码：未改动的私有文件映射成功，向私有映射写回相同字节后失败（EACCES），直接读入匿名页后成功。结果与[内核对已修改文件映射的独立检查](https://github.com/torvalds/linux/blob/v6.12/security/selinux/hooks.c#L3870-L3885)一致，未取得指明具体规则的拒绝日志。另测 282 的仅用户态请求返回有效句柄，随即关闭；这不代表写跟踪的全部特性可用。
+
+在原会话用临时目录隔离候选核心和测试前缀，复用已安装的其余运行库。[装载修正](../../../upstream/patches/wine/0006-arm64-virtual-memory.patch)后，ARM64 目标文件传入 282。版本命令返回 Windows 10.0.19045，退出 0。另用受管准备入口执行原位更新，`system32` 和 `syswow64` 分别有 811、853 个条目。离线编译的无窗口 x64 程序加载 `libarm64ecfex.dll`，D3D11、D3D12 创建设备均返回 S_OK；x86 程序加载 `libwow64fex.dll`，D3D9 取得硬件适配器能力。两者识别 Adreno 840、Turnip 26.3.2，退出 0。已回收临时程序、前缀和服务套接字。该验证不含交换链呈现、声音或游戏。
+
+同一普通 Debug 经应用中心从 261228 更新至 261229。设备端、Host 已提交记录和应用详情一致。对中断的默认前缀执行受管原位恢复，准备命令退出 0；两个系统目录分别有 811、853 个条目，转译模块、图形部署和字体配置就位，初始化中标记已消失。未清空前缀或重装游戏。
+
+## 融合版首帧
+
+同一头显、通用环境和 Wine 261229。应用中心打开融合版 4.1-2，Unity 2022.3.62f1c1 识别 D3D11 和 Adreno 840。初始顶层窗口在附着内容前被客户销毁，随后创建 5 个 dma-buf；超过 210 秒没有第二个顶层窗口或已呈现的游戏帧。Windows 枚举显示游戏主窗口仍有可见标志。播放流未静音但输出峰值为零，不能算有声。
+
+在相同入口环境下只汇总协议和线程事件。先销毁顶层角色、父面及子面关联，随后客户区提交 `attach → frame → commit`。8 秒和 18 秒两次记录均为 54 次显示同步、54 次回调完成及另一次未完成的绘图请求。主线程停在无限等待。两轮均在原生角色及已登记窗口为空后经产品停止入口回收，无新增崩溃。固定版 Smithay 在解绑时把同步位重置为真，提交仍要等待不存在的父事务；合成器也没有为这类子面安排绘图许可。
+
+实验版合成器允许已解绑子面独立提交并按原节拍回调。无窗口协议对照通过同步等待、解绑、按序通知、重绑后再次等待及销毁；融合版开始计算帧率，但 78 秒内仍无可见游戏窗口。该方案只在画面不可见时继续绘制，不解决窗口丢失，未保留。
+
+[Valve Wine 创建 Vulkan 表面](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/win32u/vulkan.c#L2252-L2262)后设置像素格式。[窗口更新](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/win32u/window.c#L2146-L2171)可以在客户区由显卡绘制时撤掉 GDI 画布。[Wayland 驱动](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/winewayland.drv/window.c#L455-L482)此前遇到空画布就销毁父面，连同仍可见的顶层窗口一起拆除，与现场切换序列相符。
+
+2026-12-29，同一头显和通用环境，普通 Debug 主 APK（SHA-256 前 12 位 `621a7a56790a`），使用原来的合成器和[修正后的 Wine Wayland 驱动](../../../upstream/patches/wine/0007-wayland-client-parent.patch)。在已安装游戏详情确认更新，头显从本地 HTTPS 收到 194099200 字节，应用中心、Guest 和 Host 均确认 Wine 261229-1。首次正常打开在原前缀完成升级，准备命令退出 0，未重新初始化。再次打开不再进入升级。
+
+两次均从应用中心打开融合版 4.1-2，每次仅一个窗口。`Command:TimedOut` 表示等待常驻命令退出超时，未据此重启。实际窗口为 2151×1243，启动黑帧后显示中文更新说明和主菜单，出现 dma-buf L1 纹理更新和呈现事件。同一进程加载 ARM64EC FEX、D3D11、DXGI、Wine Wayland、Vulkan 及 Turnip。ALSA 通过 PipeWire 播放，唯一输出流未静音，输出监视端 145920 个样本峰值 9613，麦克风未启用。未验证佩戴听感、关卡或帧率。
+
+首次从宿主关闭窗口，关闭记录为 `client_disconnect`，启动器收到信号 15。第二次只向已核对的游戏窗口点击「确定」，实帧切换到主菜单；点击游戏「退出」后启动器返回 0，无关闭升级。两次均无剩余游戏窗口、Wine 进程或新增崩溃记录。保留已安装游戏和当前前缀，清理本次旧开发运行库及传输缓存。
+
 ## Wine当前能力验证
 
 2026-11-12，当前维护链路为QEMU/Wine/DXVK/Turnip，普通Debug的Wine261112-3及融合版4.1-1经用户完整验证通过；GPU同步、原缓冲下的音频主循环和TLS配置修订均为当前采用内容。未采用的执行/纹理/编译候选及历史采样工具不进入维护树；启动与场景加载性能、LOW_MEMORY及完整矩阵仍开放。事实与复现范围见[当前能力](../../research/runtime/wine-windows-compatibility.md)和[干净安装及配置修订](../baseline/upgrade/patches.md#wine独立实例干净安装及配置窗abi修订复验)。

@@ -1,11 +1,15 @@
-# Wine 音频主循环补丁
+# Valve Wine 适配与历史音频记录
 
-[Wine 261215 的来源清单](../../../environment-patches/wine-261215/inputs/runtime-sources.json)锁定 Wine 11.23 和实际补丁。[构建配方](../../../environment-patches/wine-261215/build.py)从源码编译 `ntdll.so`、`mountmgr.so` 与 `winepulse.so`。这一模块的源码沿用与会话实际选择的音频后端是两个问题；当前音频图见[会话服务](../../../docs/engineering/runtime/LAUNCH.md)。
+[261229-1 制作配方](../../../environment-patches/wine-261229-1/README.md)使用 [0003](0003-proton-virtual-z-root.patch) 保留虚拟 Z 盘，使用 [0004](0004-winebus-shared-device-filter.patch) 在不构建 SDL 后端时提供 winebus 共用的设备过滤逻辑。[0005](0005-arm64-prefix-bootstrap.patch) 仅在原位更新旧前缀的引导过程中，让 Wine 标记的 AMD64 内建模块按 ARM64 查找。普通应用和自定义 DLL 不使用此规则。音频后端选择见[会话服务](../../../docs/engineering/runtime/LAUNCH.md)。
+
+[0006](0006-arm64-virtual-memory.patch) 使用目标系统头文件的 `userfaultfd` 编号，对私有 PE 可执行节走 Wine 现有的读取路径，避免在重定位后向已写过的文件映射申请执行权限。显式共享节和最终保护不变。见[头显对照](../../../docs/evidence/games/wine.md#proton-arm64-首次初始化)。
+
+[0007](0007-wayland-client-parent.patch) 在显卡接管可见顶层客户区时保留 Wayland 父面。缺少 GDI 画布并不表示窗口不可见。子窗口、隐藏与销毁仍走原驱动路径。见[融合版首帧](../../../docs/evidence/games/wine.md#融合版首帧)。
 
 ## Wine 11.21 的适配和验证范围
 
-0001适用于Wine11.21的winepulse.drv，回移Valve Wine提交[9b6b66d](https://github.com/ValveSoftware/wine/commit/9b6b66ddb893e25cba6c2234d8ca9d7487f1f997)的Pulse主循环调度；原Wine11.21源码URL、开发依赖与许可证记录于[261214-1 输入](../../../environment-patches/wine-261214-1/inputs/runtime-sources.json)。保留原40ms缓冲、音量/PCM/padding和空render合同，不增加缓冲，不按游戏特判，不使用namespace。
+历史补丁 0001 为 Wine 11.21 的 winepulse.drv 回移 Valve Wine 提交 [9b6b66d](https://github.com/ValveSoftware/wine/commit/9b6b66ddb893e25cba6c2234d8ca9d7487f1f997) 的 Pulse 主循环调度；源码、开发依赖与许可证记录于 [261214-1 输入](../../../environment-patches/wine-261214-1/inputs/runtime-sources.json)。保留原 40 ms 缓冲、音量、PCM、padding 和空 render 合同，不按游戏特判，不使用 namespace。
 
-该版构建入口为[build-winepulse.py](../../../environment-patches/wine-261214-1/build-winepulse.py)，只编译实际采用的winepulse.so，不构建观察器、不提供诊断部署或候选选择入口。native和wow64两张Unix调用表保持37项/296字节及原顺序，原结构字段保留，仅追加period成员；继续按真实错误处理内存和连接失败。
+该版制作入口为 `build-winepulse.py`（Git `fbfab35`），只编译采用的 winepulse.so。native 和 wow64 两张 Unix 调用表保持 37 项、296 字节及原顺序，原结构字段保留，仅追加 period 成员；继续按真实错误处理内存和连接失败。
 
-原40ms下真机180秒记录为10次欠载、恢复补零7680字节、同步计时请求0，用户确认明显改善并随后将音频视为解决。该结果不代表全场景零欠载；范围见[当前能力](../../../docs/research/runtime/wine-windows-compatibility.md#音频)。Wine及模块沿用原版权和LGPL-2.1-or-later；修改模块的来源、补丁、构建方式和原版权随成品保留，上游提供等价实现后重新核对ABI并移除此回移。
+原 40 ms 下真机 180 秒记录为 10 次欠载、恢复补零 7680 字节、同步计时请求 0，用户确认明显改善并随后将音频视为解决。该结果不代表全场景零欠载；范围见[历史音频](../../../docs/research/runtime/wine-windows-compatibility.md#音频)。Wine 及模块沿用原版权和 LGPL-2.1-or-later；旧修改及来源随已发布成品保留。当前 Valve Wine 已包含相应调度，不再回移。

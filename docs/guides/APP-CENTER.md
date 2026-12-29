@@ -44,6 +44,8 @@ flowchart LR
 
 Wine独立补丁由versions/wine-patches.json选择，制品命名wine-environment-patch-日期版本.tar；普通APK只编入固定下载和进度清单，不打包Wine或游戏负载。Wine与通用版本保存在同一版本文件的不同位置，各自读取、检查和更新自己的行，使用独立Host连续性记录；升级不覆盖另一条能力的版本。
 
+在依赖 Wine 的已安装应用详情中选择「检查 Wine 更新」。已满足当前 APK 目标时不重复下载。升级前先退出 Windows 应用，确认后才安装；取消不会修改环境，完成后不会自动打开应用。下一次启动在原前缀更新系统组件，保留存档和自定义 DLL。若提示 4013，可确认让 Wine 原位重新初始化，无需清空前缀或重装游戏。
+
 游戏包不携带Wine、prefix或存档；普通卸载不清除用户数据。已有用户测试prefix保留，通用spatial-wine入口在普通用户范围使用或首次创建prefix。无性能采样入口及当前加载卡顿状态互不等同，不因为包制作完成标记性能已解决。维护与构造见[能力交付](../research/runtime/wine/README.md)和[补丁制作](PATCH-AND-APK-BUILD.md)。
 
 需要跨安装保留融合版进度时，在实际 Wine 前缀的 `drive_c/users/` 下找到游戏使用的用户目录，保存其中 `AppData/LocalLow/LanPiaoPiao/PlantsVsZombiesRH/` 下的 `playerData.json` 和 `GardenUnifiedData.json`。项目本机持久备份放user-backups/pvz-fusion/，已由Git忽略，不参与临时文件、下载或构建缓存清理；每份记录来源应用包及prefix，普通版与独立验证版进度分别保留。恢复前确认目标实际使用的prefix并退出游戏，仅恢复选定存档文件，不清空Linux或Wine环境；本机路径细节以备份目录的backup.json和RESTORE.txt为准。

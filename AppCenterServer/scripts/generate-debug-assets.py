@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """仅生成 Debug 公钥与本地测试配置，私钥和开发者凭据不得进入 APK。"""
+import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,9 @@ def write_changed(path, data):
 
 # A clean checkout uses the public catalogue. An explicitly requested local
 # configuration must still exist and pass the normal validation.
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--local-wine', help='由 init-local-files.py --wine-source 生成的公开连接信息')
+args = parser.parse_args()
 cfg = load_config() if DEFAULT_CONFIG.exists() or os.environ.get(CONFIG_ENV) else None
 output = ROOT / 'SpatialStudio/app/build/generated/appcenter-assets/appcenter'
 debug_packages = cfg.data.get('appcenter', {}).get('debug_packages', []) if cfg else []
@@ -42,6 +47,17 @@ if cfg and 'appcenter_ota' in cfg.data:
 else:
     ota_origin.unlink(missing_ok=True)
 
+# An explicit Debug overlay overrides just the two Wine descriptors. A later
+# ordinary Debug must not inherit it, even in the same persistent SBK workspace.
+wine = json.loads(base64.b64decode(args.local_wine)) if args.local_wine else None
+if wine:
+    sys.path.insert(0, str(ROOT / 'scripts/initial-software'))
+    from wine_manifest import compile_wine_manifest
+    compile_wine_manifest(ROOT, debug_assets=output.parent, origin=wine['origin'])
+else:
+    for name in ('downloads.json', 'progress-plan.json'):
+        (output.parent / 'wine-patches' / name).unlink(missing_ok=True)
+
 # TLS 公钥只进入 Debug 指定下载域；没有 files 配置时维持系统 HTTPS 信任。
 res=ROOT/'SpatialStudio/app/build/generated/appcenter-res'
 xml=res/'xml';xml.mkdir(parents=True,exist_ok=True)
@@ -49,10 +65,14 @@ raw=res/'raw';raw.mkdir(exist_ok=True)
 cert=raw/'appcenter_download_ca.pem'
 anchors=''
 download_host=''
-if debug_packages and 'appcenter_files' in cfg.data:
-    write_changed(cert,cfg.path_value('appcenter_files.tls_certificate').read_bytes())
+if wine or (debug_packages and 'appcenter_files' in cfg.data):
+    if wine:
+        write_changed(cert, wine['certificate'].encode('ascii'))
+        download_host = urlsplit(wine['origin']).hostname
+    else:
+        write_changed(cert, cfg.path_value('appcenter_files.tls_certificate').read_bytes())
+        download_host = urlsplit(cfg.get('appcenter_files.device_base_url')).hostname
     anchors='<trust-anchors><certificates src="@raw/appcenter_download_ca" /></trust-anchors>'
-    download_host=urlsplit(cfg.get('appcenter_files.device_base_url')).hostname
 elif cert.exists(): cert.unlink()
 write_changed(xml/'appcenter_network_security.xml', ('<?xml version="1.0" encoding="utf-8"?>\n'
     '<network-security-config><base-config cleartextTrafficPermitted="false" />'

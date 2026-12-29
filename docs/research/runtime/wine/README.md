@@ -2,7 +2,7 @@
 
 [运行时与平台兼容](../README.md)
 
-下列“当前成品”和操作步骤指对应记录撰写时的版本。现行安装看[前置要求与自动续装](../../../guides/APP-CENTER.md)，运行链看[Wine 与 QEMU](../wine-windows-compatibility.md)，下发目标以 [Wine 清单](../../../../versions/wine-patches.json)为准。
+下列“当前成品”和操作步骤指对应记录撰写时的版本。现行安装看[前置要求与自动续装](../../../guides/APP-CENTER.md)，运行链看[ARM64 Wine 与历史 QEMU 对照](../wine-windows-compatibility.md)，下发目标以 [Wine 清单](../../../../versions/wine-patches.json)为准。
 
 ## [能力、供给与初始化](setup.md)
 

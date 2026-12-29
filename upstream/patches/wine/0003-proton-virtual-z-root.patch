@@ -1,3 +1,8 @@
+Subject: [PATCH] wine: represent the default Z drive without a recursive symlink
+
+Use Wine's own Unix-root path walk for the marker. Custom mappings and
+unmapped drives keep Wine's normal path handling.
+
 --- a/include/wine/spatial_root.h
 +++ b/include/wine/spatial_root.h
 @@ -0,0 +1,33 @@
@@ -36,7 +41,7 @@
 +}
 --- a/dlls/ntdll/unix/file.c
 +++ b/dlls/ntdll/unix/file.c
-@@ -123,6 +123,7 @@
+@@ -121,6 +121,7 @@
  #include "wine/server.h"
  #include "wine/list.h"
  #include "wine/debug.h"
@@ -44,18 +49,7 @@
  #include "unix_private.h"
  
  WINE_DEFAULT_DEBUG_CHANNEL(file);
-@@ -1990,6 +1991,10 @@
- 
- 
- /* retrieve device/inode number for all the drives */
-+/* QEMU -L shadows / and /usr with its x86 runtime. Anchor DOS lookups at
-+ * the Guest's /opt (where SpatialStudio installs Wine) before walking up. */
-+#define SPATIAL_GUEST_ROOT "/opt/.."
-+
- static unsigned int get_drives_info( struct file_identity info[MAX_DOS_DRIVES] )
- {
-     static pthread_mutex_t cache_mutex = PTHREAD_MUTEX_INITIALIZER;
-@@ -2013,7 +2018,7 @@
+@@ -2323,7 +2324,7 @@
              for (i = nb_drives = 0; i < MAX_DOS_DRIVES; i++)
              {
                  *p = 'a' + i;
@@ -64,7 +58,7 @@
                  {
                      cache[i].dev = st.st_dev;
                      cache[i].ino = st.st_ino;
-@@ -3467,7 +3472,17 @@
+@@ -3913,7 +3915,12 @@
          return STATUS_OBJECT_PATH_NOT_FOUND;
      }
  
@@ -72,32 +66,15 @@
 +    if (prefix_len == 2 && prefix[0] == 'z' && prefix[1] == ':')
 +    {
 +        unix_name[pos] = 0;
-+        /* Keep normal DOS case folding and component rules at the Unix root. */
-+        if (is_spatial_root( unix_name ))
-+        {
-+            strcpy( unix_name, SPATIAL_GUEST_ROOT );
-+            pos = sizeof(SPATIAL_GUEST_ROOT) - 1;
-+        }
++        if (is_spatial_root( unix_name )) pos = 0;
 +    }
 +    else if (prefix_len != 2 || prefix[1] != ':')
      {
          unix_name[pos] = 0;
          if (lstat( unix_name, &st ) == -1 && errno == ENOENT)
-@@ -4217,6 +4232,11 @@
- 
-     if (!status || status == STATUS_NO_SUCH_FILE)
-     {
-+        if (!strncmp( buffer, SPATIAL_GUEST_ROOT "/", sizeof(SPATIAL_GUEST_ROOT) ))
-+        {
-+            char *path = buffer + sizeof(SPATIAL_GUEST_ROOT) - 1;
-+            memmove( buffer, path, strlen(path) + 1 );
-+        }
-         /* remove dosdevices prefix for z: drive if it points to the Unix root */
-         if (!strncmp( buffer, config_dir, strlen(config_dir) ) &&
-             !strncmp( buffer + strlen(config_dir), "/dosdevices/z:/", 15 ))
 --- a/dlls/ntdll/unix/server.c
 +++ b/dlls/ntdll/unix/server.c
-@@ -77,6 +77,7 @@
+@@ -78,6 +78,7 @@
  #include "winioctl.h"
  #include "wine/server.h"
  #include "wine/debug.h"
@@ -105,7 +82,7 @@
  #include "unix_private.h"
  #include "ddk/wdm.h"
  
-@@ -1351,7 +1352,7 @@
+@@ -1362,7 +1363,7 @@
      {
          mkdir( "drive_c", 0777 );
          symlink( "../drive_c", "dosdevices/c:" );
@@ -116,7 +93,7 @@
  
 --- a/dlls/mountmgr.sys/unixlib.c
 +++ b/dlls/mountmgr.sys/unixlib.c
-@@ -53,6 +53,7 @@
+@@ -40,6 +40,7 @@
  
  #include "unixlib.h"
  #include "wine/debug.h"
@@ -124,7 +101,7 @@
  
  WINE_DEFAULT_DEBUG_CHANNEL(mountmgr);
  
-@@ -297,7 +298,12 @@
+@@ -284,7 +285,12 @@
  
      if (!(path = get_dosdevices_path( params->dev ))) return STATUS_NO_MEMORY;
  
@@ -138,7 +115,7 @@
      free( path );
      if (ret == -1) return STATUS_NO_SUCH_DEVICE;
      if (ret == params->size) return STATUS_BUFFER_TOO_SMALL;
-@@ -316,7 +322,11 @@
+@@ -303,7 +309,11 @@
      if (params->dest && params->dest[0])
      {
          unlink( path );
@@ -151,7 +128,7 @@
      }
      else unlink( path );
  
-@@ -456,7 +466,8 @@
+@@ -404,7 +414,8 @@
      for (i = 0; i < 26; i++)
      {
          path[strlen(path) - 2] = 'a' + i;
@@ -161,3 +138,13 @@
      }
      free( path );
      return STATUS_SUCCESS;
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -990,6 +990,7 @@
+ 	wine/schrpc.idl \
+ 	wine/server.h \
+ 	wine/server_protocol.h \
++	wine/spatial_root.h \
+ 	wine/strmbase.h \
+ 	wine/svcctl.idl \
+ 	wine/test.h \

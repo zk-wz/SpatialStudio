@@ -216,6 +216,11 @@
     <string name="management_mode_help">About %1$s</string>
     <string name="management_hand_protection">Accidental touch protection</string>
     <string name="management_capability_question">Install extension</string>
+    <string name="management_check_wine_update">Check for Wine updates</string>
+    <string name="management_wine_update">Update Wine</string>
+    <string name="management_wine_versions">%1$s: current %2$s, target %3$s</string>
+    <string name="management_wine_update_message">Close all Windows apps first. This update applies to all apps that use Wine. On the next launch, Windows system files and some registry settings will be updated in place. Saves and personal files will be kept.</string>
+    <string name="management_wine_current">Wine %1$s or later is installed. No further update is needed.</string>
     <string name="management_capability_installing">Installing requirements</string>
     <string name="management_capability_failed">Additional capability installation did not complete</string>
     <string name="management_capability_keep_open">Do not close the app during installation.</string>

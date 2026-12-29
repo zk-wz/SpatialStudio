@@ -767,7 +767,11 @@ static void dispatch(int sig, siginfo_t *info, void *frame, int spawn_stack) {
         (info->si_syscall == SYS_set_robust_list || info->si_syscall == SYS_rseq ||
          info->si_syscall == SYS_faccessat2 || info->si_syscall == SYS_fchmodat2 ||
          info->si_syscall == SYS_io_uring_setup ||
-         ((nr == SYS_keyctl || nr == SYS_openat2 || nr == SYS_get_mempolicy) && !guest_sys.handler)) &&
+         // Linux reserves 295..402 in the generic syscall table. An empty
+         // slot must fail like sys_ni_syscall, not invoke another ABI.
+         (!guest_sys.handler && (nr == SYS_keyctl || nr == SYS_openat2 ||
+                                 nr == SYS_get_mempolicy || nr == SYS_futex_waitv ||
+                                 (nr >= 295 && nr <= 402)))) &&
         session_filters && filter_count() == session_filters) {
         mc->regs[0] = -ENOSYS;
         return;

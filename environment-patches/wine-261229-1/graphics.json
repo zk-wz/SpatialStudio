@@ -1,0 +1,15 @@
+{
+  "dxvk": ["doitsujin/dxvk", "4ea31ab2500c3f4fb790c3c3b886112348ba32fe"],
+  "dxvk/include/vulkan": ["KhronosGroup/Vulkan-Headers", "5d94bb4dcc968cccce1f601324fcaf3eda92a52b"],
+  "dxvk/include/spirv": ["KhronosGroup/SPIRV-Headers", "04f10f650d514df88b76d25e83db360142c7b174"],
+  "dxvk/subprojects/libdisplay-info": ["doitsujin/libdisplay-info", "275e6459c7ab1ddd4b125f28d0440716e4888078"],
+  "dxvk/subprojects/dxbc-spirv": ["doitsujin/dxbc-spirv", "2221a8497235fd6a75e105272f5f408dbc1cc436"],
+  "dxvk/subprojects/dxbc-spirv/submodules/spirv_headers": ["KhronosGroup/SPIRV-Headers", "c8ad050fcb29e42a2f57d9f59e97488f465c436d"],
+  "vkd3d-proton": ["HansKristian-Work/vkd3d-proton", "b5cecb26d2854208bb63d221357095168710c516"],
+  "vkd3d-proton/khronos/Vulkan-Headers": ["KhronosGroup/Vulkan-Headers", "ad9ce1235e88dc09287e19171dfac384db8ec32c"],
+  "vkd3d-proton/khronos/SPIRV-Headers": ["KhronosGroup/SPIRV-Headers", "f88a2d766840fc825af1fc065977953ba1fa4a91"],
+  "vkd3d-proton/subprojects/dxil-spirv": ["HansKristian-Work/dxil-spirv", "219d770799606f15abb3c57a8a9b9d19c2ae94ca"],
+  "vkd3d-proton/subprojects/dxil-spirv/third_party/spirv-headers": ["KhronosGroup/SPIRV-Headers", "f88a2d766840fc825af1fc065977953ba1fa4a91"],
+  "vkd3d-proton/subprojects/dxil-spirv/subprojects/dxbc-spirv": ["doitsujin/dxbc-spirv", "29c93aeecd55533a357fdd7c95be5587d1c1f506"],
+  "vkd3d-proton/subprojects/dxil-spirv/subprojects/dxbc-spirv/submodules/spirv_headers": ["KhronosGroup/SPIRV-Headers", "c8ad050fcb29e42a2f57d9f59e97488f465c436d"]
+}
