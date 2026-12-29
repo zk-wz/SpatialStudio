@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "tern",
+  "packageName": "tern",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "tern",
+      "desktopId": "so.stencil.tern.desktop",
+      "packageName": "tern",
+      "launchProfileId": "tern-wayland-v1",
+      "homepage": "https://stencil.so/tern",
+      "license": "MIT"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "tern",
+      "desktopId": "so.stencil.tern.desktop",
+      "packageName": "tern",
+      "validation": "unverified"
+    }
+  ],
+  "management": {
+    "installPackages": ["tern", "spatialdesktop-app-entries"],
+    "removePackages": ["tern"],
+    "installArgv": ["pacman", "-Syu", "--", "tern", "spatialdesktop-app-entries"],
+    "removeArgv": ["pacman", "-Rns", "--", "tern"]
+  },
+  "adaptation": "保留上游 ARM64 程序、许可和第三方声明。沿用会话的 Wayland 显示与上游渲染器选择；终端主入口、文件和 tern: 链接分别使用官方命令。保留用户控制的自动更新与桌面集成设置。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "so.stencil.tern.desktop",
+      "name": "Tern",
+      "iconResource": "store_tern",
+      "summary": "多会话终端与开发工作区",
+      "description": "Tern 将终端、代码编辑器和 Git 工具放在同一工作区。使用标签页和分屏并排查看命令输出、文件与代码差异。会话由后台进程维护，关闭窗口后仍可回到原来的工作现场。",
+      "descriptionSources": [
+        "https://github.com/stencil-hq/tern/tree/v1.0.7",
+        "https://github.com/stencil-hq/tern/blob/v1.0.7/docs/src/guide/getting-started.md"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {"1.0.7-1": "1.0.7"},
+      "attributes": {
+        "categories": ["Development", "TerminalEmulator"],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": ["/usr/bin/tern"],
+          "windowComment": "多会话终端与开发工作区",
+          "guestIcon": "tern"
+        },
+        "windowResize": {"enabled": false},
+        "launchNotice": {"enabled": false},
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {"enabled": false},
+        "defaultFileHandler": {"enabled": false}
+      },
+      "translations": {
+        "en": {
+          "name": "Tern",
+          "summary": "Multiplexing terminal and development workspace",
+          "description": "Tern brings a terminal, code editor, and Git tools into one workspace. Arrange tabs and split panes to compare command output, files, and diffs. A session daemon keeps programs running when you close the window."
+        }
+      }
+    }
+  ]
+}

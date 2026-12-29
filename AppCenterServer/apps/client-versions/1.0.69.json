@@ -155,6 +155,13 @@
       "validation": "unverified"
     },
     {
+      "appId": "tern",
+      "recipe": "tern",
+      "version": "1.0.7-1",
+      "recipeVersion": "1.0.7",
+      "validation": "unverified"
+    },
+    {
       "appId": "evince",
       "recipe": "evince",
       "version": "1:48.4-1",
@@ -383,6 +390,7 @@
     "slacky.desktop",
     "com.moonlight_stream.Moonlight.desktop",
     "tabby.desktop",
+    "so.stencil.tern.desktop",
     "org.remmina.Remmina.desktop",
     "spatialstudio-pvz-fusion.desktop",
     "osu-arm64-trial.desktop",
