@@ -320,6 +320,8 @@ impl EglBackend {
 
     /// Batch deferred GL deletes, including after the last window stops drawing.
     pub fn reap_retired_textures(&mut self) {
+        #[cfg(target_os = "android")]
+        self.l1_cache.reap();
         if self.reap_textures {
             if let Err(error) = self.prepare_offscreen() {
                 tracing::warn!(name: "renderer_cleanup_anchor_failed", %error);
@@ -684,6 +686,8 @@ impl RenderBackend for EglBackend {
         // FBO pass: assemble the surface-tree elements (imports run through
         // the L1 wrapper) and draw them into the per-window FBO.
         if request.repaint_content {
+            #[cfg(target_os = "android")]
+            self.l1_cache.reap();
             let should_log_geometry = !self.l1_geometry_logged.contains(request.window_id);
             let fbo = self
                 .fbo
@@ -703,7 +707,11 @@ impl RenderBackend for EglBackend {
             );
             let mut elements = Vec::new();
             for tree in &request.trees {
+                #[cfg(target_os = "android")]
+                let start = elements.len();
                 tree::assemble_elements(&mut elements, &mut wrapper, tree.surface, tree.content_origin, request.scale);
+                #[cfg(target_os = "android")]
+                wrapper.begin_reads(&elements[start..]);
                 // An incomplete tree cannot be swapped. Don't wait for more
                 // windows in this target; retry the latest trees together.
                 if let Some(reason) = wrapper.deferred() {
@@ -750,7 +758,9 @@ impl RenderBackend for EglBackend {
                 &damage_phys,
             )
             .map_err(RenderError::Render)?;
-            let _ = frame.finish().map_err(|e| RenderError::Render(e.into()))?;
+            let read_fence = frame.finish().map_err(|e| RenderError::Render(e.into()))?;
+            #[cfg(target_os = "android")]
+            wrapper.finish_reads(&elements, &read_fence);
             draw_ms += t_draw.elapsed().as_millis() as u64;
             drop(elements);
             drop(wrapper);
@@ -943,6 +953,8 @@ impl RenderBackend for EglBackend {
             effect_only = !request.repaint_content,
             upload_ms = stats.upload_ms,
             draw_ms = draw_ms,
+            uploaded_bytes,
+            gpu_copy_bytes = stats.gpu_copy_bytes,
             swap_ms = swap_ms,
             swap_us,
             l1_fence_wait_us = stats.l1_timings.fence_wait_us,

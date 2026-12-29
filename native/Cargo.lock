@@ -606,6 +606,7 @@ name = "host-renderer"
 version = "0.1.0"
 dependencies = [
  "buffer-bridge",
+ "cc",
  "jni",
  "libc",
  "ndk",

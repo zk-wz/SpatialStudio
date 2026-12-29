@@ -367,19 +367,14 @@ pub fn upload(
 
 /// Refresh an existing L1 texture from a reused Wayland swapchain buffer.
 ///
-/// A `wl_buffer` is an allocation, not immutable frame content. Vulkan/EGL
-/// WSI commonly cycles through the same 3–4 objects and renders new pixels
-/// into each one. Returning the texture cached on first import freezes after
-/// the first swapchain cycle and also skips the acquire fence. Damage
-/// from Smithay is relative to the surface's last renderer-seen commit, not
-/// this buffer-slot texture. After a slot switch or a held frame it cannot
-/// safely describe the cached texture's older pixels. Refresh the whole
-/// acquired image until per-allocation damage history is available.
+/// The caller combines all damage since the last successful upload to this
+/// slot. Use the original row length even when only a subrectangle changed.
 pub fn update(
     renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
     texture: &smithay::backend::renderer::gles::GlesTexture,
     dmabuf: &Dmabuf,
     layout: L1Layout,
+    region: Rectangle<i32, BufferCoord>,
     timings: &mut L1StageTimings,
 ) -> Result<u64, smithay::backend::renderer::gles::GlesError> {
     let t_map = Instant::now();
@@ -392,15 +387,11 @@ pub fn update(
     // SAFETY: validate() proved stride*height is within the mapped plane;
     // `mapping` remains alive until after update_memory has consumed the slice.
     let data = unsafe { std::slice::from_raw_parts(mapping.ptr() as *const u8, span as usize) };
-    let full = Rectangle::<i32, BufferCoord>::from_size(Size::from((
-        layout.width as i32,
-        layout.height as i32,
-    )));
     let (pixels, row_length) = upload_rows(data, layout);
     timings.prepare_us += t_prepare.elapsed().as_micros() as u64;
     let t_texture = Instant::now();
-    renderer.update_memory_with_stride(texture, pixels.as_ref(), full, row_length)?;
-    let uploaded_bytes = layout.width as u64 * layout.height as u64 * 4;
+    renderer.update_memory_with_stride(texture, pixels.as_ref(), region, row_length)?;
+    let uploaded_bytes = region.size.w as u64 * region.size.h as u64 * 4;
     timings.texture_us += t_texture.elapsed().as_micros() as u64;
     let t_unmap = Instant::now();
     drop(mapping);

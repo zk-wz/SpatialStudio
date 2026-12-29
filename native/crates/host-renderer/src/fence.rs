@@ -8,8 +8,8 @@
 //! `EGL_ANDROID_native_fence_sync` + `eglWaitSyncKHR` (GPU-side wait, no CPU
 //! stall).
 //!
-//! Failure semantics: every failure degrades to `KernelImplicit` and logs at
-//! debug level; rendering must never be interrupted by fence problems.
+//! Direct import may rely on implicit fences. A separate Vulkan transfer
+//! must instead defer sampling until its own fence signals if EGL cannot wait.
 use std::os::fd::AsRawFd;
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
@@ -78,12 +78,17 @@ pub fn acquire_wait(
             export_ok: false,
         };
     }
+    wait_native_fd(display, exp.fd)
+}
+
+/// Consume an exported sync_file, including on EGL import failure.
+pub(crate) fn wait_native_fd(display: ffi::egl::types::EGLDisplay, fd: i32) -> DmabufAcquire {
 
     // Attribute list: [EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence_fd, EGL_NONE].
     // The sync object takes ownership of the fence fd on success.
     let attribs: [ffi::egl::types::EGLint; 3] = [
         ffi::egl::SYNC_NATIVE_FENCE_FD_ANDROID as ffi::egl::types::EGLint,
-        exp.fd,
+        fd,
         ffi::egl::NONE as ffi::egl::types::EGLint,
     ];
     // SAFETY: display handle from the loaded system libEGL; attribs is a
@@ -91,14 +96,14 @@ pub fn acquire_wait(
     let sync = unsafe {
         ffi::egl::CreateSyncKHR(
             display,
-            ffi::egl::SYNC_NATIVE_FENCE_FD_ANDROID as ffi::egl::types::EGLenum,
+            ffi::egl::SYNC_NATIVE_FENCE_ANDROID,
             attribs.as_ptr(),
         )
     };
     if sync.is_null() {
         debug!(name: "dmabuf_acquire", result = "create_sync_failed");
         // SAFETY: fence fd was not consumed by the failed sync creation.
-        unsafe { libc::close(exp.fd) };
+        unsafe { libc::close(fd) };
         return DmabufAcquire {
             mode: AcquireMode::KernelImplicit,
             export_ok: false,

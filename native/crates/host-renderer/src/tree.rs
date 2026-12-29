@@ -1,18 +1,18 @@
 //! Phase 5 surface-tree render path.
 //!
-//! [`L1ImportRenderer`] wraps the shared [`GlesRenderer`] to inject the L1
-//! CPU-upload fallback for dmabufs the host EGL cannot import (G4: L2 is
-//! closed on this device). Every other operation delegates to the inner
-//! renderer. A bounded [`L1TextureCache`] reuses GLES texture allocations;
-//! every presentation of a reused WSI buffer still refreshes its pixels.
+//! For linear dma-bufs EGL cannot import, L1 reuses an upload texture or
+//! copies from the shared allocation on the GPU. Neither allocation is a
+//! frame: every presentation still has to refresh the changed pixels.
 //!
 //! Buffer lifecycle: with `on_commit_buffer_handler` running in the commit
 //! handler, smithay owns buffer updates and releases (the `Buffer` wrapper
-//! releases the `wl_buffer` when the last reference drops). L1 textures are
-//! CPU copies, so no extra frame hold is needed; L2 textures are EGLImages
-//! (live views) whose sampling is fence-gated by [`crate::fence::acquire_wait`].
+//! releases the `wl_buffer` when the last reference drops). Vulkan copies
+//! retain that reference through their own fence. L2 EGLImages remain live
+//! views whose sampling is gated by [`crate::fence::acquire_wait`].
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use buffer_bridge::{BufferPath, FormatInfo};
 use smithay::backend::allocator::dmabuf::Dmabuf;
@@ -41,19 +41,73 @@ use smithay::wayland::shell::xdg::SurfaceCachedState;
 use crate::fence::{acquire_wait, AcquireMode};
 use crate::linear;
 
-/// Bounded per-WlBuffer texture-allocation cache for L1 CPU uploads. Entries
-/// hold GPU textures, but their pixels are mutable and refreshed on every
-/// presentation; eviction drops the oldest allocation.
+type Region = Rectangle<i32, BufferCoord>;
+
+// Smithay supplies the changes since this renderer last imported the surface,
+// not since it last used a particular swapchain slot. Retain only rectangles;
+// neither a buffer nor its pixels may outlive the allocation cache.
+#[derive(Default)]
+struct UploadHistory {
+    extent: Option<Region>,
+    recent: [Option<(u64, Region)>; 4],
+}
+
+impl UploadHistory {
+    fn region(&self, previous: u64, changed: Region, full: Region) -> Region {
+        if self.extent != Some(full) || changed == full || previous == 0 {
+            return full;
+        }
+        let mut region = changed;
+        for &(serial, delta) in self.recent.iter().map_while(Option::as_ref) {
+            if serial == previous {
+                return region;
+            }
+            region = region.merge(delta);
+            if region == full {
+                break;
+            }
+        }
+        full
+    }
+
+    fn record(&mut self, changed: Region, full: Region) -> u64 {
+        if self.extent != Some(full) {
+            self.recent.fill(None);
+            self.extent = Some(full);
+        }
+        // Unique across surfaces, including buffer migration and EGL recreation.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+        self.recent.rotate_right(1);
+        self.recent[0] = Some((serial, changed));
+        serial
+    }
+
+    fn invalidate(surface: Option<&SurfaceData>) {
+        if let Some(history) = surface.and_then(|s| s.data_map.get::<RefCell<Self>>()) {
+            history.take();
+        }
+    }
+}
+
+/// A live wl_buffer owns at most one upload texture or GPU transfer image.
 #[derive(Debug)]
 pub struct L1TextureCache {
     map: HashMap<ObjectId, L1CacheEntry>,
     order: VecDeque<ObjectId>,
     next_buffer_id: u64,
+    #[cfg(target_os = "android")]
+    transfers: crate::transfer::Queue,
 }
 #[derive(Debug)]
 struct L1CacheEntry {
     buffer_id: u64,
     texture: Option<GlesTexture>,
+    upload_serial: u64,
+    #[cfg(target_os = "android")]
+    gpu: Option<crate::transfer::Image>,
+    #[cfg(target_os = "android")]
+    unsupported: bool,
 }
 impl L1TextureCache {
     /// Cache ceiling: 32 textures (static popups/subsurfaces); beyond that the
@@ -65,27 +119,35 @@ impl L1TextureCache {
             map: HashMap::new(),
             order: VecDeque::new(),
             next_buffer_id: 0,
+            #[cfg(target_os = "android")]
+            transfers: Default::default(),
         }
     }
 
     /// Look up both identity and allocation in one probe. A hit still requires
     /// a fresh acquire and upload, even when the damage list is empty.
-    fn lookup(&mut self, buffer: &WlBuffer) -> (u64, Option<GlesTexture>) {
+    fn lookup(&mut self, buffer: &WlBuffer) -> (u64, Option<GlesTexture>, u64) {
         let key = buffer.id();
-        if let Some(entry) = self.map.get(&key) {
-            return (entry.buffer_id, entry.texture.clone());
+        if let Some(entry) = self.map.get_mut(&key) {
+            // A failed write may have changed only part of this slot.
+            return (entry.buffer_id, entry.texture.clone(), std::mem::take(&mut entry.upload_serial));
         }
         self.next_buffer_id += 1;
         // A commit can outlive its protocol resource. Upload it normally, without creating
         // another cache entry after its one destruction notification has already run.
         if !buffer.is_alive() {
-            return (self.next_buffer_id, None);
+            return (self.next_buffer_id, None, 0);
         }
         self.map.insert(
             key.clone(),
             L1CacheEntry {
                 buffer_id: self.next_buffer_id,
                 texture: None,
+                upload_serial: 0,
+                #[cfg(target_os = "android")]
+                gpu: None,
+                #[cfg(target_os = "android")]
+                unsupported: false,
             },
         );
         self.order.push_back(key);
@@ -94,14 +156,26 @@ impl L1TextureCache {
                 self.map.remove(&oldest);
             }
         }
-        (self.next_buffer_id, None)
+        (self.next_buffer_id, None, 0)
     }
 
-    fn store(&mut self, buffer: &WlBuffer, texture: &GlesTexture) {
+    fn store(&mut self, buffer: &WlBuffer, texture: &GlesTexture, serial: u64) {
         // A destroyed resource deliberately has no slot.
         if let Some(entry) = self.map.get_mut(&buffer.id()) {
-            entry.texture = Some(texture.clone());
+            #[cfg(target_os = "android")]
+            {
+                entry.gpu = None;
+            }
+            if entry.texture.is_none() {
+                entry.texture = Some(texture.clone());
+            }
+            entry.upload_serial = serial;
         }
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn reap(&mut self) {
+        self.transfers.reap();
     }
 
     pub fn remove(&mut self, key: &ObjectId) -> bool {
@@ -125,6 +199,7 @@ impl Default for L1TextureCache {
 #[derive(Debug, Default)]
 pub struct TreeUploadStats {
     pub uploaded_bytes: u64,
+    pub gpu_copy_bytes: u64,
     pub upload_ms: u64,
     pub path: Option<BufferPath>,
     pub acquire_mode: Option<&'static str>,
@@ -156,6 +231,78 @@ pub struct L1ImportRenderer<'a> {
 impl<'a> L1ImportRenderer<'a> {
     pub fn deferred(&self) -> Option<&'static str> {
         self.stats.deferred
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn begin_reads(&mut self, elements: &[WaylandSurfaceRenderElement<Self>]) {
+        for element in elements {
+            let buffer = element.buffer();
+            if !self.cache.transfers.hold(buffer) {
+                self.stats.deferred = Some("gpu_transfer_pending");
+            }
+            if let Some(image) = self.cache.map.get_mut(&buffer.id()).and_then(|e| e.gpu.as_mut()) {
+                image.set_read(None);
+            }
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn finish_reads(&mut self, elements: &[WaylandSurfaceRenderElement<Self>], fence: &SyncPoint) {
+        for element in elements {
+            if let Some(image) = self.cache.map.get_mut(&element.buffer().id()).and_then(|e| e.gpu.as_mut()) {
+                image.set_read(Some(fence));
+            }
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    fn copy_linear(
+        &mut self,
+        buffer: &WlBuffer,
+        source: &Dmabuf,
+        layout: linear::L1Layout,
+        context: linear::L1BufferContext<'_>,
+    ) -> Result<Option<GlesTexture>, GlesError> {
+        let key = buffer.id();
+        let Some(entry) = self.cache.map.get_mut(&key) else {
+            return Ok(None);
+        };
+        let queue = &mut self.cache.transfers;
+        if entry.unsupported || queue.len() >= L1TextureCache::CAPACITY {
+            return Ok(None);
+        }
+        let started = std::time::Instant::now();
+        let allocating = entry.gpu.is_none();
+        if allocating {
+            entry.gpu = queue.allocate(self.inner, source, layout);
+            self.stats.l1_timings.texture_us += started.elapsed().as_micros() as u64;
+        }
+        let Some(image) = &mut entry.gpu else {
+            entry.unsupported = true;
+            tracing::debug!(name: "linear_gpu_import_unavailable", buffer_id = context.buffer_id);
+            return Ok(None);
+        };
+        if !image.can_write() {
+            return Ok(None);
+        }
+        let times = &mut self.stats.l1_timings;
+        let Some((texture, tail)) = queue.copy(image, key, self.egl_display, source, layout, context, times)? else {
+            entry.unsupported = true;
+            tracing::warn!(name: "linear_gpu_submit_failed", buffer_id = context.buffer_id);
+            return Ok(None);
+        };
+        entry.texture = None;
+        let elapsed = started.elapsed();
+        times.allocations += u64::from(allocating);
+        times.refreshes += u64::from(!allocating);
+        self.stats.upload_ms += elapsed.as_millis() as u64;
+        self.stats.uploaded_bytes += u64::from(tail);
+        self.stats.gpu_copy_bytes += u64::from(layout.width) * u64::from(layout.height) * 4;
+        self.stats.acquire_mode = Some("vulkan_buffer_copy");
+        tracing::debug!(name: "dmabuf_l1_texture_refresh", window_id = context.window_id,
+            buffer_id = context.buffer_id, width = layout.width, height = layout.height,
+            uploaded_bytes = tail, mode = "gpu_copy");
+        Ok(Some(texture))
     }
 
     pub fn new(
@@ -260,6 +407,7 @@ impl ImportMemWl for L1ImportRenderer<'_> {
         surface: Option<&SurfaceData>,
         damage: &[Rectangle<i32, BufferCoord>],
     ) -> Result<GlesTexture, GlesError> {
+        UploadHistory::invalidate(surface);
         self.inner.import_shm_buffer(buffer, surface, damage)
             .or_else(|e| self.stats.defer_import("shm_import_failed", e))
     }
@@ -294,14 +442,18 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
     ) -> Result<GlesTexture, GlesError> {
         let dmabuf = match smithay::wayland::dmabuf::get_dmabuf(buffer) {
             Ok(d) => d,
-            Err(_) => return self.inner.import_dma_buffer(buffer, surface, damage)
-                .or_else(|e| self.stats.defer_import("dmabuf_import_failed", e)),
+            Err(_) => {
+                UploadHistory::invalidate(surface);
+                return self.inner.import_dma_buffer(buffer, surface, damage)
+                    .or_else(|e| self.stats.defer_import("dmabuf_import_failed", e));
+            }
         };
         let format = FormatInfo::new(
             dmabuf.format().code as u32,
             u64::from(dmabuf.format().modifier),
         );
         if self.l2_formats.contains(&format) {
+            UploadHistory::invalidate(surface);
             // L2: fence-gate then EGLImage import (never reached on this
             // device: the host EGL cannot import dmabufs - G4 closed)
             let acquire = acquire_wait(self.egl_display, dmabuf, self.native_fence_sync);
@@ -321,7 +473,7 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
             return self.inner.import_dma_buffer(buffer, surface, damage)
                 .or_else(|e| self.stats.defer_import("dmabuf_import_failed", e));
         }
-        // L1: CPU mmap + upload (the publish path on this device)
+        // L1: validated linear pixels, with one acquire for either transfer method.
         if self.stats.path.is_none() {
             self.stats.path = Some(BufferPath::L1);
             self.stats.acquire_mode = Some("cpu_mmap");
@@ -336,7 +488,7 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                 return self.stats.defer_import("l1_validate_failed", GlesError::MappingError);
             }
         };
-        let (buffer_id, cached) = self.cache.lookup(buffer);
+        let (buffer_id, cached, previous) = self.cache.lookup(buffer);
         let context = linear::L1BufferContext {
             window_id: self.window_id,
             buffer_id,
@@ -352,6 +504,30 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                 buffer_id = context.buffer_id, reason = fence.result, hold = "target_previous_frame");
             return self.stats.defer_import(fence.result, GlesError::MappingError);
         }
+        let full = Region::from_size((layout.width as i32, layout.height as i32).into());
+        let changed = damage.iter().copied().reduce(Region::merge)
+            .and_then(|rect| rect.intersection(full))
+            .filter(|r| r.size.w > 0 && r.size.h > 0)
+            .unwrap_or(full);
+        let history = surface.map(|s| s.data_map.get_or_insert(RefCell::<UploadHistory>::default));
+        // Don't spin up a Vulkan device for transient UI. Promote only a
+        // recycled, full-frame, whole-pixel buffer of at least 1 megapixel.
+        #[cfg(target_os = "android")]
+        if previous != 0 && changed == full && self.native_fence_sync
+            && layout.width * layout.height >= 1_000_000 && layout.stride % 4 == 0
+            && dmabuf.offsets().next() == Some(0)
+        {
+            match self.copy_linear(buffer, dmabuf, layout, context) {
+                Ok(Some(texture)) => {
+                    if let (Some(history), Some(entry)) = (history, self.cache.map.get_mut(&buffer.id())) {
+                        entry.upload_serial = history.borrow_mut().record(changed, full);
+                    }
+                    return Ok(texture);
+                }
+                Ok(None) => {}
+                Err(error) => return self.stats.defer_import("gpu_suffix_sync_failed", error),
+            }
+        }
         let t_sync = std::time::Instant::now();
         let sync_start = linear::sync_start(dmabuf, context);
         self.stats.l1_timings.cpu_sync_us += t_sync.elapsed().as_micros() as u64;
@@ -361,19 +537,21 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
         let t_upload = std::time::Instant::now();
         let allocating = cached.is_none();
         let result = if let Some(texture) = cached {
+            let region = history.map_or(full, |h| h.borrow().region(previous, changed, full));
             linear::update(
                 self.inner,
                 &texture,
                 dmabuf,
                 layout,
+                region,
                 &mut self.stats.l1_timings,
             )
             .map(|bytes| {
                 self.stats.uploaded_bytes += bytes;
                 tracing::debug!(name: "dmabuf_l1_texture_refresh", window_id = context.window_id,
                     buffer_id = context.buffer_id, width = layout.width, height = layout.height,
-                    damage_regions = damage.len(), uploaded_bytes = bytes, mode = "full_buffer",
-                    reason = "buffer_damage_history_unavailable");
+                    damage_regions = damage.len(), uploaded_bytes = bytes,
+                    mode = if region == full { "full_buffer" } else { "damage_history" });
                 texture
             })
         } else {
@@ -394,9 +572,40 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
         if allocating {
             self.stats.uploaded_bytes +=
                 texture.size().w.max(0) as u64 * texture.size().h.max(0) as u64 * 4;
-            self.cache.store(buffer, &texture);
         }
+        let serial = history.map_or(0, |h| h.borrow_mut().record(changed, full));
+        self.cache.store(buffer, &texture, serial);
         Ok(texture)
+    }
+}
+
+#[cfg(test)]
+mod upload_history_tests {
+    use super::*;
+
+    #[test]
+    fn rotating_slots_include_every_intermediate_change() {
+        let full = Region::from_size((101, 90).into());
+        let mut h = UploadHistory::default();
+        let first = h.record(full, full);
+        let left = Region::new((2, 6).into(), (5, 10).into());
+        let right = Region::new((73, 28).into(), (7, 3).into());
+        let last = Region::new((11, 2).into(), (1, 1).into());
+        h.record(left, full);
+        h.record(right, full);
+        assert_eq!(h.region(first, last, full), Region::new((2, 2).into(), (78, 29).into()));
+        assert_eq!(h.region(first, full, full), full);
+        let mut other = UploadHistory::default();
+        other.record(left, full);
+        assert_eq!(other.region(first, right, full), full);
+        let small = Region::from_size((90, 50).into());
+        assert_eq!(h.region(first, last, small), small);
+        h.record(last, full);
+        h.record(right, full);
+        assert_eq!(h.region(first, last, full), full);
+        let old_size = h.record(left, full);
+        h.record(right, small);
+        assert_eq!(h.region(old_size, left, full), full);
     }
 }
 
