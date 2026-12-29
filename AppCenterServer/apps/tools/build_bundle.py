@@ -60,7 +60,8 @@ def build(directory, app, lock, snapshot, catalog, config, baseline=None):
     sync = solve / 'var/lib/pacman/sync'; sync.mkdir()
     shutil.copyfile(snapshot / 'repo/spatial.db', sync / 'spatial.db')
     conf = solve / 'pacman.conf'
-    conf.write_text('[options]\nArchitecture = aarch64\nSigLevel = Never\nLocalFileSigLevel = Never\nDisableSandbox\n[spatial]\nServer = file:///work/' + str((snapshot / 'repo').relative_to(ROOT)) + '\n')
+    repo = Path(os.environ.get('SBK_WORKSPACE', '/work')) / snapshot.relative_to(ROOT) / 'repo'
+    conf.write_text('[options]\nArchitecture = aarch64\nSigLevel = Never\nLocalFileSigLevel = Never\nDisableSandbox\n[spatial]\nServer = ' + repo.as_uri() + '\n')
     solution = solve / 'solution.txt'
     subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/apps/tools/solve-bundle.sh',
                     str(solve.relative_to(ROOT)), *targets], check=True)

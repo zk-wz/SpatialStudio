@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-repo="/work/$1"
+repo="$PWD/$1"
 shift
 packages=()
 for name in "$@"; do packages+=("$repo/$name"); done

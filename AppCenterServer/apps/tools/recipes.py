@@ -81,6 +81,10 @@ def build_inputs(app):
     return inputs
 
 
+def desktop_icon(build):
+    return inside(build['desktopIcon'], APPS.parent / 'icons')
+
+
 def recipe_state(directory, lock):
     """本机构建输入变化只使缓存失效；不限定编译结果的字节。"""
     paths = set()
@@ -95,6 +99,8 @@ def recipe_state(directory, lock):
                 continue
             paths.add(path)
     build = lock.get('build', {})
+    if 'desktopIcon' in build:
+        paths.add(desktop_icon(build))
     for entry in [*lock.get('patches', []), *build.get('lockedFiles', [])]:
         paths.add(inside(entry['file'], directory))
     for name in build.get('inputs', []):

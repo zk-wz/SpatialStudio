@@ -1,4 +1,4 @@
-"""厂商ARM64 Deb或固定tar.gz/tar.xz转标准pacman包；不执行厂商安装程序。"""
+"""Repackage ARM64 Debs, tar archives and standalone ELF files without running vendor code."""
 import copy
 import io
 import hashlib
@@ -8,12 +8,13 @@ from pathlib import Path
 import posixpath
 import re
 import shlex
+import shutil
 import subprocess
 import tarfile
 import tempfile
 import zipfile
 
-from recipes import digest, inside
+from recipes import desktop_icon, digest, identifier, inside
 
 
 def command_entries(lock):
@@ -212,11 +213,16 @@ def validate_lock(lock):
     validate_defaults(lock)
     command_entries(lock)
     source = lock['source']
-    if (source.get('format') not in ('deb', 'tar.gz', 'tar.xz') or not source['url'].startswith('https://') or Path(source['filename']).name != source['filename'] or (source['architecture'] != 'arm64')):
+    if (source.get('format') not in ('deb', 'tar.gz', 'tar.xz', 'elf')
+            or not source['url'].startswith('https://')
+            or Path(source['filename']).name != source['filename'] or source['architecture'] != 'arm64'):
         raise ValueError('厂商二进制来源必须声明HTTPS和ARM64身份')
-    if source['format'] in ('tar.gz', 'tar.xz'):
-        root = source.get('archiveRoot', '')
-        target = lock['build'].get('installDirectory', '')
+    if source['format'] != 'deb':
+        if source['format'] == 'elf':
+            target, root = posixpath.split(lock['build']['primaryBinary'])
+        else:
+            root = source.get('archiveRoot', '')
+            target = lock['build'].get('installDirectory', '')
         if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]*', root)
                 or not re.fullmatch(r'usr/lib/[a-z0-9][a-z0-9-]*', target)):
             raise ValueError('厂商归档根及安装目录必须固定且不越界')
@@ -292,16 +298,34 @@ def install_vendor_desktop(stage, app, lock):
     for value in [row['name'], row['homepage'], *row['categories']]:
         if any(ord(c) < 32 for c in value):
             raise ValueError('厂商desktop字段含控制字符')
-    path = stage / 'usr/share/applications' / desktop
-    if path.exists() or path.is_symlink():
-        raise ValueError('不能覆盖厂商desktop文件')
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('[Desktop Entry]\nType=Application\n'
-                    f'Name={row["name"]}\nExec=/{commands[0]["path"]} %U\n'
-                    f'Icon={app["packageName"]}\nTerminal=false\n'
-                    f'Categories={";".join(row["categories"])};\n' +
-                    ('MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;\n'
-                     if 'WebBrowser' in row['categories'] else ''))
+
+    def write_entry(name, command, fields):
+        path = stage / 'usr/share/applications' / name
+        if path.exists() or path.is_symlink():
+            raise ValueError('不能覆盖厂商desktop文件')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('[Desktop Entry]\nType=Application\n'
+                        f'Name={row["name"]}\nExec={command}\nIcon={app["packageName"]}\n' + fields)
+
+    build = lock['build']
+    terminal = 'true' if build.get('terminal') else 'false'
+    urls = ' %U' if build.get('desktopAcceptsUrls', True) else ''
+    command = '/' + commands[0]['path']
+    write_entry(desktop, command + urls,
+                f'Terminal={terminal}\nCategories={";".join(row["categories"])};\n' +
+                ('MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;\n'
+                 if 'WebBrowser' in row['categories'] else ''))
+    # A terminal's file and URI handlers may require different flags from its launcher.
+    # stage_desktop_metadata supplies each handler's versioned Exec and MimeType.
+    for entry in lock.get('desktopEntries', []):
+        if entry.get('noDisplay'):
+            name = identifier(entry['desktopId'], r'[A-Za-z0-9._-]+\.desktop')
+            write_entry(name, command, 'NoDisplay=true\nTerminal=false\n')
+    if 'desktopIcon' in build:
+        icon = inside('usr/share/pixmaps/' + app['packageName'] + '.png', stage)
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        with icon.open('xb') as output, desktop_icon(build).open('rb') as source:
+            shutil.copyfileobj(source, output)
 
 
 def install_xwayland_commands(stage, app, commands, adapter=None, directory=None):
@@ -362,6 +386,15 @@ def build(app, lock, work, config, directory=None):
     stage.mkdir()
     if source['format'] in ('tar.gz', 'tar.xz'):
         extract_vendor_tar(archive, stage, source, lock['build'])
+    elif source['format'] == 'elf':
+        executable = inside(lock['build']['primaryBinary'], stage)
+        executable.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(archive, executable)
+        executable.chmod(0o755)
+        if 'LICENSE' in lock['build'].get('inputs', []):
+            license_dir = stage / 'usr/share/licenses' / app['packageName']
+            license_dir.mkdir(parents=True)
+            shutil.copyfile(inside('LICENSE', directory or work.parent.parent), license_dir / 'LICENSE')
     else:
         proc = subprocess.Popen(['dpkg-deb', '--fsys-tarfile', str(archive)], stdout=subprocess.PIPE)
         try:
@@ -387,7 +420,7 @@ def build(app, lock, work, config, directory=None):
     install_helper_environment(stage, lock)
     if commands := lock['build'].get('xwaylandCommands'):
         install_xwayland_commands(stage, app, commands, lock['build'].get('xwaylandAdapter'), directory)
-    if source['format'] in ('tar.gz', 'tar.xz'):
+    if source['format'] != 'deb':
         install_vendor_desktop(stage, app, lock)
     from desktop_metadata import stage_desktop_metadata
     stage_desktop_metadata(stage, lock)
