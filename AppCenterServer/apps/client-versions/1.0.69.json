@@ -28,6 +28,13 @@
       "validation": "unverified"
     },
     {
+      "appId": "luciole",
+      "recipe": "luciole",
+      "version": "1.3.0-1",
+      "recipeVersion": "1.3.0",
+      "validation": "unverified"
+    },
+    {
       "appId": "gimp",
       "recipe": "gimp",
       "version": "3.2.6-2",
@@ -341,6 +348,7 @@
     "spatialstudio-files.desktop",
     "firefox.desktop",
     "thunar.desktop",
+    "dev.noctalia.luciole.desktop",
     "wps-office-prometheus.desktop",
     "libreoffice-writer.desktop",
     "libreoffice-calc.desktop",

@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "luciole",
+  "packageName": "luciole",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "luciole",
+      "desktopId": "dev.noctalia.luciole.desktop",
+      "packageName": "luciole",
+      "launchProfileId": "luciole-wayland-v1",
+      "homepage": "https://github.com/noctalia-dev/luciole",
+      "license": "MIT"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "luciole",
+      "desktopId": "dev.noctalia.luciole.desktop",
+      "packageName": "luciole",
+      "validation": "unverified"
+    }
+  ],
+  "management": {
+    "installPackages": ["luciole", "spatialdesktop-app-entries"],
+    "removePackages": ["luciole"],
+    "installArgv": ["pacman", "-Syu", "--", "luciole", "spatialdesktop-app-entries"],
+    "removeArgv": ["pacman", "-Rns", "--", "luciole"]
+  },
+  "adaptation": "上游主线原生 AArch64 安装树，沿用 Wayland、会话 D-Bus 和 GVfs；文件选择器仅按需激活。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "dev.noctalia.luciole.desktop",
+      "name": "Luciole 文件管理器",
+      "summary": "文件浏览、预览与压缩包管理",
+      "description": "Luciole 是为 Wayland 设计的文件管理器。可以在标签页之间整理文件，搜索目录、预览内容，或直接浏览压缩包。",
+      "descriptionSources": [
+        "https://github.com/noctalia-dev/luciole/blob/d664822f8de220b2b9262e0adf960dabed0460b1/README.md",
+        "https://github.com/noctalia-dev/luciole/blob/d664822f8de220b2b9262e0adf960dabed0460b1/PACKAGING.md"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {"1.3.0-1": "1.3.0"},
+      "attributes": {
+        "categories": ["System", "FileManager"],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": ["/usr/bin/luciole"],
+          "windowComment": "Wayland 文件管理器",
+          "guestIcon": "dev.noctalia.luciole"
+        },
+        "windowResize": {"enabled": false},
+        "launchNotice": {"enabled": false},
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {"enabled": false},
+        "defaultFileHandler": {"enabled": false}
+      },
+      "iconResource": "store_luciole",
+      "translations": {
+        "en": {
+          "name": "Luciole File Manager",
+          "summary": "Browse files, preview content and manage archives",
+          "description": "Luciole is a Wayland file manager. Organize files across tabs, search directories, preview content and browse archives."
+        }
+      }
+    }
+  ]
+}

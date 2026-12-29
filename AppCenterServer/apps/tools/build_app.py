@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 from recipe_path import version_lock_path
@@ -112,7 +113,17 @@ def patched_source(directory, lock, work):
     archive = work / lock['source']['filename']
     if Path(archive.name).name != lock['source']['filename']:
         raise ValueError('源码文件名非法')
-    download(lock['source'], archive)
+    foundry = lock['build'].get('foundry')
+    if foundry:
+        # The Actions URL is a web page. gh extracts the outer artifact ZIP;
+        # only the named native install tree is an input to this recipe.
+        if not archive.is_file():
+            with tempfile.TemporaryDirectory(dir=work) as temp:
+                subprocess.run(['gh', 'run', 'download', str(foundry['run']), '--repo', foundry['repository'],
+                                '--name', foundry['artifact'], '--dir', temp], check=True)
+                (Path(temp) / archive.name).replace(archive)
+    else:
+        download(lock['source'], archive)
     source = work / 'source'
     if source.exists(): shutil.rmtree(source)
     unpack = work / 'unpack'
