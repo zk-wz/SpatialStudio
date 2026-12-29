@@ -33,3 +33,17 @@
 ### 通话静音期间恢复播放余量
 
 按[双向音频设计](../../design/desktop/experience/continuity.md#linux-应用麦克风)，从现有采集所有者传递录音状态，按图周期读取混音。参考 [AudioTrack](https://developer.android.com/reference/android/media/AudioTrack) 的已提交帧与播放头差值，限定静音补入量，统计实际补入帧。检查固定容量、非阻塞写入、半帧保留、重建与采集结束。后续验收区分本地欠载和 [WebRTC 接收补音](../../evidence/development/chatgpt.md#实际通话的接收统计)，不得用前者改善代替实际听感。
+
+## 多窗下的音乐播放
+
+按[Linux 混音连续播放](../../design/desktop/experience/continuity.md#linux-混音连续播放)区分三条路径。Linux 原生、ALSA 和 Pulse 客户端共用 `spatial`，声环只取其频谱，MPRIS 只管控制；内置播放器 Debug 首选 libmpv 的 AudioTrack 或 OpenSL ES，初始化回退及 Release 用 MediaPlayer。不能用其中一条的计数证明另一条的听感。
+
+[PipeWire 1.6.9](https://github.com/PipeWire/pipewire/blob/1.6.9/src/modules/module-pipe-tunnel.c) 的 sink 非阻塞写 FIFO，写满会放弃本批剩余内容，本项目还允许暂停等可写。单向播放按[默认图周期](https://github.com/PipeWire/pipewire/blob/1.6.9/src/pipewire/settings.c)一次最多取 1024 帧，减少整批拆成两次轮询和提交；不足立即提交，双工仍最多 512 帧。保留 [Android 16 流式写入](https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-16.0.0_r1/media/libaudioclient/AudioTrack.cpp)的短写续传、原缓冲和启动门槛。按 [Android 音频优先级反转指引](https://source.android.com/docs/core/audio/avoiding_pi)，复用声环已有三块内存，仅交换完整分析帧，播放不等低优先级线程释放锁。
+
+用本地低电平合成音在相同负载下比较。按现有每 48 万提交帧的统计，核对读批次数、等待读取和写入峰值、提交量、余量、补静音和欠载次数。等待含调度和流内暂停，写入可因队列已满正常阻塞；同时对齐同轨 AudioFlinger 欠载帧增量和线程调度等待。区分上游间断、Android 欠载与启停，声环落后、切换订阅及双工另查。单项改善不代表已定位用户听到的全部断续。
+
+### 保留音源请求的周期
+
+[PipeWire 默认配置](https://github.com/PipeWire/pipewire/blob/1.6.9/src/pipewire/settings.c#L222-L223)启用二次幂取整。[调度代码](https://github.com/PipeWire/pipewire/blob/1.6.9/src/pipewire/context.c#L1749-L1758)在确定最短延迟并应用上下限后向下取整。按[混音设计](../../design/desktop/experience/continuity.md#linux-混音连续播放)仅去掉这一步。48 kHz 下请求 480 帧应保持 10 毫秒，原本请求 256 或 512 帧则不改变。既不锁定周期，也不提高所有播放器的最低延迟。
+
+先读原生节点请求，再用相同七个窗口、同一组本地音频数据比较周期、同轨欠载、播放余量和实际提交间距。Pulse 单独播放和小周期请求分开核对。额外记录系统子进程清退、会话存活和帧变化；不能将进程退出后负载变小当成音频优化。

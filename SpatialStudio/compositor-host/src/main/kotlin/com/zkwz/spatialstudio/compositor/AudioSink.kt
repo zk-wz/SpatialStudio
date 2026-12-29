@@ -29,6 +29,7 @@ internal class AudioSink(
     private companion object {
         const val FRAME_BYTES = 4 // stereo S16LE
         const val BLOCK_BYTES = 512 * FRAME_BYTES // one minimum Pulse graph cycle
+        const val MIX_BYTES = 1024 * FRAME_BYTES // one default PipeWire quantum
         const val SILENCE_FRAMES = 20 * 48
         const val LOW_FRAMES = 24 * 48
         const val RESERVE_FRAMES = 60 * 48
@@ -75,17 +76,25 @@ internal class AudioSink(
                     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .build()
                 track.play()
+                val bufferFrames = track.bufferSizeInFrames
                 StructuredLog.event(
                     LogLevel.INFO, Component.NATIVE_BRIDGE, Events.COMPOSITOR_START,
-                    result = "ok", fields = mapOf("audio" to "started", "priority" to priority),
+                    result = "ok", fields = mapOf(
+                        "audio" to "started", "priority" to priority,
+                        "audioSessionId" to track.audioSessionId.toString(),
+                        "bufferFrames" to bufferFrames.toString(),
+                    ),
                 )
                 // Both Os.read and AudioTrack.write can use the same native storage.
-                val buf = ByteBuffer.allocateDirect(BLOCK_BYTES)
+                val buf = ByteBuffer.allocateDirect(MIX_BYTES)
                 val wake = StructPollfd().apply { fd = cancel[0].fileDescriptor; events = OsConstants.POLLIN.toShort() }
                 val audio = StructPollfd().apply { events = OsConstants.POLLIN.toShort() }
-                val reserve = DuplexReserve(track.bufferSizeInFrames)
+                val reserve = DuplexReserve(bufferFrames)
                 var submitted = 0L
                 var reportAt = 48000L * 10
+                var batches = 0
+                var maxFifoWaitNs = 0L
+                var maxWriteNs = 0L
                 val waitFifo = arrayOf(wake)
                 val waitAudio = arrayOf(wake, audio)
                 while (!stopped.get()) {
@@ -96,20 +105,29 @@ internal class AudioSink(
                         reserve.reset()
                         buf.clear()
                         while (!stopped.get()) {
+                            val waitStart = System.nanoTime()
                             Os.poll(waitAudio, -1)
                             if (wake.revents.toInt() != 0 || audio.revents.toInt() and OsConstants.POLLIN == 0) break
+                            // Drain available PCM before the non-blocking tunnel runs out of FIFO space.
+                            // O_NONBLOCK never waits to fill the larger single-direction batch.
+                            val duplex = guestRecording()
+                            buf.limit(if (duplex) BLOCK_BYTES else MIX_BYTES)
                             if (Os.read(reader, buf) == 0) break
+                            if (submitted != 0L) maxFifoWaitNs = maxOf(maxFifoWaitNs, System.nanoTime() - waitStart)
+                            batches++
                             val end = buf.position()
                             buf.flip()
                             // A FIFO is a byte stream. Carry a split frame into the next read.
                             buf.limit(end - end % FRAME_BYTES)
-                            reserve.observe(buf)
+                            if (duplex) reserve.observe(buf) else reserve.reset()
+                            val writeStart = System.nanoTime()
                             while (buf.hasRemaining()) {
                                 val written = track.write(buf, buf.remaining(), AudioTrack.WRITE_BLOCKING)
                                 if (written <= 0) throw java.io.IOException("AudioTrack.write: $written")
                             }
+                            maxWriteNs = maxOf(maxWriteNs, System.nanoTime() - writeStart)
                             submitted += buf.limit() / FRAME_BYTES
-                            submitted += reserve.refill(track, submitted)
+                            if (duplex) submitted += reserve.refill(track, submitted)
                             if (submitted >= reportAt) {
                                 // Playback-head positions wrap at 32 bits. Count events separately from frames.
                                 val queued = (submitted.toInt() - track.playbackHeadPosition).toUInt()
@@ -118,9 +136,15 @@ internal class AudioSink(
                                         "submittedFrames" to submitted.toString(),
                                         "queuedFrames" to queued.toString(),
                                         "reserveFrames" to reserve.added.toString(),
-                                        "underrunCount" to track.underrunCount.toString()
+                                        "underrunCount" to track.underrunCount.toString(),
+                                        "readBatches" to batches.toString(),
+                                        "maxFifoWaitUs" to (maxFifoWaitNs / 1000).toString(),
+                                        "maxWriteUs" to (maxWriteNs / 1000).toString(),
                                     ))
                                 reportAt += 48000L * 10
+                                batches = 0
+                                maxFifoWaitNs = 0L
+                                maxWriteNs = 0L
                             }
                             spectrum.offer(buf)
                             if (end == buf.limit()) {

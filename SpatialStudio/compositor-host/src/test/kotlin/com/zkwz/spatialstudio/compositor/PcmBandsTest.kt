@@ -1,6 +1,9 @@
 package com.zkwz.spatialstudio.compositor
 
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.sin
 import org.junit.Assert.*
@@ -35,7 +38,7 @@ class PcmBandsTest {
 
     @Test fun partialReadsAndAnIdlePipeReturnTheSameMixedSpectrumThenSilence() {
         val source = OutputSpectrum()
-        val frames = java.util.concurrent.LinkedBlockingQueue<FloatArray>()
+        val frames = LinkedBlockingQueue<FloatArray>()
         val lease = source.subscribe { frames.add(it.clone()) }
         try {
             val pcm = tone(48, true)
@@ -48,8 +51,36 @@ class PcmBandsTest {
                 source.offer(piece)
                 assertEquals(count, piece.position())
             }
-            assertArrayEquals(predicted, frames.poll(3, java.util.concurrent.TimeUnit.SECONDS), .0001f)
-            assertArrayEquals(FloatArray(predicted.size), frames.poll(3, java.util.concurrent.TimeUnit.SECONDS), .0001f)
+            assertArrayEquals(predicted, frames.poll(3, TimeUnit.SECONDS), .0001f)
+            assertArrayEquals(FloatArray(predicted.size), frames.poll(3, TimeUnit.SECONDS), .0001f)
         } finally { lease.close() }
+    }
+
+    @Test fun stalledDisplayGetsLatestCompleteSpectrumNotTheFollowingPartialFrame() {
+        val source = OutputSpectrum()
+        val frames = LinkedBlockingQueue<FloatArray>()
+        val resume = CountDownLatch(1)
+        val lease = source.subscribe {
+            frames.add(it.clone())
+            resume.await(3, TimeUnit.SECONDS)
+        }
+        try {
+            val latest = tone(256, true)
+            val expected = PcmBands().apply { transform(latest) }.levels
+            val input = ByteBuffer.allocateDirect(PcmBands.BYTES)
+            source.offer(input.put(tone(4, false)))
+            assertNotNull(frames.poll(3, TimeUnit.SECONDS))
+            input.clear()
+            source.offer(input.put(tone(10, false)))
+            input.clear()
+            source.offer(input.put(latest))
+            input.clear()
+            source.offer(input.put(tone(48, false), 0, 719))
+            resume.countDown()
+            assertArrayEquals(expected, frames.poll(3, TimeUnit.SECONDS), .0001f)
+        } finally {
+            resume.countDown()
+            lease.close()
+        }
     }
 }
