@@ -28,4 +28,8 @@
 
 [官方 ARM64 发行物](https://github.com/stencil-hq/tern) 1.0.7-1，`tern-wayland-v1`。未重新编译。进程载入 Mesa EGL 和 libvulkan_freedreno，打开 KGSL，并实际提交 dma-buf。关闭首次提示后用正常键盘事件输入测试字样，客户端图像回读确认显示；从 1600×1000 调至 1230×792 后文本仍在，不是只有外框。
 
-独立 socket 下的 `tern ls --json` 成功并列出会话字段。关闭窗口后客户端收到终止信号，另行停止本轮守护进程，返回 0。未在用户环境配置 shell、安装代理或登录。此结果覆盖图形终端、输入和尺寸变化，不等同于已验证内置网页或远程服务。
+独立 socket 下的 `tern ls --json` 成功并列出会话字段。关闭窗口后客户端收到终止信号，另行停止本轮守护进程，返回 0。未在用户环境配置 shell、安装代理或登录，未验收远程服务。
+
+按[上游快捷键](https://github.com/stencil-hq/tern/blob/v1.0.7/docs/src/guide/blocks.md)用 Ctrl+Shift+B 分屏，左侧终端仍在，右侧地址栏能输入头显回环页。提交后网页区明确报缺少 `libWPEWebKit-2.0.so.1` 和 `libwebkit2gtk-4.1.so.0`，本机页面未收到请求。此时主窗口仍更新，取到 115 次 GPU 复制和 2 次整帧上传，不是整个图形栈黑屏。
+
+[上游引擎选择](https://github.com/stencil-hq/tern/blob/v1.0.7/lib/platform/src/webengine/engine.rs#L518-L544)先尝试 WPE 再尝试 WebKitGTK。上游还报告 bubblewrap 不可用，网页进程可能缺少 WebKit 沙箱。未附加引擎、未改保护开关。终端及分屏可用，网页块受限；需先确认进程隔离，再以受支持的引擎复验页面请求、显示和关闭。
