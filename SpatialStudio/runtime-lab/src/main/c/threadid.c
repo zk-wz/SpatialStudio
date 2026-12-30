@@ -21,7 +21,9 @@ static int matches(unsigned uid, unsigned group) {
     return !getresuid(&r, &e, &s) && r == uid && e == uid && s == uid &&
         getgid() == uid && getegid() == uid &&
         getgroups(2, groups) == 1 && groups[0] == group &&
-        !stat("/fixture/file", &st) && st.st_uid == uid && st.st_gid == uid;
+        // The regular file has a stable owner; the symlink uses the task's saved IDs.
+        !stat("/fixture/file", &st) && st.st_uid == 0 && st.st_gid == 0 &&
+        !lstat("/fixture/link", &st) && S_ISLNK(st.st_mode) && st.st_uid == uid && st.st_gid == uid;
 }
 static void *nested(void *arg) {
     return matches(1000, 44) ? arg : NULL;

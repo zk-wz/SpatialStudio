@@ -23,6 +23,7 @@ static int audit_status(void) {
 }
 
 int main(int argc, char **argv) {
+    const char owned[] = "/fixture/id-owner";
     printf("audit uid=%u errno=%d\n", geteuid(), audit_status());
     fflush(stdout);
     CHECK(syscall(SYS_keyctl, -1, 0, 0, 0, 0) == -1 && errno == ENOSYS);
@@ -38,18 +39,23 @@ int main(int argc, char **argv) {
             CHECK(getgroups(0, NULL) == 2 && getgroups(2, actual) == 2);
             CHECK(actual[0] == groups[0] && actual[1] == groups[1]);
         }
-        int fd = open("/fixture/file", O_RDONLY);
+        int fd = open(owned, O_RDONLY);
         struct stat st;
         struct statx sx;
         CHECK(fd >= 0 && !fstat(fd, &st) && st.st_uid == r && st.st_gid == 1000);
-        CHECK(!stat("/fixture/file", &st) && st.st_uid == r);
+        CHECK(!stat(owned, &st) && st.st_uid == r && st.st_gid == 1000);
         CHECK(!statx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, &sx) && sx.stx_uid == r && sx.stx_gid == 1000);
         close(fd);
+        // Without a stored owner this system file stays root-owned across exec.
+        CHECK(!stat("/fixture/file", &st) && st.st_uid == 0 && st.st_gid == 0);
         CHECK(!setgroups(0, NULL) && !setresgid(0, 0, 0) && !setresuid(0, 0, 0));
         CHECK(geteuid() == 0 && getgid() == 0);
         return 0;
     }
     CHECK(getuid() == 0 && geteuid() == 0 && getgid() == 0);
+    int fd = open(owned, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    CHECK(fd >= 0 && !fchown(fd, 1000, 1000));
+    close(fd);
     pid_t child = fork();
     CHECK(child >= 0);
     if (!child) {
@@ -62,6 +68,9 @@ int main(int argc, char **argv) {
     }
     int status;
     CHECK(waitpid(child, &status, 0) == child && status == 0);
+    struct stat st;
+    CHECK(!stat(owned, &st) && st.st_uid == 1000 && st.st_gid == 1000);
+    CHECK(!unlink(owned));
     CHECK(getuid() == 0 && getgid() == 0);
     puts("identity ok");
     return 0;
