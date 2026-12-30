@@ -18,6 +18,7 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,7 +47,9 @@ class NoteClipboard internal constructor(private val application: Application) {
 
     private inline fun storeOperation(operation: () -> Unit) {
         // External providers, decoder workers and storage may become unavailable. Never log their message or the body.
-        try { store.open(); operation() } catch (failure: Exception) { reportFailure(failure) }
+        try { store.open(); operation() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { reportFailure(failure) }
     }
     private fun reportFailure(failure: Exception) {
         StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE, result = "error",
@@ -70,20 +73,29 @@ class NoteClipboard internal constructor(private val application: Application) {
         scope.launch { storeOperation { store.clear(time) } }
     }
 
-    suspend fun guestCopy(bytes: ByteArray, mime: String, copiedAt: Long) {
-        if (windows.values.none { it.canReadSince(copiedAt) }) return
-        withContext(io) { storeOperation {
-            if (copiedAt <= store.clearedAt) return@storeOperation
-            val entry = if (mime.startsWith("image/")) {
-                if (bytes.size > WindowScreenshot.MAX_PNG_BYTES) return@storeOperation
-                store.captureImage(bytes, copiedAt, (application as SpatialWindowHostProvider)::decodeNoteClipboardImage)
-            } else {
-                if (bytes.size > ClipboardBridge.MAX_TEXT_BYTES) return@storeOperation
-                val text = ClipboardBridge.boundedText(bytes.toString(Charsets.UTF_8)) ?: return@storeOperation
-                NoteClip(text, NoteSource(text, rich = false).forEditing(), copiedAt)
-            }
-            if (entry != null) store.add(entry, host = false)
-        } }
+    private fun image(bytes: ByteArray) =
+        ClipboardImage(bytes, (application as SpatialWindowHostProvider)::decodeNoteClipboardImage)
+
+    suspend fun guestCopy(bytes: ByteArray, mime: String, copiedAt: Long, system: Boolean, history: Boolean) {
+        val picture = if (mime.startsWith("image/")) image(bytes) else null
+        picture.use {
+            if (system) ClipboardBridge.publishGuestCopy(application, bytes, copiedAt, picture)
+            // Evaluate the lease on main after publication, even when IO took long
+            // enough to lose focus. System delivery never grants history access.
+            if (!history || windows.values.none { it.canReadSince(copiedAt) }) return
+            withContext(io) { storeOperation {
+                if (copiedAt <= store.clearedAt) return@storeOperation
+                val entry = if (picture != null) {
+                    if (bytes.size > WindowScreenshot.MAX_PNG_BYTES) return@storeOperation
+                    store.captureImage(picture, copiedAt)
+                } else {
+                    if (bytes.size > ClipboardBridge.MAX_TEXT_BYTES) return@storeOperation
+                    val text = ClipboardBridge.boundedText(bytes.toString(Charsets.UTF_8)) ?: return@storeOperation
+                    NoteClip(text, NoteSource(text, rich = false).forEditing(), copiedAt)
+                }
+                if (entry != null) store.add(entry, host = false)
+            } }
+        }
     }
 
     suspend fun retainImage(id: String, noteId: String): Boolean = withContext(io) {
@@ -112,10 +124,12 @@ class NoteClipboard internal constructor(private val application: Application) {
                 try {
                     val bytes = readGrantedNoteImage(application, clip, uri) ?: return@withPermit
                     withContext(io) { storeOperation {
-                        if (!alreadyRead()) store.captureImage(bytes, time, (application as SpatialWindowHostProvider)::decodeNoteClipboardImage)
-                            ?.let { store.add(it, host = true) }
+                        if (!alreadyRead()) image(bytes).use { picture ->
+                            store.captureImage(picture, time)?.let { store.add(it, host = true) }
+                        }
                     } }
-                } catch (failure: Exception) { reportFailure(failure) }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { reportFailure(failure) }
             }
         }
     }

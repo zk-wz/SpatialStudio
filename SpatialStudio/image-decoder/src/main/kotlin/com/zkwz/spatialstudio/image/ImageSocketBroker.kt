@@ -60,11 +60,18 @@ class ImageSocketBroker(private val path: File, private val decoder: HostImageDe
                         .putInt(ImageProtocol.MAGIC).putInt(ImageProtocol.VERSION).putInt(0)
                         .putInt(decoded.width).putInt(decoded.height).putInt(decoded.stride).array())
                     client.setFileDescriptorsForSend(null)
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
+                    // The v1 status stays nonzero on failure and carries no FD.
+                    // A cache hit throws directly; worker failures arrive via Future.get.
+                    val status = when (((failure.cause ?: failure) as? ImageDecodeException)?.code) {
+                        -14, -15, -16, -17 -> 2 // Rejected content or missing resource.
+                        -11, -13, -18 -> 3 // Worker, input or output budget.
+                        else -> 1 // Transport, framing or isolation failure.
+                    }
                     runCatching {
                         client.setFileDescriptorsForSend(null)
                         client.outputStream.write(ByteBuffer.allocate(24).order(ByteOrder.BIG_ENDIAN)
-                            .putInt(ImageProtocol.MAGIC).putInt(ImageProtocol.VERSION).putInt(1)
+                            .putInt(ImageProtocol.MAGIC).putInt(ImageProtocol.VERSION).putInt(status)
                             .putInt(0).putInt(0).putInt(0).array())
                     }
                 } finally { image?.close() }

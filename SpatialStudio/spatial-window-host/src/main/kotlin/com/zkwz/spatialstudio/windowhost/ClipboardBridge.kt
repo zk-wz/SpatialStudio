@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.PersistableBundle
 import android.view.KeyEvent
 import com.zkwz.spatialstudio.diagnostics.Component
@@ -11,8 +12,29 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+
+/** Owned by one copy event. Serial IO consumers borrow pixels, including across
+ * dispatcher hops; a failed decode is not retried by the other consumer. */
+internal class ClipboardImage(val bytes: ByteArray, decode: (ByteArray) -> Bitmap?) : AutoCloseable {
+    private var load: ((ByteArray) -> Bitmap?)? = decode
+    private var bitmap: Bitmap? = null
+
+    fun pixels(): Bitmap? {
+        val decode = load ?: return bitmap
+        load = null
+        return decode(bytes).also { bitmap = it }
+    }
+
+    override fun close() {
+        load = null
+        bitmap?.recycle()
+        bitmap = null
+    }
+}
 
 /** System clipboard projection of Guest copies; the reverse path reads inline text only. */
 object ClipboardBridge {
@@ -21,18 +43,19 @@ object ClipboardBridge {
     internal const val GUEST_COPY_TIME_EXTRA = "com.zkwz.spatialstudio.clip.guestCopyTime"
 
     /** Publish on main; reuse the existing bounded PNG cache and provider for image-only offers. */
-    internal suspend fun publishGuestCopy(context: Context, bytes: ByteArray, mime: String, copiedAt: Long) {
+    internal suspend fun publishGuestCopy(context: Context, bytes: ByteArray, copiedAt: Long, image: ClipboardImage?) {
         val manager = context.getSystemService(ClipboardManager::class.java)
         var imageFile: java.io.File? = null
         try {
-            val clip = if (mime.startsWith("image/")) {
+            val clip = if (image != null) {
                 val file = withContext(Dispatchers.IO) {
-                    val bitmap = (context.applicationContext as SpatialWindowHostProvider).decodeNoteClipboardImage(bytes)
-                        ?: return@withContext null
-                    try { ScreenshotStorage.cacheFile(context).also { ScreenshotStorage.encode(bitmap, it) } }
-                    finally { bitmap.recycle() }
+                    val bitmap = image.pixels() ?: return@withContext null
+                    ScreenshotStorage.cacheFile(context).also {
+                        // Keep ownership even if dispatch back to main is cancelled.
+                        imageFile = it
+                        ScreenshotStorage.encode(bitmap, it)
+                    }
                 } ?: return
-                imageFile = file
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.screenshots", file)
                 ClipData("Linux", arrayOf("image/png"), ClipData.Item(uri))
             } else {
@@ -51,13 +74,16 @@ object ClipboardBridge {
             }
             manager.setPrimaryClip(clip)
             imageFile = null // The platform clipboard now references the cache file.
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
-            com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
-                com.zkwz.spatialstudio.diagnostics.LogLevel.WARN, com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
-                com.zkwz.spatialstudio.diagnostics.Events.ACTIVITY_LIFECYCLE, result = "error",
+            StructuredLog.event(
+                LogLevel.WARN, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE, result = "error",
                 fields = mapOf("clipboard" to "guest_publish_failed", "type" to failure.javaClass.simpleName),
             )
-        } finally { imageFile?.let { file -> withContext(Dispatchers.IO) { file.delete() } } }
+        } finally {
+            imageFile?.let { file -> withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
+        }
     }
 
     /** Plain Ctrl+V continues through normal key delivery after synchronizing the selection. */

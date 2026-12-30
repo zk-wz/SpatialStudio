@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.supervisor
 
+import android.graphics.Bitmap
 import android.net.LocalServerSocket
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
@@ -13,6 +14,7 @@ import com.zkwz.spatialstudio.image.ImageProtocol
 import com.zkwz.spatialstudio.platform.SpatialApplication
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** One bounded no-window gate for the actual product parser and isolation contract. */
@@ -74,6 +76,36 @@ object ImageDecoderGate {
                             bitmap.width == 2 && bitmap.height == 1 &&
                                 pixels.array().contentEquals(byteArrayOf(-1, 0, 0, -1, 0, -1, 0, -128))
                         } finally { bitmap.recycle() }
+                    }
+                    checkCase("artwork-png-oriented-no-upscale-straight-alpha") {
+                        input(pngWithExif(png, 6)).use { encoded ->
+                            decoder.decodeArtwork(encoded, png = true).use { image ->
+                                image.width == 1 && image.height == 2 && image.fd.statSize == 8L &&
+                                    NativeBridge.nativeImageReadArtwork(image.fd.fd)
+                                        ?.contentEquals(intArrayOf(0xffff0000.toInt(), 0x8000ff00.toInt())) == true
+                            }
+                        }
+                    }
+                    checkCase("artwork-raster-fits-before-sealing-clipboard-keeps-source-size") {
+                        val bitmap = Bitmap.createBitmap(384, 200, Bitmap.Config.ARGB_8888)
+                        val green = 0x8000ff00.toInt()
+                        val webp = try {
+                            bitmap.eraseColor(green)
+                            ByteArrayOutputStream().use { stream ->
+                                check(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, stream))
+                                stream.toByteArray()
+                            }
+                        } finally { bitmap.recycle() }
+                        input(webp).use { encoded ->
+                            decoder.decodeArtwork(encoded, png = false).use { image ->
+                                check(image.width == 192 && image.height == 100 && image.fd.statSize == 192L * 100 * 4)
+                                val pixels = checkNotNull(NativeBridge.nativeImageReadArtwork(image.fd.fd))
+                                check(pixels.size == 192 * 100 && pixels.all { it == green })
+                            }
+                            decoder.decodeClipboardRaster(encoded).use { image ->
+                                image.width == 384 && image.height == 200 && image.fd.statSize == 384L * 200 * 4
+                            }
+                        }
                     }
                     checkCase("png-exif-eight-orientations-real-isolated-pixels") {
                         (1..8).all { orientation ->

@@ -39,6 +39,8 @@ class HostImageDecoder(
         const val MAX_REQUESTS = 128
         const val MAX_CPU_MS = 1000L
         const val IDLE_MS = 30000L
+        private const val ARTWORK_PNG = 4
+        private const val ARTWORK_RASTER = 5
         private val instances = AtomicLong()
         private val expiry = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "image-worker-expiry").apply { isDaemon = true } }.apply { removeOnCancelPolicy = true }
     }
@@ -136,6 +138,10 @@ class HostImageDecoder(
     /** Host clipboard only. The guest socket cannot select platform raster codecs. */
     fun decodeClipboardRaster(input: ParcelFileDescriptor): DecodedImage = request(input, 3, 0, 0, false)
 
+    /** The worker fits the oriented image to 192 px and returns straight RGBA. No pixel reuse. */
+    fun decodeArtwork(input: ParcelFileDescriptor, png: Boolean): DecodedImage =
+        request(input, if (png) ARTWORK_PNG else ARTWORK_RASTER, 0, 0, false)
+
     @Synchronized
     private fun request(input: ParcelFileDescriptor, kind: Int, width: Int, height: Int, reusePixels: Boolean): DecodedImage {
         check(!closed) { "decoder closed" }
@@ -184,21 +190,23 @@ class HostImageDecoder(
                     val output = reply.readTypedObject(ParcelFileDescriptor.CREATOR) ?: error("decoder output missing")
                     try {
                         check(reply.dataAvail() == 0 && validate(output.fd, actualWidth, actualHeight, stride) > 0) { "decoder output rejected" }
-                        val image = DecodedImage(output, actualWidth, actualHeight, stride)
-                        owned.set(image)
-                        if (abandoned.get()) { owned.getAndSet(null)?.close(); error("decoder abandoned") }
-                        // This is a recycle hint only; the native hard limits remain authoritative.
-                        val usage = Parcel.obtain(); val usageReply = Parcel.obtain()
-                        try {
-                            usage.writeInterfaceToken(ImageProtocol.DESCRIPTOR); usage.writeInt(ImageProtocol.BINDER_VERSION)
-                            check(endpoint.transact(ImageProtocol.USAGE, usage, usageReply, 0)) { "decoder usage rejected" }
-                            usageReply.readException()
-                            check(usageReply.readInt() == ImageProtocol.BINDER_VERSION && usageReply.readInt() > 0) { "decoder usage invalid" }
-                            lease.cpuMs = usageReply.readLong()
-                            check(lease.cpuMs >= 0 && usageReply.dataAvail() == 0) { "decoder usage invalid" }
-                        } finally { usage.recycle(); usageReply.recycle() }
-                        image
                     } catch (failure: Throwable) { output.close(); throw failure }
+                    // Publish before the next blocking transaction so a timeout
+                    // can release the pixels even while the usage query hangs.
+                    val image = DecodedImage(output, actualWidth, actualHeight, stride)
+                    owned.set(image)
+                    if (abandoned.get()) { owned.getAndSet(null)?.close(); error("decoder abandoned") }
+                    // This is a recycle hint only; the native hard limits remain authoritative.
+                    val usage = Parcel.obtain(); val usageReply = Parcel.obtain()
+                    try {
+                        usage.writeInterfaceToken(ImageProtocol.DESCRIPTOR); usage.writeInt(ImageProtocol.BINDER_VERSION)
+                        check(endpoint.transact(ImageProtocol.USAGE, usage, usageReply, 0)) { "decoder usage rejected" }
+                        usageReply.readException()
+                        check(usageReply.readInt() == ImageProtocol.BINDER_VERSION && usageReply.readInt() > 0) { "decoder usage invalid" }
+                        lease.cpuMs = usageReply.readLong()
+                        check(lease.cpuMs >= 0 && usageReply.dataAvail() == 0) { "decoder usage invalid" }
+                    } finally { usage.recycle(); usageReply.recycle() }
+                    image
                 } finally { data.recycle(); reply.recycle(); transferInput.close() }
             }
             val image = request.get(5, TimeUnit.SECONDS)

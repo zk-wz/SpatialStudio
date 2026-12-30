@@ -1,11 +1,11 @@
 package com.zkwz.spatialstudio.supervisor
 
-import android.graphics.Bitmap
 import android.net.LocalSocket
 import com.zkwz.spatialstudio.runtime.api.GuestMedia
 import com.zkwz.spatialstudio.runtime.api.GuestMediaArtwork
 import com.zkwz.spatialstudio.runtime.api.GuestMediaState
 import com.zkwz.spatialstudio.runtime.api.GuestPlaybackMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -18,13 +18,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import kotlin.math.roundToInt
 
 class GuestMprisMedia(
     private val supervisor: RuntimeSupervisor,
     scope: CoroutineScope,
-    /** Same isolated decoder used for clipboard images. Returns an owned bitmap, never resolves a URL. */
-    private val decodeArtwork: (ByteArray) -> Bitmap?,
+    /** Owned, display-sized pixels from the isolated worker. Never resolves a URL. */
+    private val decodeArtwork: (ByteArray) -> GuestMediaArtwork?,
 ) : GuestMedia {
     private val visible = MutableStateFlow(GuestMediaState())
     override val state = visible.asStateFlow()
@@ -67,7 +66,13 @@ class GuestMprisMedia(
         val images = launch {
             for (event in covers) {
                 if (!synchronized(lock) { book.acceptArt(event.token, event.revision) }) continue
-                val thumbnail = thumbnail(event.bytes)
+                val thumbnail = try {
+                    decodeArtwork(event.bytes)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
                 synchronized(lock) {
                     if (active === book && book.acceptArt(event.token, event.revision)) {
                         book.artwork(event.token, event.revision, thumbnail); visible.value = book.snapshot()
@@ -96,16 +101,5 @@ class GuestMprisMedia(
             // LocalSocket reads do not observe coroutine cancellation. Wake both I/O workers before joining them.
             runCatching { socket.shutdownInput() }; runCatching { socket.shutdownOutput() }
         }
-    }
-
-    private fun thumbnail(bytes: ByteArray): GuestMediaArtwork? {
-        val original = try { decodeArtwork(bytes) } catch (_: Exception) { null } ?: return null
-        return try {
-            val factor = minOf(1.0, 192.0 / maxOf(original.width, original.height))
-            val w = (original.width * factor).roundToInt().coerceAtLeast(1); val h = (original.height * factor).roundToInt().coerceAtLeast(1)
-            val small = Bitmap.createScaledBitmap(original, w, h, true)
-            try { GuestMediaArtwork(w, h, IntArray(w * h).also { small.getPixels(it, 0, w, 0, 0, w, h) }) }
-            finally { if (small !== original) small.recycle() }
-        } finally { original.recycle() }
     }
 }

@@ -1,6 +1,7 @@
 //! FD-only Host isolation supplies all bytes; this parser never opens a path.
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 mod png_exif;
 mod xinclude;
@@ -8,6 +9,7 @@ mod xinclude;
 pub const MAX_INPUT: usize = 32 * 1024 * 1024;
 pub const MAX_OUTPUT: usize = 64 * 1024 * 1024;
 pub const MAX_DIMENSION: u32 = 8192;
+const ARTWORK_EDGE: u32 = 192;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -49,7 +51,7 @@ pub fn decode(
     }
     match kind {
         1 => {
-            let frame = png_frame(bytes, true)?;
+            let frame = png_frame(bytes)?;
             match scale {
                 Some((width, height)) => scale_frame(frame, width, height),
                 None => Ok(frame),
@@ -60,13 +62,38 @@ pub fn decode(
     }
 }
 
-fn png_frame(bytes: &[u8], allow_exif: bool) -> Result<Frame, Error> {
+/// Both codecs supply budget-checked dimensions in display orientation.
+pub fn artwork_size(width: u32, height: u32) -> (u32, u32) {
+    let edge = width.max(height);
+    if edge <= ARTWORK_EDGE {
+        return (width, height);
+    }
+    let fit = |side: u32| ((side * ARTWORK_EDGE + edge / 2) / edge).max(1);
+    (fit(width), fit(height))
+}
+
+pub fn decode_png_artwork(bytes: &[u8]) -> Result<Frame, Error> {
+    let frame = decode(bytes, 1, None, &[])?;
+    let (width, height) = artwork_size(frame.width, frame.height);
+    scale_frame(frame, width, height)
+}
+
+fn png_error(error: png::DecodingError) -> Error {
+    match error {
+        png::DecodingError::LimitsExceeded => Error::OutputLimit,
+        _ => Error::InvalidImage,
+    }
+}
+
+type PngReader<'a> = png::Reader<Cursor<&'a [u8]>>;
+
+fn png_reader(bytes: &[u8]) -> Result<(PngReader<'_>, usize, usize), Error> {
     let mut options = png::DecodeOptions::default();
     options.set_skip_ancillary_crc_failures(false);
     let mut decoder = png::Decoder::new_with_options(Cursor::new(bytes), options);
     decoder.set_limits(png::Limits { bytes: MAX_OUTPUT });
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|_| Error::InvalidImage)?;
+    let reader = decoder.read_info().map_err(png_error)?;
     let rgba_size = byte_length(reader.info().width, reader.info().height)?;
     if reader.info().bit_depth == png::BitDepth::Sixteen {
         return Err(Error::Unsupported);
@@ -92,13 +119,28 @@ fn png_frame(bytes: &[u8], allow_exif: bool) -> Result<Frame, Error> {
     if size > MAX_OUTPUT {
         return Err(Error::OutputLimit);
     }
+    Ok((reader, size, rgba_size))
+}
+
+fn validate_embedded_png(bytes: &[u8]) -> Result<(), Error> {
+    // usvg accepts only encoded PNG. Validate the complete stream (including
+    // trailing CRCs and Exif) without allocating and expanding a discarded frame.
+    let (mut reader, _, _) = png_reader(bytes)?;
+    while reader.next_row().map_err(png_error)?.is_some() {}
+    reader.finish().map_err(png_error)?;
+    if reader.info().exif_metadata.is_some() {
+        return Err(Error::Unsupported);
+    }
+    Ok(())
+}
+
+fn png_frame(bytes: &[u8]) -> Result<Frame, Error> {
+    let (mut reader, size, rgba_size) = png_reader(bytes)?;
     // Expand narrower pixels backwards in this allocation. Already-RGBA PNGs
     // can use next_frame's bytes directly instead of copying a second frame.
     let mut rgba = Vec::with_capacity(rgba_size.max(size));
     rgba.resize(size, 0);
-    let info = reader
-        .next_frame(&mut rgba)
-        .map_err(|_| Error::InvalidImage)?;
+    let info = reader.next_frame(&mut rgba).map_err(png_error)?;
     let length = byte_length(info.width, info.height)?;
     let samples = match info.color_type {
         png::ColorType::Grayscale => 1,
@@ -124,9 +166,8 @@ fn png_frame(bytes: &[u8], allow_exif: bool) -> Result<Frame, Error> {
         }
     }
     // eXIf may follow IDAT. Finish parsing and CRC validation before inspecting it.
-    reader.finish().map_err(|_| Error::InvalidImage)?;
+    reader.finish().map_err(png_error)?;
     let orientation = match reader.info().exif_metadata.as_deref() {
-        Some(_) if !allow_exif => return Err(Error::Unsupported),
         Some(exif) => png_exif::orientation(exif)?,
         None => 1,
     };
@@ -181,7 +222,8 @@ fn scale_frame(frame: Frame, width: u32, height: u32) -> Result<Frame, Error> {
     })
 }
 
-fn unpremultiply(rgba: &mut [u8]) {
+/// Convert premultiplied renderer / platform pixels to the straight RGBA8 wire format.
+pub fn unpremultiply(rgba: &mut [u8]) {
     for pixel in rgba.chunks_exact_mut(4) {
         let alpha = pixel[3] as u32;
         if alpha != 0 {
@@ -198,6 +240,7 @@ fn svg_tree(doc: &roxmltree::Document<'_>, fonts: &[&[u8]]) -> Result<resvg::usv
         .any(|node| node.has_tag_name(("http://www.w3.org/2000/svg", "text")));
     let external = AtomicBool::new(false);
     let unsupported_data = AtomicBool::new(false);
+    let budget = OnceLock::new();
     let options = resvg::usvg::Options {
         font_family: "sans-serif".to_owned(),
         ..Default::default()
@@ -224,22 +267,35 @@ fn svg_tree(doc: &roxmltree::Document<'_>, fonts: &[&[u8]]) -> Result<resvg::usv
             }),
             resolve_data: Box::new(|mime, data, _, _| {
                 // Only the PNG decoder has the sandbox's size and buffer limits.
-                if (mime != "image/png" && mime != "text/plain") || png_frame(&data, false).is_err() {
+                if mime != "image/png" && mime != "text/plain" {
                     unsupported_data.store(true, Ordering::Relaxed);
+                    return None;
+                }
+                if let Err(error) = validate_embedded_png(&data) {
+                    // A resource limit must never turn into a cached content rejection,
+                    // even if another image in the same document is unsupported.
+                    if matches!(error, Error::OutputLimit | Error::InputLimit) {
+                        let _ = budget.set(error);
+                    } else {
+                        unsupported_data.store(true, Ordering::Relaxed);
+                    }
                     return None;
                 }
                 Some(resvg::usvg::ImageKind::PNG(data))
             }),
         },
     };
-    let tree = resvg::usvg::Tree::from_xmltree(doc, &options, &resolvers).map_err(|_| Error::InvalidImage)?;
+    let tree = resvg::usvg::Tree::from_xmltree(doc, &options, &resolvers);
+    if let Some(error) = budget.get() {
+        return Err(*error);
+    }
     if external.load(Ordering::Relaxed) {
         return Err(Error::ExternalResource);
     }
     if unsupported_data.load(Ordering::Relaxed) {
         return Err(Error::Unsupported);
     }
-    Ok(tree)
+    tree.map_err(|_| Error::InvalidImage)
 }
 
 fn svg_frame(bytes: &[u8], scale: Option<(u32, u32)>, fonts: &[&[u8]]) -> Result<Frame, Error> {
@@ -291,6 +347,40 @@ mod tests {
     }
 
     #[test]
+    fn artwork_rounds_the_short_side_without_enlarging_or_collapsing() {
+        assert_eq!(artwork_size(17, 13), (17, 13));
+        assert_eq!(artwork_size(192, 192), (192, 192));
+        assert_eq!(artwork_size(640, 359), (192, 108));
+        assert_eq!(artwork_size(201, 384), (101, 192));
+        assert_eq!(artwork_size(8192, 1), (192, 1));
+        assert_eq!(artwork_size(1, 8192), (1, 192));
+    }
+
+    #[test]
+    fn artwork_orients_before_scaling_and_filters_premultiplied_colors() {
+        let mut info = png::Info::with_size(384, 2);
+        info.color_type = png::ColorType::Rgba;
+        info.bit_depth = png::BitDepth::Eight;
+        info.exif_metadata = Some(png_exif::tests::exif(6, true).into());
+        let mut bytes = Vec::new();
+        let row = [255, 0, 0, 255, 0, 255, 0, 0].repeat(192);
+        let mut writer = png::Encoder::with_info(&mut bytes, info)
+            .unwrap()
+            .write_header()
+            .unwrap();
+        writer.write_image_data(&row.repeat(2)).unwrap();
+        writer.finish().unwrap();
+        let frame = decode_png_artwork(&bytes).unwrap();
+        assert_eq!((frame.width, frame.height), (1, 192));
+        for pixel in frame.rgba.chunks_exact(4) {
+            assert_eq!(&pixel[..3], &[255, 0, 0]);
+            assert!((127..=128).contains(&pixel[3]));
+        }
+        let original = decode(&bytes, 1, None, &[]).unwrap();
+        assert_eq!((original.width, original.height), (2, 384));
+    }
+
+    #[test]
     fn png_exif_before_and_after_idat_rotates_then_scales() {
         use std::borrow::Cow;
         for after_idat in [false, true] {
@@ -321,7 +411,10 @@ mod tests {
                 assert_eq!(frame.rgba, [255, 0, 0, 255, 0, 255, 0, 128]);
                 let frame = decode(&bytes, 1, Some((3, 6)), &[]).unwrap();
                 assert_eq!((frame.width, frame.height, frame.rgba.len()), (3, 6, 72));
-                assert!(matches!(png_frame(&bytes, false), Err(Error::Unsupported)));
+                assert!(matches!(
+                    validate_embedded_png(&bytes),
+                    Err(Error::Unsupported)
+                ));
             }
         }
     }
@@ -404,6 +497,28 @@ mod tests {
             decode(text, 2, None, &[]),
             Err(Error::MissingFont)
         ));
+    }
+
+    #[test]
+    fn embedded_png_limit_is_not_cacheable_as_unsupported() {
+        use base64::Engine;
+        let mut bytes = Vec::new();
+        let mut writer = png::Encoder::new(&mut bytes, MAX_DIMENSION + 1, 1)
+            .write_header()
+            .unwrap();
+        writer
+            .write_image_data(&vec![0; MAX_DIMENSION as usize + 1])
+            .unwrap();
+        writer.finish().unwrap();
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let embedded = |mime: &str| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><image href="data:{mime};base64,{data}" width="1" height="1"/></svg>"#
+            );
+            decode(svg.as_bytes(), 2, None, &[])
+        };
+        assert!(matches!(embedded("image/png"), Err(Error::OutputLimit)));
+        assert!(matches!(embedded("image/jpeg"), Err(Error::Unsupported)));
     }
 
     #[test]

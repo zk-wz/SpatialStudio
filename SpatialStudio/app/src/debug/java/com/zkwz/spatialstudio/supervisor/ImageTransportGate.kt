@@ -64,6 +64,12 @@ object ImageTransportGate {
         test("socket-missing-FD-rejected") { request(png, 1, attach = false).first != 0 }
         test("socket-unsealed-FD-rejected") { request(png, 1, sealed = false).first != 0 }
         test("socket-oversize-header-rejected") { request(png, 1, size = 21).first != 0 }
+        test("socket-host-only-artwork-rejected") { request(png, 4).first == 1 && request(png, 5).first == 1 }
+        test("socket-budget-and-content-distinct-on-repeat") {
+            val large = """<svg xmlns="http://www.w3.org/2000/svg" width="8192" height="8192"/>""".toByteArray()
+            val invalid = png.copyOf(25)
+            (1..2).all { request(large, 2).first == 3 && request(invalid, 1).first == 2 }
+        }
         fun include(inner: String): String {
             val data = Base64.encodeToString(inner.toByteArray(), Base64.NO_WRAP)
             return """<svg xmlns="http://www.w3.org/2000/svg" xmlns:xi="http://www.w3.org/2001/XInclude" width="2" height="1"><style>rect,use {fill:red !important} .success {fill:lime !important}</style><g opacity="0.5"><xi:include href="data:text/xml;base64,$data"/></g></svg>"""

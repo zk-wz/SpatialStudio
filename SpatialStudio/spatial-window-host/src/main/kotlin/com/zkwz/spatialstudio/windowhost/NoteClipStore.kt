@@ -81,13 +81,12 @@ internal class NoteClipStore(private val root: File) {
     }
 
     /** Only locally re-encoded pixels are stored. No provider identifiers, EXIF, or external resources. */
-    fun captureImage(bytes: ByteArray, time: Long, decode: (ByteArray) -> Bitmap?): NoteClip? {
-        val id = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    fun captureImage(image: ClipboardImage, time: Long): NoteClip? {
+        val id = MessageDigest.getInstance("SHA-256").digest(image.bytes).joinToString("") { "%02x".format(it) }
         val file = File(pictures, id)
         if (!file.isFile) {
-            val bitmap = decode(bytes) ?: return null
-            try { atomicWrite(file) { check(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it)) } }
-            finally { bitmap.recycle() }
+            val bitmap = image.pixels() ?: return null
+            atomicWrite(file) { check(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it)) }
         }
         return NoteClip("", "", time, id)
     }

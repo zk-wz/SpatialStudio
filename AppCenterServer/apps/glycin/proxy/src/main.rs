@@ -1,4 +1,5 @@
 //! Trusted bounded byte transport. Image parsing occurs only in Android isolatedProcess.
+use futures_util::StreamExt;
 use glycin_utils::{
     BinaryData, Frame, FrameRequest, ImageDetails, InitializationDetails, LoaderImplementation,
     MemoryFormat, ProcessError,
@@ -8,7 +9,6 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use futures_util::StreamExt;
 
 const INPUT_LIMIT: usize = 32 * 1024 * 1024;
 const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
@@ -80,16 +80,38 @@ fn actual_parent_uid(fd: RawFd) -> std::io::Result<u32> {
     Ok(parent)
 }
 
-fn sealed(bytes: &[u8]) -> std::io::Result<OwnedFd> {
-    let fd = sys(unsafe {
+fn sealed_input(mut source: impl Read, limit: usize) -> Result<OwnedFd, ProcessError> {
+    let fd = io(sys(unsafe {
         libc::memfd_create(
             c"image-proxy".as_ptr(),
             libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
         )
-    })?;
-    let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-    file.write_all(bytes)?;
-    sys(unsafe { libc::fcntl(file.as_raw_fd(), libc::F_ADD_SEALS, SEALS) })?;
+    }))?;
+    // The memfd is private until all input has arrived and all seals are installed.
+    // Stick to read/write under Glycin's seccomp policy, not splice/copy_file_range.
+    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+    let mut buffer = [0; 16 * 1024];
+    let mut remaining = limit;
+    loop {
+        // At the limit, still read one byte to distinguish EOF from overflow.
+        let capacity = buffer.len().min(remaining + 1);
+        let count = match source.read(&mut buffer[..capacity]) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => io(result)?,
+        };
+        if count == 0 {
+            break;
+        }
+        if count > remaining {
+            return Err(failed("Host image input limit"));
+        }
+        io(file.write_all(&buffer[..count]))?;
+        remaining -= count;
+    }
+    if remaining == limit {
+        return Err(failed("Host image input limit"));
+    }
+    io(sys(unsafe { libc::fcntl(fd, libc::F_ADD_SEALS, SEALS) }))?;
     Ok(file.into())
 }
 fn validate(fd: RawFd, length: u64) -> std::io::Result<()> {
@@ -149,22 +171,20 @@ fn decode(input: &OwnedFd, kind: u32, scale: Option<(u32, u32)>) -> Result<Decod
         return Err(failed("Host image peer rejected"));
     }
     let (width, height) = scale.unwrap_or((0, 0));
-    let mut request = Vec::with_capacity(20);
-    for value in [MAGIC, 1, kind, width, height] {
-        request.extend_from_slice(&value.to_be_bytes());
-    }
+    let mut request = [MAGIC, 1, kind, width, height].map(u32::to_be);
     let mut vector = libc::iovec {
         iov_base: request.as_mut_ptr().cast(),
-        iov_len: request.len(),
+        iov_len: std::mem::size_of_val(&request),
     };
-    let control_size = unsafe { libc::CMSG_SPACE(std::mem::size_of::<RawFd>() as _) } as usize;
+    const CONTROL_SIZE: usize =
+        unsafe { libc::CMSG_SPACE(std::mem::size_of::<RawFd>() as _) } as usize;
     // usize alignment is required for cmsghdr on every supported architecture.
-    let mut control = vec![0usize; control_size.div_ceil(std::mem::size_of::<usize>())];
+    let mut control = [0usize; CONTROL_SIZE.div_ceil(std::mem::size_of::<usize>())];
     let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
     message.msg_iov = &mut vector;
     message.msg_iovlen = 1;
     message.msg_control = control.as_mut_ptr().cast();
-    message.msg_controllen = control_size;
+    message.msg_controllen = CONTROL_SIZE;
     unsafe {
         let header = libc::CMSG_FIRSTHDR(&message);
         (*header).cmsg_level = libc::SOL_SOCKET;
@@ -173,7 +193,7 @@ fn decode(input: &OwnedFd, kind: u32, scale: Option<(u32, u32)>) -> Result<Decod
         std::ptr::write_unaligned(libc::CMSG_DATA(header).cast::<RawFd>(), input.as_raw_fd());
     }
     let sent = unsafe { libc::sendmsg(fd, &message, libc::MSG_NOSIGNAL) };
-    if sent != request.len() as isize {
+    if sent != vector.iov_len as isize {
         return Err(failed("Host image send failed"));
     }
     let mut reply = [0u8; 25];
@@ -183,10 +203,16 @@ fn decode(input: &OwnedFd, kind: u32, scale: Option<(u32, u32)>) -> Result<Decod
     };
     message.msg_iov = &mut receive_vector;
     control.fill(0);
-    message.msg_controllen = control_size;
+    message.msg_controllen = CONTROL_SIZE;
     message.msg_flags = 0;
     let received = unsafe { libc::recvmsg(fd, &mut message, libc::MSG_CMSG_CLOEXEC) };
-    let mut descriptors = Vec::new();
+    if received < 0 {
+        return Err(failed("Host image receive failed"));
+    }
+    let mut output = None;
+    let mut extra = false;
+    // Adopt every installed FD even on a malformed or truncated packet. SCM_RIGHTS
+    // padding can accommodate a second descriptor on a 64-bit host.
     unsafe {
         let mut header = libc::CMSG_FIRSTHDR(&message);
         while !header.is_null() {
@@ -194,9 +220,10 @@ fn decode(input: &OwnedFd, kind: u32, scale: Option<(u32, u32)>) -> Result<Decod
                 let base = libc::CMSG_LEN(0) as usize;
                 let count = (*header).cmsg_len.saturating_sub(base) / std::mem::size_of::<RawFd>();
                 for index in 0..count {
-                    descriptors.push(OwnedFd::from_raw_fd(std::ptr::read_unaligned(
+                    let fd = OwnedFd::from_raw_fd(std::ptr::read_unaligned(
                         libc::CMSG_DATA(header).cast::<RawFd>().add(index),
-                    )));
+                    ));
+                    extra |= output.replace(fd).is_some();
                 }
             }
             header = libc::CMSG_NXTHDR(&message, header);
@@ -205,14 +232,20 @@ fn decode(input: &OwnedFd, kind: u32, scale: Option<(u32, u32)>) -> Result<Decod
     if received != 24 || message.msg_flags & (libc::MSG_TRUNC | libc::MSG_CTRUNC) != 0 {
         return Err(failed("Host image response truncated"));
     }
-    let fields: Vec<u32> = reply[..24]
-        .chunks_exact(4)
-        .map(|b| u32::from_be_bytes(b.try_into().unwrap()))
-        .collect();
-    if fields[0] != MAGIC || fields[1] != 1 || fields[2] != 0 || descriptors.len() != 1 {
-        return Err(failed("Host image decode rejected"));
+    let (words, _) = reply.as_chunks::<4>();
+    let [magic, version, status, width, height, stride] =
+        std::array::from_fn(|index| u32::from_be_bytes(words[index]));
+    if magic != MAGIC || version != 1 || extra {
+        return Err(failed("Host image response rejected"));
     }
-    let (width, height, stride) = (fields[3], fields[4], fields[5]);
+    if status != 0 {
+        return Err(failed(match status {
+            2 => "Host image content rejected",
+            3 => "Host image resource limit",
+            _ => "Host image decode failed",
+        }));
+    }
+    let fd = output.ok_or_else(|| failed("Host image response missing FD"))?;
     let length = (stride as u64) * (height as u64);
     if width == 0
         || height == 0
@@ -223,7 +256,6 @@ fn decode(input: &OwnedFd, kind: u32, scale: Option<(u32, u32)>) -> Result<Decod
     {
         return Err(failed("Host image dimensions rejected"));
     }
-    let fd = descriptors.pop().unwrap();
     io(validate(fd.as_raw_fd(), length))?;
     drop(socket);
     Ok(Decoded { fd, width, height })
@@ -234,9 +266,18 @@ struct Proxy {
     initial: Option<Decoded>,
     emitted: bool,
 }
+impl Proxy {
+    fn take_initial(&mut self, scale: Option<(u32, u32)>) -> Option<Decoded> {
+        // A different target must release the unused natural frame before
+        // requesting another one. Keep the input for later looping requests.
+        self.initial.take().filter(|frame| {
+            scale.is_none_or(|size| size == (frame.width, frame.height) || size == (0, 0))
+        })
+    }
+}
 impl LoaderImplementation for Proxy {
     fn init(
-        mut stream: UnixStream,
+        stream: UnixStream,
         mime: String,
         _details: InitializationDetails,
     ) -> Result<(Self, ImageDetails), ProcessError> {
@@ -246,15 +287,7 @@ impl LoaderImplementation for Proxy {
             _ => return Err(ProcessError::UnsupportedImageFormat(mime)),
         };
         io(stream.set_read_timeout(Some(std::time::Duration::from_secs(10))))?;
-        let mut bytes = Vec::new();
-        io(Read::by_ref(&mut stream)
-            .take(INPUT_LIMIT as u64 + 1)
-            .read_to_end(&mut bytes))?;
-        if bytes.is_empty() || bytes.len() > INPUT_LIMIT {
-            return Err(failed("Host image input limit"));
-        }
-        let input = io(sealed(&bytes))?;
-        drop(bytes);
+        let input = sealed_input(stream, INPUT_LIMIT)?;
         let initial = decode(&input, kind, None)?;
         let mut details = ImageDetails::new(initial.width, initial.height);
         details.info_format_name = Some(if kind == 1 { "PNG" } else { "SVG" }.into());
@@ -275,13 +308,9 @@ impl LoaderImplementation for Proxy {
         if self.emitted && !request.loop_animation {
             return Err(ProcessError::NoMoreFrames);
         }
-        let decoded = if request.scale.is_none() {
-            match self.initial.take() {
-                Some(frame) => frame,
-                None => decode(&self.input, self.kind, None)?,
-            }
-        } else {
-            decode(&self.input, self.kind, request.scale)?
+        let decoded = match self.take_initial(request.scale) {
+            Some(frame) => frame,
+            None => decode(&self.input, self.kind, request.scale)?,
         };
         self.emitted = true;
         Frame::new(
@@ -434,4 +463,57 @@ fn main() {
         .expect("single-thread image transport runtime required")
         .block_on(serve(dbus))
         .expect("image transport connection failed");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::FileExt;
+
+    #[test]
+    fn seal_only_complete_bounded_streams() {
+        let data = [0x6d; 16 * 1024 + 3];
+        let limit = data.len();
+        assert!(sealed_input(std::io::empty(), limit).is_err());
+        assert!(sealed_input(data.as_slice(), limit - 1).is_err());
+        let fd = sealed_input(data.as_slice(), limit).unwrap();
+        validate(fd.as_raw_fd(), limit as u64).unwrap();
+        let file = std::fs::File::from(fd);
+        let mut actual = [0; 16 * 1024 + 3];
+        file.read_exact_at(&mut actual, 0).unwrap();
+        assert_eq!(actual, data);
+        assert!(file.write_at(&[0], 0).is_err());
+        assert!(file.set_len(0).is_err());
+    }
+
+    #[test]
+    fn partial_transport_error_never_publishes_a_truncated_image() {
+        let (mut source, mut writer) = UnixStream::pair().unwrap();
+        source.set_nonblocking(true).unwrap();
+        writer.write_all(b"partial").unwrap();
+        assert!(sealed_input(&mut source, 32).is_err());
+    }
+
+    #[test]
+    fn matching_initial_frame_is_transferred_once_and_mismatches_are_released() {
+        for scale in [None, Some((2, 1)), Some((1, 2))] {
+            let (fd, mut peer) = UnixStream::pair().unwrap();
+            peer.set_nonblocking(true).unwrap();
+            let mut proxy = Proxy {
+                input: sealed_input(&b"input"[..], 5).unwrap(),
+                kind: 1,
+                initial: Some(Decoded {
+                    fd: fd.into(),
+                    width: 2,
+                    height: 1,
+                }),
+                emitted: false,
+            };
+            let initial = proxy.take_initial(scale);
+            assert_eq!(initial.is_some(), scale != Some((1, 2)));
+            assert!(proxy.take_initial(None).is_none());
+            drop(initial);
+            assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+        }
+    }
 }

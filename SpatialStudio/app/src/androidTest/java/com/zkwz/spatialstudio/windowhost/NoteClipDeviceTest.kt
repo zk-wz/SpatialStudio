@@ -18,6 +18,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -103,7 +107,35 @@ class NoteClipDeviceTest {
                 assertNull(readGrantedNoteImage(context, clip, uri))
             } finally { fixture.delete() }
             val history = NoteClipStore(root).apply { open() }
-            val photo = history.captureImage(encoded, 100, provider::decodeNoteClipboardImage)!!
+            var decodes = 0
+            fun event() = ClipboardImage(encoded) { bytes ->
+                decodes++
+                provider.decodeNoteClipboardImage(bytes)
+            }
+            lateinit var borrowed: Bitmap
+            val photo = event().use { picture ->
+                borrowed = picture.pixels()!!
+                ScreenshotStorage.encode(borrowed, File(root, "mirror.png"))
+                history.captureImage(picture, 100)!!.also { assertFalse(borrowed.isRecycled) }
+            }
+            assertTrue(borrowed.isRecycled)
+            assertEquals(1, decodes)
+            // A history-only hit requires no worker and no pixels from a previous event.
+            assertEquals(photo, event().use { history.captureImage(it, 100) })
+            assertEquals(1, decodes)
+            try {
+                runBlocking {
+                    event().use { picture ->
+                        withContext(Dispatchers.IO) {
+                            borrowed = picture.pixels()!!
+                            throw CancellationException("end synthetic copy")
+                        }
+                    }
+                }
+            } catch (_: CancellationException) {
+                assertTrue(borrowed.isRecycled)
+            }
+            assertEquals(2, decodes)
             history.add(photo, host = true)
             val newer = photo.copy(copiedAtMillis = 200)
             history.add(NoteClip("fixture", "fixture", 300), host = true)

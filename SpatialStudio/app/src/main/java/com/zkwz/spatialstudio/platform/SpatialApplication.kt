@@ -26,6 +26,7 @@ import com.zkwz.spatialstudio.mainApp
 import com.zkwz.spatialstudio.rootfs.RootfsManager
 import com.zkwz.spatialstudio.rootfs.RootfsPaths
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.GuestMediaArtwork
 import com.zkwz.spatialstudio.runtime.api.Ids
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
@@ -228,7 +229,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     override fun BackgroundAppIcon(item: com.zkwz.spatialstudio.runtime.api.GuestTrayItem, requestFrame: () -> Unit) {
         com.zkwz.spatialstudio.content.store.TrayAppIcon(graph, item, requestFrame)
     }
-    override val guestMedia by lazy { com.zkwz.spatialstudio.supervisor.GuestMprisMedia(graph.supervisor, appScope, ::decodeNoteClipboardImage) }
+    override val guestMedia by lazy { com.zkwz.spatialstudio.supervisor.GuestMprisMedia(graph.supervisor, appScope, ::decodeArtwork) }
     lateinit var graph: AppGraph
         private set
 
@@ -240,24 +241,42 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
         graph.settings.saveDesktopPreferences(value)
     }
 
-    private val clipboardPng = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+    private val pngSignature = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
     override fun decodeScreenshotClipboardImage(bytes: ByteArray) = decodeClipboardPixels(bytes, pngOnly = true)
     override fun decodeNoteClipboardImage(bytes: ByteArray) = decodeClipboardPixels(bytes, pngOnly = false)
 
-    private fun decodeClipboardPixels(bytes: ByteArray, pngOnly: Boolean): android.graphics.Bitmap? {
+    private inline fun <T> withImageInput(
+        bytes: ByteArray, pngOnly: Boolean, decode: (ParcelFileDescriptor, Boolean) -> T,
+    ): T? {
         if (bytes.size !in 8..(16 * 1024 * 1024)) return null
-        val png = clipboardPng.indices.all { bytes[it] == clipboardPng[it] }
+        val png = pngSignature.indices.all { bytes[it] == pngSignature[it] }
         if (pngOnly && !png) return null
-        return android.os.ParcelFileDescriptor.adoptFd(NativeBridge.nativeImageCreateInput(bytes)).use { encoded ->
+        return ParcelFileDescriptor.adoptFd(NativeBridge.nativeImageCreateInput(bytes)).use { decode(it, png) }
+    }
+
+    private fun decodeArtwork(bytes: ByteArray): GuestMediaArtwork? =
+        withImageInput(bytes, pngOnly = false) { encoded, png ->
+            imageDecoder.decodeArtwork(encoded, png).use { decoded ->
+                check(decoded.width.toLong() * decoded.height <= 20_000_000L)
+                NativeBridge.nativeImageReadArtwork(decoded.fd.fd)?.let { GuestMediaArtwork(decoded.width, decoded.height, it) }
+            }
+        }
+
+    private fun decodeClipboardPixels(bytes: ByteArray, pngOnly: Boolean): android.graphics.Bitmap? =
+        withImageInput(bytes, pngOnly) { encoded, png ->
             (if (png) imageDecoder.decode(encoded, 1) else imageDecoder.decodeClipboardRaster(encoded)).use { decoded ->
                 check(decoded.width.toLong() * decoded.height <= 20_000_000L)
                 android.graphics.Bitmap.createBitmap(decoded.width, decoded.height, android.graphics.Bitmap.Config.ARGB_8888).also { bitmap ->
-                    check(bitmap.rowBytes == decoded.stride)
-                    check(NativeBridge.nativeImageReadPixels(decoded.fd.fd, bitmap))
+                    try {
+                        check(bitmap.rowBytes == decoded.stride)
+                        check(NativeBridge.nativeImageReadPixels(decoded.fd.fd, bitmap))
+                    } catch (failure: Throwable) {
+                        bitmap.recycle()
+                        throw failure
+                    }
                 }
             }
         }
-    }
 
     override val windowHost: SpatialWindowHost
         get() = graph.windowHost
