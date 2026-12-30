@@ -187,12 +187,7 @@ fn scale_frame(frame: Frame, width: u32, height: u32) -> Result<Frame, Error> {
         return Ok(frame);
     }
     let mut pixels = frame.rgba;
-    for pixel in pixels.chunks_exact_mut(4) {
-        let alpha = pixel[3] as u32;
-        for channel in &mut pixel[..3] {
-            *channel = ((*channel as u32 * alpha + 127) / 255) as u8;
-        }
-    }
+    premultiply(&mut pixels);
     let source = resvg::tiny_skia::Pixmap::from_vec(
         pixels,
         resvg::tiny_skia::IntSize::from_wh(frame.width, frame.height).ok_or(Error::OutputLimit)?,
@@ -222,11 +217,22 @@ fn scale_frame(frame: Frame, width: u32, height: u32) -> Result<Frame, Error> {
     })
 }
 
+fn premultiply(rgba: &mut [u8]) {
+    for pixel in rgba.chunks_exact_mut(4) {
+        let alpha = u16::from(pixel[3]);
+        for channel in &mut pixel[..3] {
+            // Exact round(c * a / 255) in 16-bit lanes; the largest sum is 65407.
+            let biased = u16::from(*channel) * alpha + 128;
+            *channel = ((biased + (biased >> 8)) >> 8) as u8;
+        }
+    }
+}
+
 /// Convert premultiplied renderer / platform pixels to the straight RGBA8 wire format.
 pub fn unpremultiply(rgba: &mut [u8]) {
     for pixel in rgba.chunks_exact_mut(4) {
         let alpha = pixel[3] as u32;
-        if alpha != 0 {
+        if alpha != 0 && alpha != 255 {
             for channel in &mut pixel[..3] {
                 *channel = ((*channel as u32 * 255 + alpha / 2) / alpha).min(255) as u8;
             }
@@ -326,6 +332,32 @@ fn svg_frame(bytes: &[u8], scale: Option<(u32, u32)>, fonts: &[&[u8]]) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rgba_conversions_match_integer_rounding_for_every_channel_and_alpha() {
+        for alpha in 0..=u8::MAX {
+            let a = u32::from(alpha);
+            for value in 0..=u8::MAX {
+                let src = [value, 255 - value, value / 2, alpha];
+                let mut pixel = src;
+                premultiply(&mut pixel);
+                let mut straight = src;
+                unpremultiply(&mut straight);
+                for i in 0..3 {
+                    let c = u32::from(src[i]);
+                    assert_eq!(pixel[i], ((c * a + 127) / 255) as u8);
+                    let expected = if a == 0 {
+                        src[i]
+                    } else {
+                        ((c * 255 + a / 2) / a).min(255) as u8
+                    };
+                    assert_eq!(straight[i], expected);
+                }
+                assert_eq!(pixel[3], alpha);
+                assert_eq!(straight[3], alpha);
+            }
+        }
+    }
 
     #[test]
     fn png_decodes_real_rgba_and_rejects_truncation() {
