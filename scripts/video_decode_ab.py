@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import statistics
@@ -97,7 +96,6 @@ def main():
                         if e.get("windowId") in old or not e.get("windowId"):
                             continue
                         f = e.get("fields", {})
-                        pass
                         active = e["windowId"]
                         if e.get("event") == "media_playback_state" and f.get("state") == "ERROR":
                             raise DeviceError("播放失败：" + str(f.get("error", f.get("detail"))))

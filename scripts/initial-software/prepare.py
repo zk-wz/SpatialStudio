@@ -79,7 +79,6 @@ def compile_manifest(require_verified_coverage=False):
                 path=(directory/name).resolve()
                 if not path.is_relative_to((directory/'validation').resolve()): raise ValueError('Unsafe coverage evidence path')
                 proof=read(path)
-                pass
                 if proof.get('result')=='passed': proved.update(proof['sourceVersions'])
                 elif proof.get('result')!='pending': raise ValueError('Invalid coverage status')
             if require_verified_coverage and not set(meta['supportedSourceVersions']).issubset(proved):

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Check the fixed upstream logging-include build repair."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -13,8 +12,6 @@ args = parser.parse_args()
 root = Path(__file__).resolve().parent
 lock = json.loads((root / 'sandbox-build-fix-lock.json').read_text())
 patch = root / lock['patch']
-if not args.applied:
-    pass
 command = ['git', 'apply', '--check']
 if args.applied:
     command.append('--reverse')

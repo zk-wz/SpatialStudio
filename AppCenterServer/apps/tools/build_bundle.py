@@ -138,7 +138,7 @@ def build_recipe(directory, app, lock, snapshot, catalog, config):
         # repo-add edits a private DB copy; original signed snapshot remains immutable.
         shutil.copyfile(snapshot / 'repo/spatial.db', repo / 'spatial.db.tar.gz')
         main = ROOT / receipt['path']
-        for suffix in ('',): shutil.copyfile(Path(str(main) + suffix), repo / (main.name + suffix))
+        shutil.copyfile(main, repo / main.name)
         changed = [main.name]
         additions = []
         current = {p['name']: p for p in body['packages']}
@@ -147,15 +147,11 @@ def build_recipe(directory, app, lock, snapshot, catalog, config):
                 old = current[dependency['name']]
                 if old['version'] != dependency['version'] or old['filename'] != dependency['filename']:
                     raise ValueError('厂商依赖与冻结输入不一致')
-                old_files = {f['filename']: f for f in body['files']}
-                pass
                 continue
             source = directory / 'workspace' / lock['version'] / 'dependencies' / dependency['filename']
-            for suffix, field in [('', 'sha256')]:
-                path = Path(str(source) + suffix)
-                if path.is_symlink(): raise ValueError('厂商依赖字节改变')
-                shutil.copyfile(path, repo / path.name)
-                additions.append(path.name)
+            if source.is_symlink(): raise ValueError('厂商依赖字节改变')
+            shutil.copyfile(source, repo / source.name)
+            additions.append(source.name)
             changed.append(source.name)
             from build_app import package_identity
             info = package_identity(source, dependency['name'], dependency['version'])

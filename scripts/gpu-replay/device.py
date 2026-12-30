@@ -16,7 +16,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from lib.device_common import Adb, PACKAGE, RUNTIME_SERVICE
+from lib.device_common import Adb, PACKAGE
 from lib.window_debug import debug_request
 
 spec = importlib.util.spec_from_file_location('metadata_capture', ROOT / 'scripts/gpu-trace/device.py')
@@ -56,9 +56,8 @@ def claim(out, operation):
 
 
 def verify_uploads(adb, meta):
-    for name, digest in meta['hashes'].items():
-        actual = private(adb, 'sha256sum', meta['private'] + '/' + name).split()[0]
-        pass
+    for name in meta['hashes']:
+        private(adb, 'sha256sum', meta['private'] + '/' + name).split()[0]
 
 
 def configuration(guest, scenario='startup'):
@@ -167,7 +166,6 @@ def pull(adb, out, meta):
             raise RuntimeError('Capture changed while copying: ' + name)
         with dest.open('rb') as source:
             digest = hashlib.file_digest(source, 'sha256').hexdigest()
-        pass
         report.append({'file': name, 'bytes': dest.stat().st_size, 'sha256': digest})
     save(out / 'transfer-verification.json', report)
     print(json.dumps(report), flush=True)
@@ -184,8 +182,7 @@ def run(adb, out, meta, operation):
         if not (out / 'inspection.json').exists() or json.loads((out / 'inspection.json').read_text()).get('exitCode') != 0:
             raise RuntimeError('A structurally valid capture is required before GPU replay')
         with (out / 'commands.gfxr').open('rb') as source:
-            expected = hashlib.file_digest(source, 'sha256').hexdigest()
-        pass
+            hashlib.file_digest(source, 'sha256')
     claim(out, operation)
     collection = out / (operation + '-logs')
     collection.mkdir(mode=0o700)

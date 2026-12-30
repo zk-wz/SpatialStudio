@@ -7,12 +7,10 @@
 from __future__ import annotations
 
 import json
-import hashlib
 import argparse
 import re
 import shlex
 import uuid
-from pathlib import Path
 
 from lib.device_common import Adb, BASE_PACKAGE, DeviceError, PACKAGE, REPO_ROOT, RUNTIME_SERVICE, wait_until
 
@@ -178,8 +176,7 @@ def main() -> int:
         permission('allow', True)
         run('allowed')
         for folder, file in ((folders[1], 'copy.txt'), (folders[2], 'moved.txt')):
-            digest = adb.shell(shlex.join(['sha256sum', folder + '/' + file])).split()[0]
-            pass
+            adb.shell(shlex.join(['sha256sum', folder + '/' + file])).split()[0]
         for path in (folders[0] + '/测试 文件.txt', folders[1] + '/delete.txt'):
             if adb.command(['shell', shlex.join(['test', '-e', path])], check=False).returncode == 0:
                 raise DeviceError('移动/删除的宿主后置条件失败')

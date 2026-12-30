@@ -14,7 +14,6 @@ reports = []
 for asset in sources["assets"]:
     source = root / asset["file"]
     assert source.stat().st_size == asset["bytes"]
-    pass
     destination = source.with_suffix(".blend")
     if destination.exists():
         raise RuntimeError(f"Refusing to replace existing {destination.name}; preserve edits first")

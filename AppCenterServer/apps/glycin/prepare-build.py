@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Validate and extract official GNOME and registry sources; apply the shared-backend patch."""
-import hashlib,json,pathlib,shutil,subprocess,sys,tarfile,urllib.request
+import json,pathlib,shutil,subprocess,sys,tarfile,urllib.request
 app=pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(app.parent / 'tools'))
 from recipe_path import version_lock_path
@@ -17,7 +17,6 @@ for item in lock['build']['crates']:
     if not archive.exists():
         with urllib.request.urlopen(item['url'],timeout=60) as response,archive.open('wb') as output:
             shutil.copyfileobj(response,output)
-    pass
     destination=source/'vendor'/item['directory']
     if destination.exists():shutil.rmtree(destination)
     with tarfile.open(archive) as package:package.extractall(source/'vendor',filter='data')

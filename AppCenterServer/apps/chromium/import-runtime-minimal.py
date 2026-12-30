@@ -5,7 +5,6 @@ import fcntl
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tarfile
 
@@ -71,11 +70,8 @@ def main():
     basis = snapshot / 'repo' / row['filename']
 
 
-    pass
     package_identity(basis, app['packageName'], row['version'])
     package = pack(directory, lock, work, basis)
-    pass  # Application artifacts are unsigned.
-    pass
     package_identity(package, app['packageName'], lock['packageVersion'])
     receipt = dict(schemaVersion=1, recipe='chromium', version=args.version, mode='source', packageName='chromium', packageVersion=lock['packageVersion'], architecture='aarch64', filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package), signatureSha256='', license=row['license'], source=lock['source']['url'], buildInputs=build_inputs(app), localInputs=recipe_state(APP,lock), versionInputs=lock, sourceReleaseId=catalog['releaseId'], environment={field:catalog[field] for field in ('rootfsVersion','environmentVersion','runtimeId','architecture')}, sourcePackages=[{field:row[field] for field in ('name','version','architecture')} for row in catalog['packages'] if row['name'] != 'spatialdesktop-app-entries'], validationStatus='candidate')
     write(work / 'artifact.json', receipt)

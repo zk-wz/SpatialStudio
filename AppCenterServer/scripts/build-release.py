@@ -113,7 +113,7 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
                 current[name] = ['vendor', name, receipt['packageVersion'], receipt['filename']]
                 pending_updates.remove(name)
                 updated = True
-            if original and not updated and any(receipt['filename'] + suffix not in files for suffix in ('',)):
+            if original and not updated and receipt['filename'] not in files:
                 raise ValueError('不可覆盖已签厂商包或签名')
         else:
             current[name] = ['vendor', name, receipt['packageVersion'], receipt['filename']]
@@ -329,8 +329,6 @@ def main():
             from build_app import download, package_identity
             source.parent.mkdir(parents=True, exist_ok=True)
             download(dict(url=dependency['source'], sha256=dependency['sha256']), source)
-            pass
-            pass
             identity = package_identity(source, dependency['name'], dependency['version'])
             validate_dependency_metadata(dependency, identity, source.stat().st_size)
         if source.name != filename: raise ValueError('危险文件名')

@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/scripts'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/server'))
-from lib.artifact import validate as validate_artifact, download as download_artifact, split as split_artifact
+from lib.artifact import validate as validate_artifact, download as download_artifact
 from lib.app_download import require_hashes
 from recipes import inside, digest
 from build_bundle import verify
@@ -57,7 +57,6 @@ def load_manifest(path):
             raise ValueError('制品文件名非法或重复')
         if row['packageName'] in packages or type(row['size']) is not int or not 1 <= row['size'] <= 16 * 1024**3:
             raise ValueError('制品身份或大小非法')
-        pass
         if 'parts' in row: validate_artifact(row, allow_extra_fields=True)
         else: https_url(row['url'])
         names.add(name); packages.add(row['packageName'])

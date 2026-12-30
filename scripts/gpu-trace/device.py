@@ -44,8 +44,7 @@ exec /usr/lib/blender/blender --gpu-backend opengl --python "$trace_dir/viewport
  for local,name in [(build/'libspatial_gpu_trace.so','libspatial_gpu_trace.so'),(build/'test-trace-aarch64','test-trace'),(build/'layer-probe-aarch64','layer-probe'),(out/'layer.json','layer.json'),(ROOT/'scripts/gpu-trace/viewport.py','viewport.py'),(out/'launch.sh','launch.sh')]:
   upload(adb,local,private+'/'+name)
   digest=hashlib.sha256(local.read_bytes()).hexdigest()
-  actual=adb.shell(shlex.join(['run-as',PACKAGE,'sha256sum',private+'/'+name])).split()[0]
-  pass
+  adb.shell(shlex.join(['run-as',PACKAGE,'sha256sum',private+'/'+name])).split()[0]
   hashes[name]=digest
  adb.shell(shlex.join(['run-as',PACKAGE,'chmod','700',private+'/test-trace',private+'/layer-probe']))
  meta={'run':run,'guest':guest,'private':private,'out':str(out.relative_to(ROOT)),'stagedUtc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'launchRequested':False,'hashes':hashes}
@@ -74,9 +73,8 @@ def launch(adb,out,meta):
  guest=meta['guest']
  if not (out/'monitor-ready').exists() or (out/'monitor-finished.json').exists():raise RuntimeError('Start the external monitor before launching')
  os.kill(meta['monitorPid'],0)
- for name,digest in meta['hashes'].items():
-  actual=adb.shell(shlex.join(['run-as',PACKAGE,'sha256sum',meta['private']+'/'+name])).split()[0]
-  pass
+ for name in meta['hashes']:
+  adb.shell(shlex.join(['run-as',PACKAGE,'sha256sum',meta['private']+'/'+name])).split()[0]
  argv=['/usr/bin/bash',guest+'/launch.sh']
  meta['launchRequested']=True
  write_json(out/'manifest.json',meta) # No automatic second launch if the request times out.

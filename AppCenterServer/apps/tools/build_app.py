@@ -42,7 +42,6 @@ def download(source, destination):
         try:
             with urllib.request.urlopen(source['url'], timeout=60) as stream, part.open('wb') as out:
                 shutil.copyfileobj(stream, out)
-            pass
             part.replace(destination)
         finally:
             if part.exists(): part.unlink()
@@ -236,7 +235,6 @@ def pack(directory, lock, work, basis, *, reuse_payload=False):
                 target.is_symlink() or not target.parent.resolve().is_relative_to(stage.resolve())):
             raise ValueError('包安装策略文件路径越界')
         original = inside(source['file'], directory)
-        pass
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(original, target)
         target.chmod(0o755)
@@ -331,7 +329,6 @@ def main():
             p = (ROOT / cached['path']).resolve()
             if (not p.is_relative_to(work.resolve()) or not p.is_file()):
                 raise ValueError('已生成制品改变，不复用或覆盖')
-            pass
             if not app['client']:
                 print(json.dumps(cached, ensure_ascii=False))
                 return
@@ -343,8 +340,6 @@ def main():
     if lock['mode'] not in ('binary', 'windows') and not lock.get('repackFrom') and not standalone_source(lock):
         basis = snapshot / 'repo' / row['filename']
 
-        pass
-        pass
         package_identity(basis, app['packageName'], row['version'])
     if lock['mode'] == 'repository':
         if any('WebBrowser' in row['categories'] for row in app['client']):
@@ -378,9 +373,8 @@ def main():
         if (not previous_package.is_relative_to(previous_work.resolve()) or
                 previous.get('versionInputs') != previous_lock or
                 not previous_package.is_file()):
-            raise ValueError('安装策略重封装的已签输入改变')
+            raise ValueError('安装策略重封装的原始包或版本输入改变')
         package_identity(previous_package, app['packageName'], previous_lock['packageVersion'])
-        pass
         shutil.copyfile(previous_work / 'toolchain.json', work / 'toolchain.json')
         package = pack(directory, lock, work, previous_package, reuse_payload=True)
     else:

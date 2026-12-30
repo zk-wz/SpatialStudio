@@ -1,7 +1,6 @@
 """Repackage ARM64 Debs, tar archives and standalone ELF files without running vendor code."""
 import copy
 import io
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import tarfile
 import tempfile
 import zipfile
 
-from recipes import desktop_icon, digest, identifier, inside
+from recipes import desktop_icon, identifier, inside
 
 
 def command_entries(lock):
@@ -253,7 +252,6 @@ def dependency_files(work, lock, config):
         path = folder / row['filename']
         download(dict(url=row['source'], sha256=row['sha256']), path)
 
-        pass
         package_identity(path, row['name'], row['version'])
     return folder
 

@@ -3,10 +3,9 @@ import json
 from pathlib import Path
 import shutil
 import sys
-import tarfile
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'scripts'))
-from lib.artifact import download,sha,open_tar
+from lib.artifact import download, open_tar
 
 def final_archives():
     rootfs=json.loads((ROOT/'versions/rootfs-download.json').read_text())['artifact']
@@ -27,6 +26,5 @@ def final_archives():
         if not (overlay.is_file() and overlay.stat().st_size == member['size']):
             temporary=overlay.with_suffix('.partial')
             with archive.extractfile(member['path']) as source,temporary.open('wb') as sink: shutil.copyfileobj(source,sink,1024*1024)
-            pass
             temporary.replace(overlay)
     return original,overlay

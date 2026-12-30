@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Check pinned source, payload, patch bytes and actual git apply preconditions."""
+"""Check the decoder payload and the forward or reverse patch preconditions."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -21,8 +20,6 @@ def main():
     if args.applied:
         for name in [*lock['sourceFiles'], *lock['payloadFiles']]:
             assert (source / name).is_file(), name
-    else:
-        pass
     command = ['git', 'apply', '--check']
     if args.applied:
         command.append('--reverse')
