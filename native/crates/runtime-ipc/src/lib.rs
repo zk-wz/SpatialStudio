@@ -146,6 +146,23 @@ pub enum SessionCtl {
     Err { v: u32, code: i32, detail: String },
 }
 
+impl SessionCtl {
+    /// The endpoint, not serde, decides how to reply to a different version.
+    pub fn version(&self) -> u32 {
+        match self {
+            Self::Hello { v, .. }
+            | Self::Ack { v }
+            | Self::Launch { v, .. }
+            | Self::Started { v, .. }
+            | Self::Exit { v, .. }
+            | Self::Kill { v, .. }
+            | Self::Event { v, .. }
+            | Self::Shutdown { v }
+            | Self::Err { v, .. } => *v,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +254,29 @@ mod tests {
             signal: None,
             tree_exited: false,
         };
+        let json = serde_json::to_value(&msg).unwrap();
+        assert_eq!(json["exit_code"], 0);
+        assert!(json.get("signal").is_none());
+        assert_eq!(serde_json::from_value::<SessionCtl>(json).unwrap(), msg);
+        let missing: SessionCtl =
+            serde_json::from_str(r#"{"v":7,"type":"exit","id":"l","pid":1}"#).unwrap();
+        assert!(matches!(
+            missing,
+            SessionCtl::Exit {
+                tree_exited: false,
+                exit_code: None,
+                signal: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn preserves_stale_versions_for_the_endpoint() {
+        let stale: SessionCtl =
+            serde_json::from_str(include_str!("../../../../protocol/golden/stale-hello.json"))
+                .unwrap();
+        assert_eq!(stale.version(), 2);
     }
 
     #[test]

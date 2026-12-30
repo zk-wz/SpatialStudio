@@ -4,6 +4,8 @@
 
 #[cfg(unix)]
 mod appimage;
+#[cfg(unix)]
+mod children;
 mod exec_helpers;
 #[cfg(unix)]
 mod host_open;
@@ -12,15 +14,16 @@ mod protocol;
 
 #[cfg(unix)]
 mod unix_main {
-    use crate::protected_tree::ProtectedTrees;
-    use std::collections::HashMap;
-    use std::io::{Read, Write};
-    use std::os::unix::io::{AsRawFd, RawFd};
+    use crate::children::Children;
+    use crate::exec_helpers::{resolve_in_path, to_c, ExecSpec};
+    use crate::protocol::{send_message, DecodeError, Frames};
+    use runtime_ipc::{ErrorCode, SessionCtl, RUNTIME_IPC_VERSION};
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::atomic::{AtomicI32, Ordering};
-
-    use crate::exec_helpers::{exec_pipe_ready, resolve_in_path, to_c};
-    use crate::protocol::{decode, Message, PROTOCOL_VERSION};
+    use std::time::Instant;
 
     // musl's crypt(3): verifies $6$/$5$/$1$ hashes from /etc/shadow.
     // Declared here (not via libc) because the libc crate does not expose
@@ -29,20 +32,23 @@ mod unix_main {
         fn crypt(key: *const libc::c_char, salt: *const libc::c_char) -> *mut libc::c_char;
     }
 
-    const SHUTDOWN_GRACE_MS: u64 = 2000;
-    const KILL_GRACE_MS: u64 = 2000;
-
     /// fd of the SIGCHLD self-pipe write end (set before the handler installs).
     static SIG_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 
     extern "C" fn sigchld_handler(_sig: libc::c_int) {
         // async-signal-safe: one byte through the self-pipe wakes the poll loop
+        #[cfg(target_os = "linux")]
+        let errno = unsafe { *libc::__errno_location() };
         let fd = SIG_WRITE_FD.load(Ordering::Relaxed);
         if fd >= 0 {
             let b = [1u8];
             unsafe {
                 libc::write(fd, b.as_ptr() as *const libc::c_void, 1);
             }
+        }
+        #[cfg(target_os = "linux")]
+        unsafe {
+            *libc::__errno_location() = errno;
         }
     }
 
@@ -55,22 +61,66 @@ mod unix_main {
         let (stream, addr) = listener.accept().ok()?;
         let name = addr.as_abstract_name()?.strip_prefix(b"srt-fc:")?;
         let tid = u32::from_ne_bytes(name.try_into().ok()?);
-        let mut peer = std::mem::MaybeUninit::<libc::ucred>::uninit();
+        let mut peer = libc::ucred {
+            pid: 0,
+            uid: 0,
+            gid: 0,
+        };
         let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
         let fd = stream.as_raw_fd();
-        let pid = unsafe {
-            if libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, peer.as_mut_ptr().cast(), &mut len) != 0 {
-                return None;
-            }
-            peer.assume_init().pid
+        let rc = unsafe {
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                (&raw mut peer).cast(),
+                &mut len,
+            )
         };
+        if rc != 0 {
+            return None;
+        }
+        let pid = peer.pid;
         let status = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/status")).ok()?;
-        let field = status.lines().find_map(|line| line.strip_prefix("Seccomp_filters:"))?;
+        let field = status
+            .lines()
+            .find_map(|line| line.strip_prefix("Seccomp_filters:"))?;
         let count = field.trim().parse::<u32>().ok()?.to_ne_bytes();
         unsafe {
-            libc::send(fd, count.as_ptr().cast(), count.len(), libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL);
+            libc::send(
+                fd,
+                count.as_ptr().cast(),
+                count.len(),
+                libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+            );
         }
         Some(())
+    }
+
+    fn pipe(flags: i32) -> io::Result<(File, OwnedFd)> {
+        let mut fds = [0; 2];
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | flags) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // A successful pipe2 creates two distinct, newly owned descriptors.
+        Ok(unsafe { (File::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
+    }
+
+    struct Control {
+        sock: UnixStream,
+        listener: UnixListener,
+        sig_read: File,
+        sig_write: OwnedFd,
+        children: Children,
+        can_drain: bool,
+    }
+
+    fn readable(fd: i32) -> libc::pollfd {
+        libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        }
     }
 
     pub fn run() {
@@ -93,24 +143,21 @@ mod unix_main {
             std::process::exit(1);
         });
         #[cfg(target_os = "linux")]
-        listener.set_nonblocking(true).expect("guest control listener");
+        listener
+            .set_nonblocking(true)
+            .expect("guest control listener");
 
-        // SIGCHLD self-pipe: handler writes one byte; poll wakes the loop.
-        let (sig_read, sig_write) = {
-            let mut fds = [0i32; 2];
-            if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
-                eprintln!("guest-init: pipe failed");
-                std::process::exit(1);
-            }
-            (fds[0], fds[1])
-        };
-        SIG_WRITE_FD.store(sig_write, Ordering::SeqCst);
+        let (sig_read, sig_write) = pipe(libc::O_NONBLOCK).expect("guest SIGCHLD pipe");
+        SIG_WRITE_FD.store(sig_write.as_raw_fd(), Ordering::Relaxed);
         unsafe {
-            libc::signal(libc::SIGCHLD, sigchld_handler as usize);
+            libc::signal(
+                libc::SIGCHLD,
+                sigchld_handler as *const () as libc::sighandler_t,
+            );
         }
 
-        let hello = Message::Hello {
-            v: PROTOCOL_VERSION,
+        let hello = SessionCtl::Hello {
+            v: RUNTIME_IPC_VERSION,
             pid: std::process::id(),
             version: env!("CARGO_PKG_VERSION").into(),
         };
@@ -119,47 +166,41 @@ mod unix_main {
             std::process::exit(1);
         }
 
-        // If a protected wrapper dies unexpectedly, this ancestor can still drain its orphans.
-        let can_drain = crate::protected_tree::enable();
-        let mut protected = ProtectedTrees::default();
-        let mut children: HashMap<u32, String> = HashMap::new(); // pid -> launch id
-                                                                 // exec-fail pipes: read fd -> (child pid, launch id). The write end is
-                                                                 // CLOEXEC: it closes on successful execve (EOF here) and carries one
-                                                                 // 'E' byte if execve failed. Only the parent ever writes the protocol
-                                                                 // socket (single-writer rule).
-        let mut exec_pipes: HashMap<RawFd, (u32, String)> = HashMap::new();
-        let sock_fd = fd_of(&sock);
-        let mut buffer: Vec<u8> = Vec::with_capacity(crate::protocol::MAX_LINE_BYTES);
+        let mut control = Control {
+            sock,
+            listener,
+            sig_read,
+            sig_write,
+            children: Children::default(),
+            // Adopt orphans if a protected wrapper dies unexpectedly.
+            can_drain: crate::protected_tree::enable(),
+        };
+        let mut frames = Frames::default();
         let mut pollfds = Vec::with_capacity(3);
-
+        let mut pipe_owners = Vec::new();
         loop {
             pollfds.clear();
-            pollfds.reserve(3 + exec_pipes.len());
-            pollfds.push(libc::pollfd {
-                fd: sock_fd,
-                events: libc::POLLIN,
-                revents: 0,
-            });
-            pollfds.push(libc::pollfd {
-                fd: sig_read,
-                events: libc::POLLIN,
-                revents: 0,
-            });
+            // Shutdown stops admitting frames, but the filter listener remains
+            // available throughout the same grace period as a per-launch TERM.
+            let control_fd = if control.children.shutting_down() {
+                -1
+            } else {
+                control.sock.as_raw_fd()
+            };
+            pollfds.push(readable(control_fd));
+            pollfds.push(readable(control.sig_read.as_raw_fd()));
             #[cfg(target_os = "linux")]
-            pollfds.push(libc::pollfd {
-                fd: listener.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            });
+            pollfds.push(readable(control.listener.as_raw_fd()));
             let first_pipe = pollfds.len();
-            for &fd in exec_pipes.keys() {
-                pollfds.push(libc::pollfd {
-                    fd,
-                    events: libc::POLLIN,
-                    revents: 0,
-                });
-            }
-            let n = unsafe { libc::poll(pollfds.as_mut_ptr(), pollfds.len() as libc::nfds_t, -1) };
+            control.children.poll_pipes(&mut pollfds, &mut pipe_owners);
+            let deadline = control.children.deadline();
+            let timeout = deadline.map_or(-1, |at| {
+                at.saturating_duration_since(Instant::now())
+                    .as_nanos()
+                    .div_ceil(1_000_000) as i32
+            });
+            let n =
+                unsafe { libc::poll(pollfds.as_mut_ptr(), pollfds.len() as libc::nfds_t, timeout) };
             if n < 0 {
                 let err = std::io::Error::last_os_error();
                 if err.kind() == std::io::ErrorKind::Interrupted {
@@ -169,143 +210,47 @@ mod unix_main {
                 break;
             }
 
-            // drain SIGCHLD first: exit reports must not be lost behind launches
-            if pollfds[1].revents & libc::POLLIN != 0 {
-                let mut b = [0u8; 64];
-                unsafe {
-                    libc::read(sig_read, b.as_mut_ptr() as *mut libc::c_void, b.len());
-                }
-                let no_children =
-                    reap_children(&mut sock, &mut children, &mut exec_pipes, &mut protected);
-                if children.is_empty() && protected.can_finish_failed_session(no_children) {
-                    // The failed launch remains unconfirmed. End only the now-empty session;
-                    // the host must still observe the actual Process exit before releasing use.
-                    break;
-                }
-            }
             #[cfg(target_os = "linux")]
             if pollfds[2].revents & libc::POLLIN != 0 {
-                reply_thread_filters(&listener);
+                reply_thread_filters(&control.listener);
             }
-
-            // exec-fail pipes: 'E' byte = execve failed; EOF/POLLHUP = exec
-            // succeeded. Ignoring a HUP-only result leaves the fd level-ready
-            // forever and spins guest-init at 100% of one CPU.
-            for p in &pollfds[first_pipe..] {
-                if !exec_pipe_ready(p.revents) {
-                    continue;
-                }
-                let fd = p.fd;
-                if let Some((pid, id)) = exec_pipes.remove(&fd) {
-                    let mut b = [0u8; 1];
-                    let got = unsafe { libc::read(fd, b.as_mut_ptr() as *mut libc::c_void, 1) };
-                    unsafe { libc::close(fd) };
-                    if got == 1 {
-                        // child could not exec: terminal exit, no reap will follow
-                        // with a different status (the child _exit(127)s).
-                        children.remove(&pid);
-                        let _ = send_message(
-                            &mut sock,
-                            &Message::Exit {
-                                v: PROTOCOL_VERSION,
-                                id,
-                                pid,
-                                exit_code: Some(127),
-                                signal: None,
-                                tree_exited: false,
-                            },
-                        );
-                    }
-                }
+            let signaled = pollfds[1].revents & libc::POLLIN != 0;
+            if signaled {
+                let _ = control.sig_read.read(&mut [0; 256]);
             }
-
+            let now = Instant::now();
+            if (signaled || deadline.is_some_and(|at| at <= now))
+                && !control.children.advance(&mut control.sock, now)
+            {
+                break;
+            }
+            for (&pid, p) in pipe_owners.iter().zip(&pollfds[first_pipe..]) {
+                control
+                    .children
+                    .finish_exec(pid, p.revents, &mut control.sock);
+            }
             if pollfds[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
                 let mut chunk = [0u8; 4096];
-                match sock.read(&mut chunk) {
-                    Ok(0) | Err(_) => break, // supervisor closed
-                    Ok(n) => buffer.extend_from_slice(&chunk[..n]),
-                }
-            }
-
-            // consume complete lines
-            let mut consumed = 0;
-            while let Some(end) = buffer[consumed..].iter().position(|&b| b == b'\n') {
-                let newline = consumed + end;
-                let line = String::from_utf8_lossy(&buffer[consumed..newline]);
-                consumed = newline + 1;
-                if line.trim().is_empty() {
-                    continue;
-                }
-                match decode(&line) {
-                    Ok(msg) => handle_message(
-                        msg,
-                        &mut sock,
-                        &mut children,
-                        &mut exec_pipes,
-                        &mut protected,
-                        can_drain,
-                    ),
-                    Err(e) => {
-                        let _ = send_message(
-                            &mut sock,
-                            &Message::Err {
-                                v: PROTOCOL_VERSION,
-                                code: 4009,
-                                detail: e,
-                            },
-                        );
-                    }
-                }
-            }
-            buffer.drain(..consumed);
-            if buffer.len() > crate::protocol::MAX_LINE_BYTES {
-                let _ = send_message(
-                    &mut sock,
-                    &Message::Err {
-                        v: PROTOCOL_VERSION,
-                        code: 4009,
-                        detail: "line exceeds 64 KiB".into(),
-                    },
-                );
-                buffer.clear();
-            }
-        }
-
-        // The socket cannot authorize another launch or a shutdown after EOF.
-        drop(sock);
-        drop(listener);
-        for &fd in exec_pipes.keys() {
-            unsafe { libc::close(fd) };
-        }
-        for &pid in children.keys() {
-            if !protected.contains(&pid) {
-                unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
-            }
-        }
-        if protected.is_empty() {
-            reap_session();
-        } else {
-            // Ownership was established before any protected command was forked. Continue
-            // waiting for wrappers and adopted descendants; no expiry can authorize SIGKILL.
-            loop {
-                let waited = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::__WALL) };
-                if waited > 0 {
-                    continue;
-                }
-                let error = std::io::Error::last_os_error().raw_os_error();
-                if error == Some(libc::EINTR) {
-                    continue;
-                }
-                if error == Some(libc::ECHILD) {
+                let n = match control.sock.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
+                if !frames.feed(&chunk[..n], |frame| {
+                    handle_frame(&mut control, frame);
+                    !control.children.shutting_down()
+                }) {
                     break;
                 }
-                loop {
-                    unsafe {
-                        libc::pause();
-                    }
-                }
             }
         }
+
+        // Close admission before waiting, even if protected writers outlive EOF.
+        drop(control.sock);
+        drop(control.listener);
+        SIG_WRITE_FD.store(-1, Ordering::Relaxed);
+        control.children.drain();
     }
 
     // --- su mode (argv[0] dispatch: /usr/local/bin/su -> /sbin/guest-init) ---
@@ -481,98 +426,98 @@ mod unix_main {
         eprintln!("su: exec failed");
         std::process::exit(127);
     }
-    fn fd_of(s: &UnixStream) -> RawFd {
-        // caller keeps the stream alive for the fd's lifetime
-        s.as_raw_fd()
+
+    fn reject(sock: &mut UnixStream, code: ErrorCode, detail: String) {
+        let _ = send_message(
+            sock,
+            &SessionCtl::Err {
+                v: RUNTIME_IPC_VERSION,
+                code: code.0,
+                detail,
+            },
+        );
     }
 
-    fn handle_message(
-        msg: Message,
-        sock: &mut UnixStream,
-        children: &mut HashMap<u32, String>,
-        exec_pipes: &mut HashMap<RawFd, (u32, String)>,
-        protected: &mut ProtectedTrees,
-        can_drain: bool,
-    ) {
-        match msg {
-            Message::Ack { .. } => {}
-            Message::Launch {
+    fn not_started(sock: &mut UnixStream, id: String) {
+        let _ = send_message(
+            sock,
+            &SessionCtl::Exit {
+                v: RUNTIME_IPC_VERSION,
                 id,
-                argv,
+                pid: 0,
+                exit_code: Some(127),
+                signal: None,
+                tree_exited: true,
+            },
+        );
+    }
+
+    fn handle_frame(control: &mut Control, frame: Result<SessionCtl, DecodeError>) {
+        let result = match frame {
+            Err(error) => {
+                let _ = send_message(&mut control.sock, &error.reply());
+                if let DecodeError::Invalid { launch: Some(id) } = error {
+                    not_started(&mut control.sock, id);
+                }
+                return;
+            }
+            Ok(SessionCtl::Ack { .. }) => return,
+            Ok(SessionCtl::Launch {
+                id,
+                mut argv,
                 env,
                 uid,
                 gid,
                 protect_on_disconnect,
                 ..
-            } => {
-                if protect_on_disconnect && !can_drain {
-                    let _ = send_message(
-                        sock,
-                        &Message::Exit {
-                            v: PROTOCOL_VERSION,
-                            id,
-                            pid: 0,
-                            exit_code: Some(127),
-                            signal: None,
-                            tree_exited: true,
-                        },
+            }) => {
+                if uid.is_some() != gid.is_some() {
+                    reject(
+                        &mut control.sock,
+                        ErrorCode::GUEST_INIT_PROTOCOL_ERROR,
+                        "uid/gid must be paired".into(),
                     );
+                    not_started(&mut control.sock, id);
                     return;
                 }
-                launch(
-                    id,
-                    argv,
-                    env,
-                    uid,
-                    gid,
-                    protect_on_disconnect,
-                    sock,
-                    children,
-                    exec_pipes,
-                    protected,
-                );
-            }
-            Message::Kill { id, .. } => {
-                if children
-                    .iter()
-                    .any(|(pid, launch)| launch == &id && protected.contains(pid))
-                {
-                    let _ = send_message(
-                        sock,
-                        &Message::Err {
-                            v: PROTOCOL_VERSION,
-                            code: 4009,
-                            detail: "protected command cannot be killed".into(),
-                        },
-                    );
-                } else {
-                    kill_launch(&id, sock, children, exec_pipes, protected);
+                if argv.is_empty() || (protect_on_disconnect && !control.can_drain) {
+                    not_started(&mut control.sock, id);
+                    return;
                 }
-            }
-            Message::Shutdown { .. } => {
-                if protected.is_empty() {
-                    shutdown(children);
-                } else {
-                    let _ = send_message(
-                        sock,
-                        &Message::Err {
-                            v: PROTOCOL_VERSION,
-                            code: 4009,
-                            detail: "protected commands still active".into(),
-                        },
-                    );
+                resolve_in_path(&mut argv);
+                let started = to_c(&argv, &env)
+                    .and_then(|spec| launch(control, &spec, uid.zip(gid), protect_on_disconnect));
+                match started {
+                    Ok((pid, pipe)) => {
+                        control
+                            .children
+                            .started(pid, id.clone(), pipe, protect_on_disconnect);
+                        let _ = send_message(
+                            &mut control.sock,
+                            &SessionCtl::Started {
+                                v: RUNTIME_IPC_VERSION,
+                                id,
+                                pid,
+                            },
+                        );
+                    }
+                    Err(error) => {
+                        reject(&mut control.sock, ErrorCode::GUEST_CMD_LAUNCH_FAILED, error);
+                        not_started(&mut control.sock, id);
+                    }
                 }
+                return;
             }
-            _ => {
-                let _ = send_message(
-                    sock,
-                    &Message::Err {
-                        v: PROTOCOL_VERSION,
-                        code: 4009,
-                        detail: "unexpected message".into(),
-                    },
-                );
-            }
+            Ok(SessionCtl::Kill { id, .. }) => control.children.terminate(&id),
+            Ok(SessionCtl::Shutdown { .. }) => control.children.shutdown(),
+            Ok(_) => Err("unexpected message"),
+        };
+        if let Err(detail) = result {
+            reject(
+                &mut control.sock,
+                ErrorCode::GUEST_INIT_PROTOCOL_ERROR,
+                detail.into(),
+            );
         }
     }
 
@@ -609,353 +554,53 @@ mod unix_main {
     }
 
     fn launch(
-        id: String,
-        argv: Vec<String>,
-        env: std::collections::BTreeMap<String, String>,
-        uid: Option<u32>,
-        gid: Option<u32>,
-        protect_on_disconnect: bool,
-        sock: &mut UnixStream,
-        children: &mut HashMap<u32, String>,
-        exec_pipes: &mut HashMap<RawFd, (u32, String)>,
-        protected: &mut ProtectedTrees,
-    ) {
-        if argv.is_empty() {
-            let _ = send_message(
-                sock,
-                &Message::Exit {
-                    v: PROTOCOL_VERSION,
-                    id,
-                    pid: 0,
-                    exit_code: Some(127),
-                    signal: None,
-                    tree_exited: true,
-                },
-            );
-            return;
-        }
-
-        // Launch-level identity: uid/gid must be paired (protocol contract).
-        if uid.is_some() != gid.is_some() {
-            let _ = send_message(
-                sock,
-                &Message::Err {
-                    v: PROTOCOL_VERSION,
-                    code: 4009,
-                    detail: "uid/gid must be paired".into(),
-                },
-            );
-            let _ = send_message(
-                sock,
-                &Message::Exit {
-                    v: PROTOCOL_VERSION,
-                    id,
-                    pid: 0,
-                    exit_code: Some(127),
-                    signal: None,
-                    tree_exited: true,
-                },
-            );
-            return;
-        }
-
-        let resolved = resolve_in_path(&argv);
-
-        let spec = match to_c(resolved.as_slice(), &env) {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = send_message(
-                    sock,
-                    &Message::Err {
-                        v: PROTOCOL_VERSION,
-                        code: 4008,
-                        detail: e,
-                    },
-                );
-                let _ = send_message(
-                    sock,
-                    &Message::Exit {
-                        v: PROTOCOL_VERSION,
-                        id,
-                        pid: 0,
-                        exit_code: Some(127),
-                        signal: None,
-                        tree_exited: true,
-                    },
-                );
-                return;
-            }
-        };
-
-        // Exec-fail pipe: the write end is CLOEXEC, so a successful execve
-        // closes it (parent sees EOF); a failed execve leaves the child a
-        // window to write one 'E' byte before _exit(127).
-        let mut pipefds = [0i32; 2];
-        if unsafe { libc::pipe2(pipefds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-            let _ = send_message(
-                sock,
-                &Message::Err {
-                    v: PROTOCOL_VERSION,
-                    code: 4008,
-                    detail: "pipe2 failed".into(),
-                },
-            );
-            let _ = send_message(
-                sock,
-                &Message::Exit {
-                    v: PROTOCOL_VERSION,
-                    id,
-                    pid: 0,
-                    exit_code: Some(127),
-                    signal: None,
-                    tree_exited: true,
-                },
-            );
-            return;
-        }
-
-        let sock_fd = fd_of(sock);
+        control: &Control,
+        spec: &ExecSpec,
+        identity: Option<(u32, u32)>,
+        protected: bool,
+    ) -> Result<(u32, File), String> {
+        let (read, write) = pipe(0).map_err(|_| "pipe2 failed")?;
+        // Single-threaded parent. The child either execs or uses _exit; it
+        // cannot return into the parent's protocol loop or descriptor owners.
         let pid = unsafe { libc::fork() };
-        match pid {
-            -1 => {
-                unsafe {
-                    libc::close(pipefds[0]);
-                    libc::close(pipefds[1]);
-                }
-                let _ = send_message(
-                    sock,
-                    &Message::Err {
-                        v: PROTOCOL_VERSION,
-                        code: 4008,
-                        detail: "fork failed".into(),
-                    },
-                );
-                let _ = send_message(
-                    sock,
-                    &Message::Exit {
-                        v: PROTOCOL_VERSION,
-                        id,
-                        pid: 0,
-                        exit_code: Some(127),
-                        signal: None,
-                        tree_exited: true,
-                    },
-                );
-            }
-            0 => {
-                // Child never touches the protocol socket again: the parent is
-                // the single writer (also keeps EOF semantics honest when the
-                // parent dies but children survive).
-                unsafe {
-                    // Own process group: `kill` targets the whole launch tree
-                    // (SIGTERM propagates only to the group members).
-                    libc::setpgid(0, 0);
-                    libc::close(sock_fd);
-                    libc::close(pipefds[0]);
-                    let execute = || {
-                        // SRT records the guest identity's keep flag at the UID
-                        // transition so an authenticated su can restore guest root.
-                        if let (Some(u), Some(g)) = (uid, gid) {
-                            if !drop_identity(u, g) {
-                                let _ = libc::write(
-                                    2,
-                                    b"guest-init: identity drop failed\n".as_ptr()
-                                        as *const libc::c_void,
-                                    33,
-                                );
-                                if !protect_on_disconnect {
-                                    libc::write(
-                                        pipefds[1],
-                                        b"E".as_ptr() as *const libc::c_void,
-                                        1,
-                                    );
-                                }
-                                libc::_exit(127);
-                            }
-                        }
-                        libc::execve(spec.path().as_ptr(), spec.argv(), spec.envp());
-                        if !protect_on_disconnect {
-                            libc::write(pipefds[1], b"E".as_ptr() as *const libc::c_void, 1);
-                        }
-                        libc::_exit(127);
-                    };
-                    if protect_on_disconnect {
-                        // The wrapper keeps no writer endpoint. The root command's exec failure
-                        // is represented by its exit status after the entire subtree is drained.
-                        libc::close(pipefds[1]);
-                        let sig_write = SIG_WRITE_FD.swap(-1, Ordering::Relaxed);
-                        if sig_write >= 0 {
-                            libc::close(sig_write);
-                        }
-                        crate::protected_tree::run(execute);
-                    } else {
-                        execute();
-                    }
-                }
-            }
-            child_pid => {
-                unsafe { libc::close(pipefds[1]) };
-                children.insert(child_pid as u32, id.clone());
-                if protect_on_disconnect {
-                    protected.insert(child_pid as u32);
-                }
-                exec_pipes.insert(pipefds[0], (child_pid as u32, id.clone()));
-                // Parent sends Started: the pid is authoritative after fork.
-                let started = Message::Started {
-                    v: PROTOCOL_VERSION,
-                    id,
-                    pid: child_pid as u32,
-                };
-                let _ = send_message(sock, &started);
-            }
+        if pid < 0 {
+            return Err("fork failed".into());
         }
+        if pid == 0 {
+            SIG_WRITE_FD.store(-1, Ordering::Relaxed);
+            unsafe {
+                libc::signal(libc::SIGCHLD, libc::SIG_DFL);
+                libc::close(control.sock.as_raw_fd());
+                libc::close(control.listener.as_raw_fd());
+                libc::close(control.sig_read.as_raw_fd());
+                libc::close(control.sig_write.as_raw_fd());
+                libc::setpgid(0, 0);
+            }
+            drop(read);
+            if protected {
+                // The wrapper reports root failure only after its entire tree exits.
+                drop(write);
+                crate::protected_tree::run(|| execute(spec, identity, None));
+            }
+            execute(spec, identity, Some(write));
+        }
+        // Close the fork-to-setpgid race with an immediate Kill after Started.
+        // If exec already won the race, the child established its own group.
+        unsafe { libc::setpgid(pid, pid) };
+        Ok((pid as u32, read))
     }
 
-    /// Per-launch bounded kill: SIGTERM the launch's process group (the child
-    /// setpgid(0,0)'d itself), reap for KILL_GRACE_MS, then SIGKILL. The exit
-    /// terminal state is delivered by the normal reap path (idempotent).
-    fn kill_launch(
-        id: &str,
-        sock: &mut UnixStream,
-        children: &mut HashMap<u32, String>,
-        exec_pipes: &mut HashMap<RawFd, (u32, String)>,
-        protected: &mut ProtectedTrees,
-    ) {
-        let Some(pid) = children.iter().find(|(_, lid)| *lid == id).map(|(&p, _)| p) else {
-            // Already exited or never launched: terminal state is (or will be)
-            // delivered via `exit`; nothing to do.
-            return;
-        };
-        // SAFETY: pid was returned by our own fork and is in the children map.
-        unsafe { libc::kill(-(pid as i32), libc::SIGTERM) };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(KILL_GRACE_MS);
-        while children.contains_key(&pid) && std::time::Instant::now() < deadline {
-            reap_children(sock, children, exec_pipes, protected);
-            std::thread::sleep(std::time::Duration::from_millis(20));
+    fn execute(spec: &ExecSpec, identity: Option<(u32, u32)>, failure: Option<OwnedFd>) -> ! {
+        if identity.is_some_and(|(uid, gid)| !drop_identity(uid, gid)) {
+            let _ = io::stderr().write_all(b"guest-init: identity drop failed\n");
+        } else {
+            // ExecSpec owns all strings and both null-terminated pointer arrays.
+            unsafe { libc::execve(spec.path().as_ptr(), spec.argv(), spec.envp()) };
         }
-        if children.contains_key(&pid) {
-            // SAFETY: same pid, still tracked as running.
-            unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+        if let Some(fd) = failure {
+            let _ = File::from(fd).write_all(b"E");
         }
-    }
-
-    // Collect daemonized descendants adopted by the session subreaper.
-    // Called after admission closes, never while a protected tree is active.
-    fn reap_session() {
-        loop {
-            let pid =
-                unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG | libc::__WALL) };
-            if pid > 0 {
-                continue;
-            }
-            if pid < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
-                return;
-            }
-            if let Ok(entries) = std::fs::read_dir("/proc") {
-                for entry in entries.flatten() {
-                    let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
-                        continue;
-                    };
-                    // Ask the kernel for child ownership without consuming an exit.
-                    // A live child gives zero with si_pid=0, an unrelated PID gives ECHILD.
-                    let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
-                    let rc = unsafe {
-                        libc::waitid(
-                            libc::P_PID,
-                            pid as libc::id_t,
-                            &mut info,
-                            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT | libc::__WALL,
-                        )
-                    };
-                    if rc == 0 {
-                        // Single reaper, so this PID cannot be reused before the next wait.
-                        unsafe { libc::kill(pid, libc::SIGKILL) };
-                    }
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-    }
-
-    fn shutdown(children: &mut HashMap<u32, String>) {
-        for &pid in children.keys() {
-            unsafe { libc::kill(pid as i32, libc::SIGTERM) };
-        }
-        let deadline =
-            std::time::Instant::now() + std::time::Duration::from_millis(SHUTDOWN_GRACE_MS);
-        while !children.is_empty() && std::time::Instant::now() < deadline {
-            let mut status: i32 = 0;
-            let r = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
-            if r <= 0 {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                continue;
-            }
-            children.remove(&(r as u32));
-        }
-        for &pid in children.keys() {
-            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-        }
-        reap_session();
-        std::process::exit(0);
-    }
-
-    fn reap_children(
-        sock: &mut UnixStream,
-        children: &mut HashMap<u32, String>,
-        exec_pipes: &mut HashMap<RawFd, (u32, String)>,
-        protected: &mut ProtectedTrees,
-    ) -> bool {
-        loop {
-            let mut status: i32 = 0;
-            let r = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG | libc::__WALL) };
-            if r == 0 {
-                return false;
-            }
-            if r < 0 {
-                let error = std::io::Error::last_os_error().raw_os_error();
-                if error == Some(libc::EINTR) {
-                    continue;
-                }
-                return error == Some(libc::ECHILD);
-            }
-            // The exec-fail pipe for this pid carries nothing useful anymore:
-            // close it so fds do not accumulate for long-running sessions.
-            if let Some(fd) = exec_pipes
-                .iter()
-                .find(|(_, (pid, _))| *pid == r as u32)
-                .map(|(&fd, _)| fd)
-            {
-                unsafe { libc::close(fd) };
-                exec_pipes.remove(&fd);
-            }
-            if let Some(id) = children.remove(&(r as u32)) {
-                let tree_exited = protected.finished(r as u32, libc::WIFEXITED(status));
-                let (exit_code, signal) = if libc::WIFEXITED(status) {
-                    (Some(libc::WEXITSTATUS(status)), None)
-                } else if libc::WIFSIGNALED(status) {
-                    (None, Some(libc::WTERMSIG(status)))
-                } else {
-                    (None, None)
-                };
-                let _ = send_message(
-                    sock,
-                    &Message::Exit {
-                        v: PROTOCOL_VERSION,
-                        id,
-                        pid: r as u32,
-                        exit_code,
-                        signal,
-                        tree_exited,
-                    },
-                );
-            }
-        }
-    }
-
-    fn send_message(sock: &mut UnixStream, msg: &Message) -> std::io::Result<()> {
-        let mut line = msg.encode();
-        line.push('\n');
-        sock.write_all(line.as_bytes())
+        unsafe { libc::_exit(127) }
     }
 }
 

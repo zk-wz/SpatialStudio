@@ -10,23 +10,21 @@ pub fn exec_pipe_ready(revents: libc::c_short) -> bool {
 
 /// PATH search (execvp semantics): absolute or slash-containing argv[0] is
 /// used as-is; otherwise each PATH directory is tried.
-pub fn resolve_in_path(argv: &[String]) -> Vec<String> {
+pub fn resolve_in_path(argv: &mut [String]) {
     let cmd = &argv[0];
     if cmd.contains('/') {
-        return argv.to_vec();
+        return;
     }
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
     for dir in path.split(':') {
         let candidate = format!("{dir}/{cmd}");
-        let c = std::ffi::CString::new(candidate.clone()).unwrap_or_default();
+        let c = std::ffi::CString::new(candidate.as_str()).unwrap_or_default();
         let mode = if cfg!(unix) { 1 } else { 0 }; // X_OK on Unix; existence check elsewhere
         if unsafe { libc::access(c.as_ptr(), mode) } == 0 {
-            let mut out = argv.to_vec();
-            out[0] = candidate;
-            return out;
+            argv[0] = candidate;
+            return;
         }
     }
-    argv.to_vec()
 }
 
 /// GIDs to pass to `setgroups` for `user`: primary gid plus supplementary
@@ -195,13 +193,15 @@ mod tests {
 
     #[test]
     fn path_resolution_prefers_absolute() {
-        let out = resolve_in_path(&["/usr/bin/true".into()]);
-        assert_eq!(out, vec!["/usr/bin/true".to_string()]);
+        let mut out = ["/usr/bin/true".into()];
+        resolve_in_path(&mut out);
+        assert_eq!(out, ["/usr/bin/true"]);
     }
 
     #[test]
     fn path_resolution_keeps_argv_tail() {
-        let out = resolve_in_path(&["bash".into(), "-c".into(), "true".into()]);
+        let mut out = ["bash".into(), "-c".into(), "true".into()];
+        resolve_in_path(&mut out);
         assert_eq!(
             std::path::Path::new(&out[0])
                 .file_name()
@@ -238,14 +238,8 @@ mod tests {
                 cur = cur.add(1);
             }
         }
-        assert!(
-            strings.contains(&"HOME=/root".to_string()),
-            "{strings:?}"
-        );
-        assert!(
-            strings.contains(&"USER=root".to_string()),
-            "{strings:?}"
-        );
+        assert!(strings.contains(&"HOME=/root".to_string()), "{strings:?}");
+        assert!(strings.contains(&"USER=root".to_string()), "{strings:?}");
     }
 
     #[test]

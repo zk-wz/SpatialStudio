@@ -34,7 +34,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -67,6 +66,90 @@ internal class GuestServiceLaunch(
 ) {
     val ended: Boolean get() = exit.isCompleted
     suspend fun awaitStarted(timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) { started.await() } == true
+}
+
+/**
+ * Read one UTF-8 control stream. The extra byte is either the delimiter at the
+ * exact limit or evidence of overflow. Only a split tail ever needs to move.
+ */
+internal suspend fun readControlFrames(
+    input: InputStream,
+    message: suspend (SessionCtlMessage) -> Unit,
+    error: suspend (SessionCtlCodec.FrameError) -> Unit,
+) {
+    val bytes = ByteArray(SessionCtlCodec.MAX_LINE_BYTES + 1)
+    var used = 0
+    while (true) {
+        val count = input.read(bytes, used, bytes.size - used)
+        if (count < 0) return
+        val end = used + count
+        var start = 0
+        for (index in used until end) {
+            if (bytes[index] != '\n'.code.toByte()) continue
+            val decoded = try {
+                SessionCtlCodec.decode(bytes, start, index, expectedVersion = SessionCtlCodec.PROTOCOL_VERSION)
+            } catch (failure: SessionCtlCodec.FrameError) {
+                error(failure)
+                null
+            }
+            if (decoded != null) message(decoded)
+            start = index + 1
+        }
+        used = end - start
+        if (used == bytes.size) {
+            error(SessionCtlCodec.FrameError.Oversized())
+            return
+        }
+        if (start > 0 && used > 0) bytes.copyInto(bytes, 0, start, end)
+    }
+}
+
+private fun writeFrame(out: OutputStream, frame: ByteArray) {
+    out.write(frame)
+    out.flush()
+}
+
+internal data class PendingLaunch(
+    val exit: CompletableDeferred<LaunchOutcome> = CompletableDeferred(),
+    val started: CompletableDeferred<Boolean>? = null,
+)
+
+internal sealed interface RegisterResult {
+    data class Registered(val launchId: LaunchId, val request: PendingLaunch) : RegisterResult
+    data object NotRunning : RegisterResult
+    data class Failed(val failure: LaunchOutcome.Failed) : RegisterResult
+}
+
+/** Registration and protection start at the first possible wire write, never at serialization. */
+internal class LaunchRequests(private val maintenance: SessionMaintenanceAccess) {
+    val registry = GuestProcessRegistry()
+    val pending = ConcurrentHashMap<LaunchId, PendingLaunch>()
+
+    fun submit(out: OutputStream, msg: SessionCtlMessage.Launch, observeStart: Boolean): RegisterResult {
+        val frame = try {
+            SessionCtlCodec.encodeFrame(msg)
+        } catch (error: SessionCtlCodec.FrameError.Oversized) {
+            return RegisterResult.Failed(
+                LaunchOutcome.Failed(ErrorCode.GUEST_INIT_PROTOCOL_ERROR, error.message.orEmpty()),
+            )
+        }
+        val id = LaunchId(msg.id)
+        registry.register(id, msg.argv, retainOnWriteFailure = msg.protectOnDisconnect)
+        val request = PendingLaunch(started = if (observeStart) CompletableDeferred() else null)
+        pending[id] = request
+        if (msg.protectOnDisconnect) maintenance.protectCommand(id)
+        try {
+            writeFrame(out, frame)
+        } catch (error: IOException) {
+            // A partial write is ambiguous. Keep a protected registration for a valid late Exit.
+            pending.remove(id)
+            registry.writeFailed(id)
+            return RegisterResult.Failed(
+                LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "socket write failed: ${error.message}"),
+            )
+        }
+        return RegisterResult.Registered(id, request)
+    }
 }
 
 /**
@@ -232,18 +315,13 @@ class RuntimeSupervisor internal constructor(
     }
     private var helloDeferred: CompletableDeferred<Unit>? = null
 
-    private data class PendingLaunch(
-        val exit: CompletableDeferred<LaunchOutcome> = CompletableDeferred(),
-        val started: CompletableDeferred<Boolean>? = null,
-    )
-    private val pending = ConcurrentHashMap<LaunchId, PendingLaunch>()
-    private val processRegistry = GuestProcessRegistry()
+    private val launches = LaunchRequests(maintenance)
 
     // ---- reader -> actor events -------------------------------------------
     private sealed interface ControlEvent {
         data class Connected(val sock: LocalSocket) : ControlEvent
         data class Msg(val msg: SessionCtlMessage) : ControlEvent
-        data class ProtocolError(val detail: String) : ControlEvent
+        data class ProtocolError(val cause: SessionCtlCodec.FrameError) : ControlEvent
         data object Disconnected : ControlEvent
     }
 
@@ -573,8 +651,21 @@ class RuntimeSupervisor internal constructor(
                         guestOut = event.sock.outputStream
                     }
                     is ControlEvent.Msg -> handleMessageLocked(event.msg)
-                    is ControlEvent.ProtocolError ->
-                        sendErrLocked(ErrorCode.GUEST_INIT_PROTOCOL_ERROR.code, event.detail)
+                    is ControlEvent.ProtocolError -> {
+                        val cause = event.cause
+                        val detail = cause.message.orEmpty()
+                        sendErrLocked(cause.errorCode.code, detail)
+                        if (cause is SessionCtlCodec.FrameError.VersionMismatch && cause.hello) {
+                            StructuredLog.event(
+                                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+                                result = "error", errorCode = cause.errorCode,
+                                fields = mapOf("guestV" to cause.actual.toString(), "hostV" to SessionCtlCodec.PROTOCOL_VERSION.toString()),
+                            )
+                            failSessionLocked(cause.errorCode, detail)
+                        } else if (cause is SessionCtlCodec.FrameError.Oversized) {
+                            failSessionLocked(cause.errorCode, detail)
+                        }
+                    }
                     ControlEvent.Disconnected -> onGuestDisconnectedLocked()
                 }
             }
@@ -606,37 +697,11 @@ class RuntimeSupervisor internal constructor(
             val s = sock
             try {
                 channel.send(ControlEvent.Connected(s))
-                val reader = s.inputStream
-                // Only lines split across reads need the accumulator.
-                val buffer = ByteArrayOutputStream()
-                val chunk = ByteArray(4096)
-                while (true) {
-                    val n = reader.read(chunk)
-                    if (n < 0) break
-                    var start = 0
-                    for (i in 0 until n) {
-                        if (chunk[i] != '\n'.code.toByte()) continue
-                        val line = if (buffer.size() == 0) {
-                            String(chunk, start, i - start, Charsets.UTF_8)
-                        } else {
-                            buffer.write(chunk, start, i - start)
-                            buffer.toString("UTF-8").also { buffer.reset() }
-                        }
-                        start = i + 1
-                        val msg = try {
-                            SessionCtlCodec.decode(line)
-                        } catch (e: Exception) {
-                            channel.send(ControlEvent.ProtocolError(e.message ?: "decode failed"))
-                            null
-                        }
-                        if (msg != null) channel.send(ControlEvent.Msg(msg))
-                    }
-                    if (start < n) buffer.write(chunk, start, n - start)
-                    if (buffer.size() > SessionCtlCodec.MAX_LINE_BYTES) {
-                        channel.send(ControlEvent.ProtocolError("line exceeds 64 KiB"))
-                        buffer.reset()
-                    }
-                }
+                readControlFrames(
+                    s.inputStream,
+                    message = { channel.send(ControlEvent.Msg(it)) },
+                    error = { channel.send(ControlEvent.ProtocolError(it)) },
+                )
                 channel.send(ControlEvent.Disconnected)
             } catch (_: Exception) {
                 runCatching { channel.send(ControlEvent.Disconnected) }
@@ -649,22 +714,14 @@ class RuntimeSupervisor internal constructor(
     /** Actor thread: protocol handling with the strict handshake. */
     private fun handleMessageLocked(msg: SessionCtlMessage) {
         if (msg is SessionCtlMessage.Hello) {
-            if (msg.v != SessionCtlCodec.PROTOCOL_VERSION) {
-                StructuredLog.event(
-                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
-                    result = "error", errorCode = ErrorCode.GUEST_INIT_VERSION_MISMATCH,
-                    fields = mapOf("guestV" to msg.v.toString(), "hostV" to SessionCtlCodec.PROTOCOL_VERSION.toString()),
-                )
-                sendErrLocked(ErrorCode.GUEST_INIT_VERSION_MISMATCH.code, "protocol v${msg.v} != ${SessionCtlCodec.PROTOCOL_VERSION}")
-                failSessionLocked(ErrorCode.GUEST_INIT_VERSION_MISMATCH, "guest-init version mismatch v=${msg.v}")
-                return
-            }
             val deferred = helloDeferred
             if (deferred != null && !deferred.isCompleted) {
-                writeLineLocked(
-                    guestOut!!,
-                    SessionCtlCodec.encode(SessionCtlMessage.Ack(v = SessionCtlCodec.PROTOCOL_VERSION)),
-                )
+                try {
+                    writeFrame(guestOut!!, SessionCtlCodec.encodeFrame(SessionCtlMessage.Ack(SessionCtlCodec.PROTOCOL_VERSION)))
+                } catch (_: IOException) {
+                    failSessionLocked(ErrorCode.SESSION_START_FAILED, "guest control acknowledgement failed")
+                    return
+                }
                 StructuredLog.event(
                     LogLevel.INFO, Component.GUEST_INIT, Events.GUEST_INIT_READY,
                     result = "ok", fields = mapOf("guestInitVersion" to msg.version, "guestPid" to msg.pid.toString()),
@@ -676,10 +733,6 @@ class RuntimeSupervisor internal constructor(
             return
         }
 
-        if (msg.v != SessionCtlCodec.PROTOCOL_VERSION) {
-            sendErrLocked(ErrorCode.GUEST_INIT_VERSION_MISMATCH.code, "message protocol version mismatch")
-            return
-        }
         val deferred = helloDeferred
         if (deferred == null || !deferred.isCompleted) {
             // strict handshake: nothing but hello is accepted before ack
@@ -690,10 +743,10 @@ class RuntimeSupervisor internal constructor(
         when (msg) {
             is SessionCtlMessage.Started -> {
                 val launchId = LaunchId(msg.id)
-                when (val update = processRegistry.started(launchId, msg.pid)) {
+                when (val update = launches.registry.started(launchId, msg.pid)) {
                     GuestProcessRegistry.Update.APPLIED -> {
-                        guestsFlow.value = processRegistry.snapshot()
-                        pending[launchId]?.started?.let { started ->
+                        guestsFlow.value = launches.registry.snapshot()
+                        launches.pending[launchId]?.started?.let { started ->
                             started.complete(true)
                             StructuredLog.event(LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_SERVICE_START,
                                 launchId = launchId.raw, result = "registered")
@@ -705,16 +758,16 @@ class RuntimeSupervisor internal constructor(
             }
             is SessionCtlMessage.Exit -> {
                 val launchId = LaunchId(msg.id)
-                val update = processRegistry.exited(launchId, msg.pid)
+                val update = launches.registry.exited(launchId, msg.pid)
                 // Unknown/duplicate terminals do not complete a different request or log success.
                 if (update == GuestProcessRegistry.Update.UNKNOWN_LAUNCH) return
                 if (update != GuestProcessRegistry.Update.APPLIED) {
                     rejectProcessUpdateLocked("exit", update)
                     return
                 }
-                guestsFlow.value = processRegistry.snapshot()
+                guestsFlow.value = launches.registry.snapshot()
                 val treeConfirmed = maintenance.commandExited(launchId, msg.treeExited)
-                pending.remove(launchId)?.let { request ->
+                launches.pending.remove(launchId)?.let { request ->
                     request.started?.complete(false)
                     request.exit.complete(
                         if (treeConfirmed) LaunchOutcome.Completed(msg) else LaunchOutcome.Failed(
@@ -782,12 +835,12 @@ class RuntimeSupervisor internal constructor(
     }
 
     private fun completeAllPendingAsSessionClosedLocked() {
-        pending.entries.forEach { (id, request) ->
+        launches.pending.entries.forEach { (id, request) ->
             request.started?.complete(false)
             request.exit.complete(LaunchOutcome.SessionClosed(id))
         }
-        pending.clear()
-        processRegistry.clear()
+        launches.pending.clear()
+        launches.registry.clear()
         guestsFlow.value = emptyList()
     }
 
@@ -813,26 +866,15 @@ class RuntimeSupervisor internal constructor(
     private fun sendErrLocked(code: Int, detail: String) {
         val out = guestOut ?: return
         try {
-            writeLineLocked(
+            writeFrame(
                 out,
-                SessionCtlCodec.encode(SessionCtlMessage.Err(v = SessionCtlCodec.PROTOCOL_VERSION, code = code, detail = detail)),
+                SessionCtlCodec.encodeFrame(SessionCtlMessage.Err(v = SessionCtlCodec.PROTOCOL_VERSION, code = code, detail = detail)),
             )
         } catch (_: IOException) {
         }
     }
 
-    private fun writeLineLocked(out: OutputStream, line: String) {
-        out.write((line + "\n").toByteArray(Charsets.UTF_8))
-        out.flush()
-    }
-
     // ---- commands ----------------------------------------------------------
-
-    private sealed interface RegisterResult {
-        data class Registered(val launchId: LaunchId, val request: PendingLaunch) : RegisterResult
-        data object NotRunning : RegisterResult
-        data class Failed(val failure: LaunchOutcome.Failed) : RegisterResult
-    }
 
     suspend fun launchCommand(
         argv: List<String>,
@@ -912,31 +954,19 @@ class RuntimeSupervisor internal constructor(
                 LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "guest socket not connected"),
             )
         val launchId = Ids.newLaunchId()
-        processRegistry.register(launchId, argv, retainOnWriteFailure = protectStop)
-        val request = PendingLaunch(started = if (observeStart) CompletableDeferred() else null)
-        pending[launchId] = request
-        // A partial write is ambiguous too: retain protection until a validated Exit or session exit.
-        if (protectStop) maintenance.protectCommand(launchId)
         val msg = SessionCtlMessage.Launch(
             v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw, argv = argv,
             env = env + if (uid == com.zkwz.spatialstudio.runtime.api.GuestAccount.USER_UID) checkNotNull(sessionAccount).environment else emptyMap(),
             uid = uid, gid = if (uid == com.zkwz.spatialstudio.runtime.api.GuestAccount.USER_UID) checkNotNull(sessionAccount).gid else gid, protectOnDisconnect = protectStop,
         )
-        try {
-            writeLineLocked(out, SessionCtlCodec.encode(msg))
-        } catch (e: IOException) {
-            pending.remove(launchId)
-            processRegistry.writeFailed(launchId)
-            return RegisterResult.Failed(
-                LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "socket write failed: ${e.message}")
-            )
-        }
+        val registered = launches.submit(out, msg, observeStart)
+        if (registered !is RegisterResult.Registered) return registered
         StructuredLog.event(
             LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
             launchId = launchId.raw, result = "ok",
             fields = mapOf("argv0" to argv.firstOrNull().orEmpty()),
         )
-        return RegisterResult.Registered(launchId, request)
+        return registered
     }
 
     /**
@@ -948,12 +978,12 @@ class RuntimeSupervisor internal constructor(
     suspend fun stopLaunch(launchId: LaunchId): Boolean = gate.withLock {
         withContext(dispatcher) {
             if (machine.state != SessionState.RUNNING) return@withContext false
-            if (pending[launchId] == null) return@withContext false
+            if (launches.pending[launchId] == null) return@withContext false
             val out = guestOut ?: return@withContext false
             try {
-                writeLineLocked(
+                writeFrame(
                     out,
-                    SessionCtlCodec.encode(SessionCtlMessage.Kill(v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw)),
+                    SessionCtlCodec.encodeFrame(SessionCtlMessage.Kill(v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw)),
                 )
             } catch (e: IOException) {
                 return@withContext false
@@ -964,7 +994,7 @@ class RuntimeSupervisor internal constructor(
 
     /** Stop a supervised service and wait for its actual Exit before reusing its resources. */
     internal suspend fun stopLaunchAndAwaitExit(launchId: LaunchId): Boolean {
-        val exit = pending[launchId]?.exit ?: return true
+        val exit = launches.pending[launchId]?.exit ?: return true
         if (!stopLaunch(launchId) && !exit.isCompleted) return false
         return withTimeoutOrNull(STOP_TIMEOUT_MS) { exit.await() } is LaunchOutcome.Completed
     }
@@ -1001,7 +1031,7 @@ class RuntimeSupervisor internal constructor(
         val out = guestOut
         if (out != null) {
             try {
-                writeLineLocked(out, SessionCtlCodec.encode(SessionCtlMessage.Shutdown(v = SessionCtlCodec.PROTOCOL_VERSION)))
+                writeFrame(out, SessionCtlCodec.encodeFrame(SessionCtlMessage.Shutdown(v = SessionCtlCodec.PROTOCOL_VERSION)))
             } catch (_: IOException) {
             }
         }

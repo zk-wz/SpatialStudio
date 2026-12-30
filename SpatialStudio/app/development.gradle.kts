@@ -161,6 +161,7 @@ fun guestExecutable(task: String, crate: String, binary: String) = tasks.registe
 }
 val buildSpatialRuntime = guestExecutable("buildSpatialRuntime", "spatial-runtime", "libspatial_runtime.so")
 val buildGuestInit = guestExecutable("buildGuestInit", "guest-init", "libspatial_guestinit.so")
+buildGuestInit.configure { inputs.dir(rootProject.file("../native/crates/runtime-ipc")) }
 
 val buildXkbCommon = tasks.register<Exec>("buildXkbCommon") {
     group = "build"

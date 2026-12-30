@@ -3,46 +3,48 @@
 
 #[cfg(unix)]
 pub fn run(command: impl FnOnce()) -> ! {
-    unsafe {
-        libc::signal(libc::SIGCHLD, libc::SIG_DFL);
-        if !enable() {
-            libc::_exit(127);
-        }
-        let root = libc::fork();
-        if root < 0 {
-            libc::_exit(127);
-        }
-        if root == 0 {
-            command();
-            libc::_exit(127);
-        }
-        let mut root_code = 127;
-        loop {
-            let mut status = 0;
-            let pid = libc::waitpid(-1, &mut status, libc::__WALL);
-            if pid > 0 {
-                if pid == root {
-                    root_code = if libc::WIFEXITED(status) {
-                        libc::WEXITSTATUS(status)
-                    } else if libc::WIFSIGNALED(status) {
-                        128 + libc::WTERMSIG(status)
-                    } else {
-                        127
-                    };
-                }
-                continue;
+    if !enable() {
+        unsafe { libc::_exit(127) };
+    }
+    let root = unsafe { libc::fork() };
+    if root < 0 {
+        unsafe { libc::_exit(127) };
+    }
+    if root == 0 {
+        command();
+        unsafe { libc::_exit(127) };
+    }
+    let status = drain(Some(root));
+    unsafe { libc::_exit(status) };
+}
+
+/// Both the private supervisor and the disconnected session must wait for
+/// ECHILD, including clone children which do not signal SIGCHLD.
+#[cfg(unix)]
+pub fn drain(root: Option<i32>) -> i32 {
+    let mut root_code = 127;
+    loop {
+        let mut status = 0;
+        let pid = unsafe { libc::waitpid(-1, &mut status, libc::__WALL) };
+        if pid > 0 {
+            if Some(pid) == root {
+                root_code = if libc::WIFEXITED(status) {
+                    libc::WEXITSTATUS(status)
+                } else if libc::WIFSIGNALED(status) {
+                    128 + libc::WTERMSIG(status)
+                } else {
+                    127
+                };
             }
-            let error = std::io::Error::last_os_error().raw_os_error();
-            if error == Some(libc::EINTR) {
-                continue;
-            }
-            if error == Some(libc::ECHILD) {
-                libc::_exit(root_code);
-            }
+            continue;
+        }
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::ECHILD) => return root_code,
             // Unknown ownership: never publish a terminal or run another writer.
-            loop {
-                libc::pause();
-            }
+            _ => loop {
+                unsafe { libc::pause() };
+            },
         }
     }
 }
@@ -73,6 +75,9 @@ impl ProtectedTrees {
     }
     pub fn is_empty(&self) -> bool {
         self.live.is_empty() && !self.unconfirmed
+    }
+    pub fn unconfirmed(&self) -> bool {
+        self.unconfirmed
     }
     /// A failed command is never promoted to success; only an empty session may finish.
     pub fn can_finish_failed_session(&self, no_children: bool) -> bool {

@@ -82,6 +82,41 @@ class SessionCtlCodecTest {
     }
 
     @Test
+    fun `UTF8 byte boundary excludes only the newline`() {
+        val base = SessionCtlMessage.Kill(7, "launch-界")
+        val padding = SessionCtlCodec.MAX_LINE_BYTES - SessionCtlCodec.encode(base).toByteArray().size
+        val exact = base.copy(id = base.id + "a".repeat(padding))
+        val frame = SessionCtlCodec.encodeFrame(exact)
+        assertEquals(SessionCtlCodec.MAX_LINE_BYTES + 1, frame.size)
+        assertEquals('\n'.code.toByte(), frame.last())
+        assertEquals(exact, SessionCtlCodec.decode(frame, 0, frame.lastIndex))
+        assertEquals(exact, SessionCtlCodec.decode(SessionCtlCodec.encode(exact)))
+        val tooLong = exact.copy(id = exact.id + "x")
+        assertThrows(SessionCtlCodec.FrameError.Oversized::class.java) { SessionCtlCodec.encodeFrame(tooLong) }
+        assertThrows(SessionCtlCodec.FrameError.Oversized::class.java) {
+            SessionCtlCodec.decode(SessionCtlCodec.encode(tooLong))
+        }
+    }
+
+    @Test
+    fun `invalid UTF8 is a syntax error rather than a rewritten launch id`() {
+        val bytes = """{"type":"kill","id":"x","v":7}""".toByteArray()
+        bytes[bytes.indexOf('x'.code.toByte())] = 0xff.toByte()
+        assertThrows(SessionCtlCodec.FrameError.Invalid::class.java) {
+            SessionCtlCodec.decode(bytes, 0, bytes.size)
+        }
+    }
+
+    @Test
+    fun `quoted fractional and wrapping versions never become current`() {
+        for (v in listOf("\"7\"", "7.0", "7.9", "7e0", "4294967303", "null", "true")) {
+            assertThrows(SessionCtlCodec.FrameError.Invalid::class.java) {
+                SessionCtlCodec.decode("""{"type":"ack","v":$v}""")
+            }
+        }
+    }
+
+    @Test
     fun `garbage rejected`() {
         assertThrows(IllegalArgumentException::class.java) { SessionCtlCodec.decode("{not json") }
     }
@@ -93,7 +128,7 @@ class SessionCtlCodecTest {
         }
     }
 
-    // --- Golden fixtures shared with the Rust mirrors. ---
+    // --- Golden fixtures shared with both Rust endpoints. ---
     // Module working dir = SpatialStudio/runtime-supervisor-api.
     private fun fixture(name: String): String =
         File("../../protocol/golden", name).readText().trim()

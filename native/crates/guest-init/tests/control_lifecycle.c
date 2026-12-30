@@ -9,6 +9,7 @@
 #include <linux/filter.h>
 #include <stddef.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sched.h>
 #include <unistd.h>
@@ -53,12 +54,73 @@ static void read_type(FILE*f,const char*type,char *line) {
  do { require(fgets(line,4096,f)!=NULL,"protocol read"); } while(!strstr(line,token));
 }
 static int pid_from(char*line) { char *p=strstr(line,"\"pid\":");require(p!=NULL,"pid field");int pid=atoi(p+6);require(pid>0,"positive pid");return pid; }
+
+static void next_reply(FILE *f, char *line, const char *type, const char *field) {
+ char token[64];
+ snprintf(token,sizeof(token),"\"type\":\"%s\"",type);
+ require(fgets(line,4096,f)!=NULL && strstr(line,token) && strstr(line,field),"ordered control reply");
+}
+
+// The runtime asks about this exact thread's kernel count and only waits 100 ms.
+static void query_filters(const char *path) {
+ char text[256];unsigned count=0;int found=0;
+ FILE *status=fopen("/proc/thread-self/status","r");
+ require(status!=NULL,"thread status");
+ while(fgets(text,sizeof(text),status)) {
+  if(sscanf(text,"Seccomp_filters: %u",&count)==1) { found=1;break; }
+ }
+ fclose(status);require(found,"kernel filter count");
+ int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+ require(fd>=0,"filter socket");
+ struct sockaddr_un local={.sun_family=AF_UNIX}, remote={.sun_family=AF_UNIX};
+ const char prefix[]="\0srt-fc:";
+ unsigned tid=(unsigned)syscall(SYS_gettid);
+ memcpy(local.sun_path,prefix,sizeof(prefix)-1);
+ memcpy(local.sun_path+sizeof(prefix)-1,&tid,sizeof(tid));
+ require(bind(fd,(void*)&local,offsetof(struct sockaddr_un,sun_path)+sizeof(prefix)-1+sizeof(tid))==0,"filter bind");
+ strcpy(remote.sun_path,path);
+ require(connect(fd,(void*)&remote,sizeof(remote))==0,"filter connect");
+ struct pollfd reply={.fd=fd,.events=POLLIN};
+ require(poll(&reply,1,100)==1,"thread filter deadline during TERM");
+ unsigned actual;
+ require(read(fd,&actual,sizeof(actual))==sizeof(actual)&&actual==count,"thread filter response");
+ close(fd);
+}
+
+// Synchronize with the actual signal rather than sleeping to guess when TERM was sent.
+static int term_worker(const char *ready, const char *done, int with_descendant) {
+ sigset_t mask;
+ sigemptyset(&mask);sigaddset(&mask,SIGTERM);
+ require(sigprocmask(SIG_BLOCK,&mask,NULL)==0,"block TERM");
+ pid_t child=0;
+ if(with_descendant) {
+  child=fork();require(child>=0,"same-group descendant fork");
+  if(!child) {
+   FILE *pid=fopen(done,"w");require(pid!=NULL,"record descendant pid");
+   fprintf(pid,"%d\n",getpid());require(fclose(pid)==0,"publish descendant pid");
+  }
+ }
+ if(!child)touch(ready);
+ int signal_number;
+ require(sigwait(&mask,&signal_number)==0&&signal_number==SIGTERM,"wait for TERM");
+ if(child)return 42;
+ if(!with_descendant)touch(done);
+ for(;;)pause();
+}
+
+static void wait_gone(pid_t pid) {
+ long long end=now()+4000;
+ while(kill(pid,0)==0 && now()<end)usleep(10000);
+ require(kill(pid,0)==-1 && errno==ESRCH,"whole group terminated and reaped");
+}
+
 static void launch(FILE*f,const char*self,const char*ready,const char*done,int tree,int protected) {
  fprintf(f,"{\"v\":7,\"type\":\"launch\",\"id\":\"launch-main\",\"argv\":[\"%s\",\"--worker\",\"%s\",\"%s\",\"%d\"],\"env\":{},\"protect_on_disconnect\":%s}\n",self,ready,done,tree,protected?"true":"false");
 }
 static int clone_writer(void *path) {usleep(1000000);touch(path);return 0;}
 int main(int argc,char **argv) {
  if(argc==5&&!strcmp(argv[1],"--worker")) {
+  if(atoi(argv[4])==6||atoi(argv[4])==7)return term_worker(argv[2],argv[3],atoi(argv[4])==7);
   if(atoi(argv[4])==5) {
    // A child of the protected wrapper which does not deliver SIGCHLD on exit.
    char *stack=malloc(65536);require(stack!=NULL,"clone stack");
@@ -76,7 +138,7 @@ int main(int argc,char **argv) {
   touch(argv[2]);usleep(atoi(argv[4])==4?2000000:1000000);touch(argv[3]);return 0;
  }
  require(argc==4,"args: guest-init self tmpdir");require(prctl(PR_SET_CHILD_SUBREAPER,1,0,0,0)==0,"test subreaper");
- for(int mode=0;mode<20;mode++) {
+ for(int mode=0;mode<25;mode++) {
   char sockpath[108],ready[256],done[256],otherready[256],otherdone[256];
   snprintf(sockpath,sizeof(sockpath),"%s/control.sock",argv[3]);snprintf(ready,sizeof(ready),"%s/ready",argv[3]);snprintf(done,sizeof(done),"%s/done",argv[3]);snprintf(otherready,sizeof(otherready),"%s/other-ready",argv[3]);snprintf(otherdone,sizeof(otherdone),"%s/other-done",argv[3]);
   unlink(sockpath);unlink(ready);unlink(done);unlink(otherready);unlink(otherdone);
@@ -84,7 +146,57 @@ int main(int argc,char **argv) {
   waitfile(sockpath);int fd=socket(AF_UNIX,SOCK_STREAM,0);require(fd>=0,"socket");struct sockaddr_un a={.sun_family=AF_UNIX};strcpy(a.sun_path,sockpath);require(connect(fd,(void*)&a,sizeof(a))==0,"connect");
   struct timeval tv={.tv_sec=6};setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));FILE*f=fdopen(fd,"r+");require(f!=NULL,"fdopen");setbuf(f,NULL);char line[4096];read_type(f,"hello",line);require(strstr(line,"\"v\":7")!=NULL,"v7 hello");fprintf(f,"{\"v\":7,\"type\":\"ack\"}\n");
   long long start=now();
-  if(mode>=18) {
+  if(mode==23||mode==24) {
+   char oversized[65537+64];
+   memset(oversized,' ',65537);
+   const char *rest=mode==23?"":"\n{\"v\":7,\"type\":\"shutdown\"}\n";
+   strcpy(oversized+65537,rest);
+   size_t bytes=65537+strlen(rest);
+   require(fwrite(oversized,1,bytes,f)==bytes,"overlong frame write");
+   next_reply(f,line,"err","\"code\":4009");
+   require(fgets(line,sizeof(line),f)==NULL && feof(f),"overlong frame closes control");
+   fclose(f);
+  } else if(mode>=20) {
+   launch(f,argv[2],ready,done,mode==21?7:6,0);
+   next_reply(f,line,"started","\"id\":\"launch-main\"");
+   wrapper=pid_from(line);waitfile(ready);
+   pid_t descendant=-1;
+   if(mode==21) {
+    FILE *pid=fopen(done,"r");
+    require(pid&&fscanf(pid,"%d",&descendant)==1&&descendant>0,"read descendant pid");
+    fclose(pid);
+    require(getpgid(descendant)==wrapper,"descendant belongs to launch group");
+   }
+   long long sent=now();
+   if(mode==22)fprintf(f,"{\"v\":7,\"type\":\"shutdown\"}\n");
+   else fprintf(f,"{\"v\":7,\"type\":\"kill\",\"id\":\"launch-main\"}\n");
+   if(mode==21) {
+    next_reply(f,line,"exit","\"id\":\"launch-main\"");
+    require(pid_from(line)==wrapper&&strstr(line,"\"exit_code\":42")&&strstr(line,"\"tree_exited\":false"),"root status retained before descendant exit");
+    require(kill(descendant,0)==0,"same-group descendant still in grace");
+   } else waitfile(done);
+   query_filters(sockpath);
+   if(mode==22) {
+    int gs=reap(guest);guest=-1;
+    require(WIFEXITED(gs)&&WEXITSTATUS(gs)==0,"shutdown completed");
+    require(fgets(line,sizeof(line),f)==NULL&&feof(f),"shutdown sends no exit");
+   } else {
+    fprintf(f,"{\"v\":7,\"type\":\"kill\",\"id\":\"launch-main\"}\n");
+    fprintf(f,"{\"v\":7,\"type\":\"launch\",\"id\":\"short\",\"argv\":[\"/bin/true\"],\"protect_on_disconnect\":true}\n");
+    next_reply(f,line,"started","\"id\":\"short\"");
+    next_reply(f,line,"exit","\"id\":\"short\"");
+    require(strstr(line,"\"exit_code\":0")&&strstr(line,"\"tree_exited\":true"),"independent protected tree completes during TERM");
+    require(now()-sent<1800,"no blocked control loop during TERM");
+    if(mode==20) {
+     next_reply(f,line,"exit","\"id\":\"launch-main\"");
+     require(pid_from(line)==wrapper&&strstr(line,"\"signal\":9"),"TERM-resistant root killed");
+    } else wait_gone(descendant);
+    fprintf(f,"{\"v\":7,\"type\":\"kill\",\"id\":\"launch-main\"}\n{\"v\":6,\"type\":\"shutdown\"}\n");
+    next_reply(f,line,"err","\"code\":4011");
+   }
+   require(now()-sent>=1900,"grace was not shortened");
+   wait_gone(wrapper);wrapper=-1;fclose(f);
+  } else if(mode>=18) {
    launch(f,argv[2],ready,done,1,0);
    read_type(f,"exit",line);
    waitfile(ready);
@@ -99,7 +211,21 @@ int main(int argc,char **argv) {
    else launch(f,argv[2],ready,done,0,1);
    read_type(f,"exit",line);require(strstr(line,"\"exit_code\":127")&&strstr(line,"\"tree_exited\":true"),"preparation failure terminal");require(access(ready,F_OK)!=0,"failure did not execute writer");fclose(f);
   } else if(mode==8||mode==9) {
-   if(mode==8) { fprintf(f,"{\"v\":7,\"type\":\"launch\",\"id\":\"l\",\"argv\":[\"%s\"],\"protect_on_disconnect\":\"true\"}\n",argv[2]);read_type(f,"err",line);fprintf(f,"{\"v\":6,\"type\":\"shutdown\"}\n");read_type(f,"err",line); }
+   if(mode==8) {
+    fprintf(f,"{\"v\":7,\"type\":\"launch\",\"id\":\"l\",\"argv\":[\"%s\"],\"protect_on_disconnect\":\"true\"}\n",argv[2]);
+    next_reply(f,line,"err","\"code\":4009");
+    next_reply(f,line,"exit","\"id\":\"l\"");
+    require(strstr(line,"\"pid\":0")&&strstr(line,"\"exit_code\":127")&&strstr(line,"\"tree_exited\":true"),"invalid launch settled without a fork");
+    fprintf(f,"{\"v\":6,\"type\":\"launch\",\"id\":\"l\",\"argv\":null}\n{\"v\":\"7\",\"type\":\"shutdown\"}\n{\n");
+    next_reply(f,line,"err","\"code\":4011");
+    next_reply(f,line,"err","\"code\":4009");
+    next_reply(f,line,"err","\"code\":4009");
+    fprintf(f,"{\"v\":7,\"type\":\"launch\",\"id\":\"paired\",\"argv\":[\"/bin/true\"],\"gid\":1000}\n");
+    next_reply(f,line,"err","\"code\":4009");
+    next_reply(f,line,"exit","\"id\":\"paired\"");
+    require(strstr(line,"\"pid\":0")&&strstr(line,"\"exit_code\":127"),"unpaired identity terminal");
+    fprintf(f,"{\"v\":6,\"type\":\"shutdown\"}\n");next_reply(f,line,"err","\"code\":4011");
+   }
    else fprintf(f,"{\"v\":7,\"type\":\"launch\",\"id\":\"partial");
    fclose(f);require(access(ready,F_OK)!=0,"invalid/partial frame did not launch");
   } else {
@@ -163,5 +289,5 @@ int main(int argc,char **argv) {
   printf("PASS lifecycle case %d (%lld ms)\n",mode,now()-start);fflush(stdout);
   unlink(sockpath);unlink(ready);unlink(done);unlink(otherready);unlink(otherdone);
  }
- puts("PASS 20 production guest-init lifecycle cases");return 0;
+ puts("PASS 25 production guest-init lifecycle cases");return 0;
 }
