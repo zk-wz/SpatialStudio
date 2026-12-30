@@ -29,16 +29,4 @@ mod window;
 pub use backend_impl::{DrainState, EglBackend, FrameStats, RenderBackend, RenderError};
 pub use egl::{AndroidEgl, EglInfo, EglInitError};
 pub use tree::{popup_surface_offset, TreeRenderRequest, TreeSurface, WindowEdgeFade};
-
-/// Debug-only single-pixel readback (smoke pixel evidence).
-///
-/// # Safety
-///
-/// The shared EGL context must be current on the calling thread with the
-/// window surface bound (the compositor thread after
-/// `RenderBackend::readback_hash`).
-pub unsafe fn readback_probe_pixel(x: i32, y: i32) -> Option<[u8; 4]> {
-    // SAFETY: caller contract above
-    unsafe { crate::readback::readback_pixel(x, y) }
-}
-pub use window::{GenerationGuard, SurfaceHandle, TargetError, WindowTarget};
+pub use window::{SurfaceHandle, TargetError, WindowTarget};

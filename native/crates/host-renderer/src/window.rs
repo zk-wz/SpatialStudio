@@ -1,6 +1,4 @@
-//! Per-window render target: ANativeWindow (from the Android `Surface`) +
-//! EGLSurface, with a generation counter making attach/detach idempotent and
-//! dropping stale callbacks safely.
+//! Pair an Android native window with its EGLSurface and exact detach token.
 
 use std::ffi::c_void;
 
@@ -21,8 +19,6 @@ pub struct SurfaceHandle(pub u64);
 pub enum TargetError {
     #[error("EGLSurface creation failed: {0}")]
     Surface(#[from] smithay::backend::egl::EGLError),
-    #[error("surface handle mismatch (stale detach callback)")]
-    StaleHandle,
     #[error("set_buffers_geometry failed: {0}")]
     Geometry(String),
 }
@@ -33,7 +29,6 @@ pub enum TargetError {
 pub struct WindowTarget {
     surface: EGLSurface,
     _native: NativeWindow,
-    generation: u64,
     handle: SurfaceHandle,
     width: i32,
     height: i32,
@@ -75,7 +70,6 @@ impl WindowTarget {
         Ok(WindowTarget {
             surface,
             _native: native,
-            generation: 1,
             handle,
             width,
             height,
@@ -89,10 +83,6 @@ impl WindowTarget {
 
     pub fn handle(&self) -> SurfaceHandle {
         self.handle
-    }
-
-    pub fn generation(&self) -> u64 {
-        self.generation
     }
 
     pub fn width(&self) -> i32 {
@@ -116,24 +106,6 @@ impl WindowTarget {
             .map_err(|e| TargetError::Geometry(e.to_string()))?;
         self.width = width;
         self.height = height;
-        self.generation = self.generation.wrapping_add(1);
         Ok(())
-    }
-}
-
-/// Guard used by the compositor to verify a detach callback belongs to the
-/// currently attached surface generation.
-#[derive(Debug, Clone, Copy)]
-pub struct GenerationGuard {
-    pub handle: SurfaceHandle,
-    pub generation: u64,
-}
-
-impl WindowTarget {
-    pub fn guard(&self) -> GenerationGuard {
-        GenerationGuard {
-            handle: self.handle,
-            generation: self.generation,
-        }
     }
 }

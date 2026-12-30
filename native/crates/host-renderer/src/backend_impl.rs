@@ -141,10 +141,6 @@ pub trait RenderBackend {
     /// Validate a dmabuf against the L1 set (structure + mmap feasibility).
     fn test_map_dmabuf(&mut self, buffer: &Dmabuf) -> Result<(), RenderError>;
 
-    /// Debug-only pixel hash of the window's current framebuffer (FNV-1a over
-    /// the full RGBA readback). `None` when disabled or no surface attached.
-    fn readback_hash(&mut self, window_id: &WindowId) -> Option<u64>;
-
     /// Request a one-shot pre-swap readback on the NEXT render of `window_id`
     /// (the only point where the framebuffer is guaranteed fresh: the draw
     /// just happened and the swap has not queued the buffer yet). Emits the
@@ -1162,26 +1158,6 @@ impl RenderBackend for EglBackend {
         let texture = self.egl.renderer.import_dmabuf(buffer, None)?;
         drop(texture);
         Ok(())
-    }
-
-    fn readback_hash(&mut self, window_id: &WindowId) -> Option<u64> {
-        if !self.readback_enabled {
-            return None;
-        }
-        {
-            let target = self.targets.get_mut(window_id)?;
-            let surface = target.egl_surface();
-            // SAFETY: compositor thread, same-thread surface
-            unsafe {
-                self.egl.context().make_current_with_surface(surface).ok()?;
-            }
-        }
-        let (w, h) = {
-            let target = self.targets.get(window_id)?;
-            (target.width(), target.height())
-        };
-        // SAFETY: context current (made so above); read happens before any swap
-        unsafe { readback::readback_hash(w, h) }
     }
 
     fn request_readback(&mut self, window_id: &WindowId) {
