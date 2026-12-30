@@ -11,6 +11,7 @@
 - [1.3.0 目录与应用安装](../plans/distribution/APP-CENTER-OTA-PLAN.md)已在本地完成 Debug 构建。公开目录于 2026-12-26 更新至 WPS 修订 3，12 月 27 日更新至 [ChatGPT 26.1218.51550-1](../plans/distribution/APP-CENTER-OTA-PLAN.md#chatgpt-语音切窗)。目录回读通过，用户已复验 [ChatGPT 语音切窗](../evidence/development/chatgpt.md#语音通话切换窗口)。WPS 弹窗待真机复验。
 - [应用中心 OTA](../design/platform/APP-CENTER-OTA.md) 的 1.2.0 目录来自 1.1.2，服务目标为 1.2。已回读 23 个入口、21 个归档，条件请求返回 304。1.1.2 原目录未变。默认、1.0、1.1、1.1.1 目录不提供微信，已安装数据不因目录更新而移除。
 - 会话和图形链见[四层架构](../design/ARCHITECTURE.md)。Rust SRT 沿用既有 Linux 环境和主目录。[真机复查](../evidence/runtime/session.md#rust-srt-历史故障复查)覆盖派生、信号、文件身份、会话通信与 Debug 原位升级后的无窗会话；[同机对照](../evidence/runtime/session.md#rust-srt-路径性能对照)显示部分路径操作耗时降低，不代表图形应用或长期稳定性验收。早期 PRoot 数据只用于历史对照。
+- 2026-12-30，[原生服务迁移后的本地 Debug](../evidence/runtime/native-handoff.md)已保留数据安装。头显验证了受限下载与关停并发、输入法、图像恢复、共享空间交互和同一客户端逐窗关闭；同机首次编辑就绪中位数从 402 ms 降至 139 ms。暂无有效 App FPS 样本，不代表正式版性能。
 
 ## 最近结果与下一步
 

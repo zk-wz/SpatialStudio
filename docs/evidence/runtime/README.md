@@ -27,6 +27,14 @@
 - [Rust SRT 历史故障复查](session.md#rust-srt-历史故障复查)
 - [Rust SRT 路径性能对照](session.md#rust-srt-路径性能对照)
 
+## [Rust 迁移后的运行时与窗口交接](native-handoff.md)
+
+- [会话与包管理](native-handoff.md#会话与包管理)
+- [两版 Rust SRT 同机对照](native-handoff.md#两版-rust-srt-同机对照)
+- [输入法、媒体与图像](native-handoff.md#输入法媒体与图像)
+- [窗口、输入与 GPU](native-handoff.md#窗口输入与-gpu)
+- [小文件解包对照](native-handoff.md#小文件解包对照)
+
 ## [硬链接、并发、信号与退出](filesystem.md)
 
 - [Spatial Runtime 硬链接并发](filesystem.md#spatial-runtime-硬链接并发)
