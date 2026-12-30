@@ -13,4 +13,6 @@ android {
     }
 }
 
+if (file("development.gradle.kts").isFile) apply(from = "development.gradle.kts")
+
 dependencies { testImplementation(libs.junit) }
