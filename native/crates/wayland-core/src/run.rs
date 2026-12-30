@@ -113,6 +113,10 @@ fn setup_dmabuf(
         // The legacy v3 path is the pre-feedback protocol every compositor
         // used for years; revisit feedback_v1 when the crash is understood.
         dmabuf_state.create_global::<CoreState>(&dh, formats);
+        #[cfg(target_os = "android")]
+        if report.native_fence_sync {
+            crate::image_allocator::advertise(dh);
+        }
         report.dmabuf_global_advertised = true;
         info!(
             name: "dmabuf_global_ready",

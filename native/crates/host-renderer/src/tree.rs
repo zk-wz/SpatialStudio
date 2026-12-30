@@ -26,7 +26,7 @@ use smithay::backend::renderer::element::surface::WaylandSurfaceTexture;
 use smithay::backend::renderer::element::{Element, Kind};
 use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture};
 use smithay::backend::renderer::sync::SyncPoint;
-use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
+use smithay::backend::renderer::utils::{Buffer, RendererSurfaceStateUserData};
 use smithay::backend::renderer::{
     buffer_type, Bind, DebugFlags, ImportDma, ImportDmaWl, ImportMem, ImportMemWl, Renderer,
     RendererSuper, Texture as TextureTrait, TextureFilter,
@@ -92,15 +92,23 @@ impl UploadHistory {
     }
 }
 
-/// A whole-window copy, not a lease on the client's mutable wl_buffer. The
-/// strong texture reference prevents re-use by Image::can_write even after swap.
-pub(crate) struct CopiedLayer {
+/// The last published picture can be a transfer slot or the producer's
+/// original texture. Only the latter must also keep wl_buffer.release pending.
+pub(crate) struct DirectLayer {
     pub texture: GlesTexture,
+    pub(crate) source: Rectangle<f64, BufferCoord>,
+    pub(crate) destination: Rectangle<i32, Physical>,
     pub(crate) key: ObjectId,
+    pub(crate) lease: Option<Buffer>,
 }
 
-impl CopiedLayer {
+impl DirectLayer {
     pub(crate) fn read_by(&self, cache: &mut L1TextureCache, fence: Option<&SyncPoint>) {
+        #[cfg(target_os = "android")]
+        if let Some(buffer) = &self.lease {
+            cache.images.sampled(buffer, fence);
+            return;
+        }
         cache.set_read(&self.key, &self.texture, fence);
     }
 }
@@ -112,6 +120,8 @@ pub struct L1TextureCache {
     next_buffer_id: u64,
     #[cfg(target_os = "android")]
     transfers: crate::transfer::Queue,
+    #[cfg(target_os = "android")]
+    pub(crate) images: crate::shared::Images,
 }
 
 impl std::fmt::Debug for L1TextureCache {
@@ -164,6 +174,8 @@ impl L1TextureCache {
             next_buffer_id: 0,
             #[cfg(target_os = "android")]
             transfers: Default::default(),
+            #[cfg(target_os = "android")]
+            images: Default::default(),
         }
     }
 
@@ -231,6 +243,10 @@ impl L1TextureCache {
     }
 
     pub fn remove(&mut self, key: &ObjectId) -> bool {
+        #[cfg(target_os = "android")]
+        if self.images.remove(key) {
+            return true;
+        }
         let removed = self.map.remove(key).is_some();
         if removed {
             self.order.retain(|id| id != key);
@@ -272,7 +288,7 @@ impl TreeUploadStats {
 /// cache generation, which must change when a transfer device is retired.
 #[derive(Debug)]
 pub struct L1ImportRenderer<'a> {
-    inner: &'a mut GlesRenderer,
+    pub(super) inner: &'a mut GlesRenderer,
     cache: &'a mut L1TextureCache,
     l2_formats: &'a [FormatInfo],
     egl_display: EGLDisplay,
@@ -282,8 +298,9 @@ pub struct L1ImportRenderer<'a> {
     #[cfg(target_os = "android")]
     attachment: &'a std::sync::Arc<()>,
     #[cfg(target_os = "android")]
-    source: Option<smithay::backend::renderer::utils::Buffer>,
-    /// Only a copy made by this import pass can replace a tree draw.
+    source: Option<Buffer>,
+    /// A transfer must have refreshed the texture in this pass. A shared
+    /// image instead has an immutable binding and a fresh Smithay lease.
     copied_texture: Option<u32>,
 }
 
@@ -292,28 +309,42 @@ impl<'a> L1ImportRenderer<'a> {
         self.stats.deferred
     }
 
-    pub(crate) fn single_copy(
+    pub(crate) fn single_layer(
         &self,
         elements: &[WaylandSurfaceRenderElement<Self>],
         scale: f64,
         output: Rectangle<i32, Physical>,
-    ) -> Option<CopiedLayer> {
-        let id = self.copied_texture?;
+    ) -> Option<DirectLayer> {
         let [element] = elements else { return None };
         let WaylandSurfaceTexture::Texture(texture) = element.texture() else {
             return None;
         };
-        if texture.tex_id() != id
-            || element.transform() != Transform::Normal
+        let key = element.buffer().id();
+        #[cfg(target_os = "android")]
+        let shared = self.cache.images.texture(&key).is_some_and(|t| t.tex_id() == texture.tex_id());
+        #[cfg(not(target_os = "android"))]
+        let shared = false;
+        let source = element.src();
+        let destination = element.geometry(scale.into());
+        // A shared image is already the immutable source. Retain the exact
+        // viewporter crop and location, even if part lies outside the target.
+        // Transfer slots retain the original full-window eligibility rule.
+        if element.transform() != Transform::Normal
             || element.alpha() != 1.0
-            || element.geometry(scale.into()) != output
-            || element.src() != Rectangle::from_size(texture.size()).to_f64()
+            || destination.intersection(output).is_none()
+            || (!shared
+                && (self.copied_texture != Some(texture.tex_id())
+                    || destination != output
+                    || source != Rectangle::from_size(texture.size()).to_f64()))
         {
             return None;
         }
-        Some(CopiedLayer {
+        Some(DirectLayer {
             texture: texture.clone(),
-            key: element.buffer().id(),
+            source,
+            destination,
+            key,
+            lease: shared.then(|| element.buffer().clone()),
         })
     }
 
@@ -337,7 +368,12 @@ impl<'a> L1ImportRenderer<'a> {
     ) {
         for element in elements {
             if let WaylandSurfaceTexture::Texture(texture) = element.texture() {
-                self.cache.set_read(&element.buffer().id(), texture, fence);
+                let key = element.buffer().id();
+                if self.cache.images.texture(&key).is_some_and(|t| t.tex_id() == texture.tex_id()) {
+                    self.cache.images.sampled(element.buffer(), fence);
+                } else {
+                    self.cache.set_read(&key, texture, fence);
+                }
             }
         }
     }
@@ -574,6 +610,33 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                     .or_else(|e| self.stats.defer_import("dmabuf_import_failed", e));
             }
         };
+        #[cfg(target_os = "android")]
+        if let Some(texture) = self.cache.images.texture(&buffer.id()) {
+            UploadHistory::invalidate(surface);
+            let start = std::time::Instant::now();
+            let acquire = acquire_wait(self.egl_display, dmabuf, self.native_fence_sync);
+            let mode = if acquire.mode == AcquireMode::EglWaitSync {
+                "shared_image"
+            } else {
+                // A pre-bound texture cannot rely on a fresh EGL import to
+                // synchronize it. Keep the previous frame on an uncertain wait.
+                let context = linear::L1BufferContext {
+                    window_id: self.window_id,
+                    buffer_id: u64::from(buffer.id().protocol_id()),
+                };
+                let fence = linear::wait_fence(dmabuf, context);
+                if !fence.ready() {
+                    return self.stats.defer_import(fence.result, GlesError::MappingError);
+                }
+                "shared_image_poll"
+            };
+            self.stats.l1_timings.fence_wait_us += start.elapsed().as_micros() as u64;
+            if self.stats.path.is_none() {
+                self.stats.path = Some(BufferPath::L2);
+                self.stats.acquire_mode = Some(mode);
+            }
+            return Ok(texture.clone());
+        }
         let format = FormatInfo::new(
             dmabuf.format().code as u32,
             u64::from(dmabuf.format().modifier),

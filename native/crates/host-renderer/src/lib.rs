@@ -21,6 +21,8 @@ pub use feather::{acquire_java_mask, FeatherBuffer, FeatherSample};
 mod lifetime;
 mod linear;
 mod readback;
+#[cfg(target_os = "android")]
+mod shared;
 mod sync_wait;
 #[cfg(target_os = "android")]
 mod transfer;

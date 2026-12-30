@@ -48,7 +48,7 @@ pub(crate) struct L1BufferContext<'a> {
 /// Product bounds for the L1 mapper (1920x1080 budget headroom).
 const MAX_WIDTH: u32 = 8192;
 const MAX_HEIGHT: u32 = 8192;
-const MAX_MAPPED_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_MAPPED_BYTES: u64 = 512 * 1024 * 1024;
 
 /// DRM_FORMAT_ARGB8888 / XRGB8888 / ABGR8888 / XBGR8888 (LE 'AR24'/'XR24'/
 /// 'AB24'/'XB24').
@@ -146,7 +146,16 @@ pub fn validate_layout(dmabuf: &Dmabuf) -> Result<L1Layout, RenderError> {
             dmabuf.num_planes()
         )));
     }
-    let fourcc = dmabuf.format().code as u32;
+    plane_layout(
+        dmabuf.width(), dmabuf.height(), dmabuf.format().code as u32,
+        u64::from(dmabuf.format().modifier), dmabuf.strides().next().unwrap_or(0),
+        dmabuf.offsets().next().unwrap_or(0),
+    )
+}
+
+pub(crate) fn plane_layout(
+    width: u32, height: u32, fourcc: u32, modifier: u64, stride: u32, offset: u32,
+) -> Result<L1Layout, RenderError> {
     if fourcc != FOURCC_ARGB8888
         && fourcc != FOURCC_XRGB8888
         && fourcc != FOURCC_ABGR8888
@@ -156,21 +165,16 @@ pub fn validate_layout(dmabuf: &Dmabuf) -> Result<L1Layout, RenderError> {
             "L1 fourcc 0x{fourcc:08x} not in {{ARGB, XRGB, ABGR, XBGR}}"
         )));
     }
-    let modifier = u64::from(dmabuf.format().modifier);
     if modifier != 0 {
         return Err(RenderError::Dmabuf(format!(
             "L1 modifier {modifier:#x} != DRM_FORMAT_MOD_LINEAR"
         )));
     }
-    let width = dmabuf.width();
-    let height = dmabuf.height();
     if width == 0 || height == 0 || width > MAX_WIDTH || height > MAX_HEIGHT {
         return Err(RenderError::Dmabuf(format!(
             "L1 size {width}x{height} out of bounds"
         )));
     }
-    let stride = dmabuf.strides().next().unwrap_or(0);
-    let offset = dmabuf.offsets().next().unwrap_or(0);
     if stride < width * 4 {
         return Err(RenderError::Dmabuf(format!(
             "L1 stride {stride} < width*4 ({})",

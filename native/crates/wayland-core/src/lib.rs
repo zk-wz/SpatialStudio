@@ -17,6 +17,8 @@ mod config;
 mod control;
 mod dnd;
 mod handlers;
+#[cfg(target_os = "android")]
+mod image_allocator;
 mod input;
 mod metadata_updates;
 mod peer_process;

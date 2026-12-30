@@ -8,11 +8,10 @@ use std::time::Instant;
 
 use ash::vk;
 use ndk::hardware_buffer::{HardwareBuffer, HardwareBufferDesc, HardwareBufferUsage};
-use ndk::hardware_buffer_format::HardwareBufferFormat;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::ffi::egl::types::EGLDisplay;
-use smithay::backend::renderer::gles::{ffi, GlesError, GlesRenderer, GlesTexture};
+use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture};
 use smithay::backend::renderer::sync::SyncPoint;
 use smithay::backend::renderer::utils::Buffer;
 use smithay::backend::renderer::ContextId;
@@ -83,22 +82,8 @@ impl Queue {
             })
             .as_ref()?;
         let code = Fourcc::try_from(layout.fourcc).ok()?;
-        let opaque = matches!(code, Fourcc::Xrgb8888 | Fourcc::Xbgr8888);
-        // HAL_PIXEL_FORMAT_BGRA_8888 is optional. Slot::new verifies the
-        // actual Vulkan format rather than assuming a channel swizzle.
-        let (hal, vk, gl) = if matches!(code, Fourcc::Argb8888 | Fourcc::Xrgb8888) {
-            (
-                HardwareBufferFormat::from(5),
-                vk::Format::B8G8R8A8_UNORM,
-                ffi::BGRA_EXT,
-            )
-        } else {
-            (
-                HardwareBufferFormat::R8G8B8A8_UNORM,
-                vk::Format::R8G8B8A8_UNORM,
-                ffi::RGBA8,
-            )
-        };
+        // Slot::new also verifies the device's actual Vulkan format.
+        let (hal, vk, gl, opaque) = crate::hardware::pixel_format(code);
         let buffer = HardwareBuffer::allocate(HardwareBufferDesc {
             width: layout.width,
             height: layout.height,

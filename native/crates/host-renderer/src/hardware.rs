@@ -4,11 +4,24 @@ use std::ffi::{c_char, c_void};
 use std::sync::Arc;
 
 use ndk::hardware_buffer::HardwareBuffer;
+use ndk::hardware_buffer_format::HardwareBufferFormat;
+use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::{display::EGLDisplayHandle, ffi::egl};
 use smithay::backend::renderer::gles::{ffi as gl, GlesRenderer, GlesTexture};
 use smithay::utils::{Buffer, Size};
 
 use crate::RenderError;
+
+/// Both Android paths sample the same channel order. HAL BGRA (5) is
+/// optional; never substitute RGBA for it or swizzle a premultiplied image.
+pub(super) fn pixel_format(code: Fourcc) -> (HardwareBufferFormat, ash::vk::Format, u32, bool) {
+    let opaque = matches!(code, Fourcc::Xrgb8888 | Fourcc::Xbgr8888);
+    if matches!(code, Fourcc::Argb8888 | Fourcc::Xrgb8888) {
+        (HardwareBufferFormat::from(5), ash::vk::Format::B8G8R8A8_UNORM, gl::BGRA_EXT, opaque)
+    } else {
+        (HardwareBufferFormat::R8G8B8A8_UNORM, ash::vk::Format::R8G8B8A8_UNORM, gl::RGBA8, opaque)
+    }
+}
 
 #[link(name = "EGL")]
 extern "C" {

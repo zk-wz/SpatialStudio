@@ -1,5 +1,5 @@
-//! The host EGL backend. A single full-window L1 transfer can be sampled
-//! directly in the final blit. Other trees are composed into a window FBO.
+//! The host EGL backend. One transfer or shared image with its exact view can
+//! be sampled in the final blit. Other trees are composed into a window FBO.
 
 use std::collections::{HashMap, HashSet};
 
@@ -62,10 +62,9 @@ pub struct FrameStats {
     pub draw_ms: u64,
     /// eglSwapBuffers only.
     pub swap_ms: u64,
-    /// L0 (shm) / L1 (CPU-mmap upload) / L2 (dmabuf EGLImage import).
+    /// L0 shm, L1 upload/transfer or L2 direct texture.
     pub path: BufferPath,
-    /// Acquire-fence mode for dmabuf frames ("egl_wait_sync"|"kernel_implicit"
-    /// |"unavailable"|"cpu_mmap"); None for shm frames.
+    /// Producer handoff for dmabuf frames, including shared_image; None for shm.
     pub acquire_mode: Option<&'static str>,
 }
 /// Drain state of a closing window's last-frame fence (polled from the
@@ -150,18 +149,41 @@ pub trait RenderBackend {
 
 /// An attachment has no publishable pixels until a complete content frame swaps successfully.
 struct ContentFbo {
-    texture: GlesTexture,
+    size: Size<i32, Physical>,
+    texture: Option<GlesTexture>,
     certified: Option<PublishedContent>,
 }
 
 struct PublishedContent {
     layout: (Rectangle<i32, Physical>, i32),
     path: BufferPath,
-    /// When present, this immutable transfer is the content, not the scratch FBO.
-    copy: Option<tree::CopiedLayer>,
+    /// When present, this pinned layer is the content, not the scratch FBO.
+    direct: Option<tree::DirectLayer>,
 }
 
 impl ContentFbo {
+    /// A direct-only window needs no second full-size allocation. Once a
+    /// multi-layer frame or a cold snapshot uses the scratch target, reuse it.
+    fn storage<'a>(
+        slot: &'a mut Option<GlesTexture>,
+        size: Size<i32, Physical>,
+        renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
+    ) -> Result<&'a mut GlesTexture, RenderError> {
+        if let Some(texture) = slot {
+            return Ok(texture);
+        }
+        let texture: GlesTexture = renderer.create_buffer(Fourcc::Argb8888, (size.w, size.h).into())?;
+        // Offscreen allocations default to REPEAT, unlike imported textures.
+        renderer.with_context(|gl| unsafe {
+            use smithay::backend::renderer::gles::ffi as g;
+            gl.BindTexture(g::TEXTURE_2D, texture.tex_id());
+            gl.TexParameteri(g::TEXTURE_2D, g::TEXTURE_WRAP_S, g::CLAMP_TO_EDGE as i32);
+            gl.TexParameteri(g::TEXTURE_2D, g::TEXTURE_WRAP_T, g::CLAMP_TO_EDGE as i32);
+            gl.BindTexture(g::TEXTURE_2D, 0);
+        })?;
+        Ok(slot.insert(texture))
+    }
+
     /// Effects and snapshots consume the original physical-size FBO. Populate
     /// it once, on demand, without re-importing a possibly newer client tree.
     fn materialize(
@@ -173,22 +195,22 @@ impl ContentFbo {
         let Some(content) = self.certified.as_mut() else {
             return Ok(());
         };
-        let Some(copy) = &content.copy else {
+        let Some(layer) = &content.direct else {
             return Ok(());
         };
-        let extent = self.texture.size();
-        let size = Size::from((extent.w, extent.h));
+        let size = self.size;
         let full = Rectangle::from_size(size);
-        let mut bound = renderer.bind(&mut self.texture)?;
+        let texture = Self::storage(&mut self.texture, size, renderer)?;
+        let mut bound = renderer.bind(texture)?;
         let mut frame = renderer
             .render(&mut bound, size, Transform::Normal)
             .map_err(RenderError::Render)?;
         let drawn = frame.clear(Color32F::TRANSPARENT, &[full]).and_then(|()| {
             frame.render_texture_from_to(
-                &copy.texture,
-                Rectangle::from_size(copy.texture.size()).to_f64(),
-                full,
-                &[full],
+                &layer.texture,
+                layer.source,
+                layer.destination,
+                &[Rectangle::from_size(layer.destination.size)],
                 &[],
                 Transform::Normal,
                 1.0,
@@ -197,10 +219,10 @@ impl ContentFbo {
             )
         });
         let finished = frame.finish();
-        copy.read_by(cache, finished.as_ref().ok());
+        layer.read_by(cache, finished.as_ref().ok());
         attachment.finish(finished).map_err(RenderError::Render)?;
         drawn.map_err(RenderError::Render)?;
-        content.copy = None;
+        content.direct = None;
         Ok(())
     }
 }
@@ -316,7 +338,7 @@ impl EglBackend {
             .as_ref()
             .map(|content| content.layout)
             .ok_or(RenderError::FrameDeferred("no certified snapshot content"))?;
-        if fbo.texture.size() != Size::from((width, height)) {
+        if fbo.size != Size::from((width, height)) {
             return Err(RenderError::FrameDeferred("snapshot size changed"));
         }
         let attachment = self
@@ -324,7 +346,7 @@ impl EglBackend {
             .get_mut(id)
             .ok_or_else(|| RenderError::NoSurface(id.0.clone()))?;
         fbo.materialize(&mut self.egl.renderer, &mut self.l1_cache, attachment)?;
-        let texture = &fbo.texture;
+        let texture = fbo.texture.as_ref().expect("materialized snapshot");
         let mut copy = |surface: Global<JObject<'static>>, w: i32, h: i32| -> Result<FrozenTarget, RenderError> {
             let mut target = unsafe { WindowTarget::attach(env, &self.egl.display, pixel_format,
                 self.egl.config, &surface, w, h, SurfaceHandle(0))? };
@@ -364,6 +386,21 @@ impl EglBackend {
         Ok(())
     }
 
+    #[cfg(target_os = "android")]
+    pub fn allocate_image(
+        &mut self, width: u32, height: u32, format: u32,
+    ) -> Option<(Dmabuf, GlesTexture)> {
+        let layout = linear::plane_layout(width, height, format, 0, width.saturating_mul(4), 0).ok()?;
+        self.prepare_offscreen().ok()?;
+        self.l1_cache.images.allocate(&self.egl.renderer, layout)
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn register_image(&mut self, buffer: &WlBuffer, texture: GlesTexture, stride: u32) {
+        use smithay::reexports::wayland_server::Resource;
+        self.l1_cache.images.insert(buffer.id(), texture, stride);
+    }
+
     pub fn buffer_destroyed(&mut self, buffer: &WlBuffer) {
         use smithay::reexports::wayland_server::Resource;
         self.reap_textures |= self.l1_cache.remove(&buffer.id());
@@ -390,6 +427,7 @@ impl EglBackend {
         #[cfg(target_os = "android")]
         {
             self.reap_textures |= self.l1_cache.reap();
+            self.l1_cache.images.reap(&self.egl);
         }
         self.closing.retain(|_, retired| {
             retired.retain_mut(|attachment| !poll_attachment(&self.egl, attachment));
@@ -643,7 +681,7 @@ impl RenderBackend for EglBackend {
         self.targets.insert(window_id.clone(), target);
         if let Some(fbo) = self.fbo.get_mut(window_id) {
             fbo.certified = None;
-            if fbo.texture.size() != Size::from((width, height)) {
+            if fbo.size != Size::from((width, height)) {
                 self.fbo.remove(window_id);
                 self.reap_textures = true;
             }
@@ -707,16 +745,16 @@ impl RenderBackend for EglBackend {
         if self.targets.get(request.window_id).is_none() {
             return Err(RenderError::NoSurface(request.window_id.0.clone()));
         }
-        let texture_size = Size::from((request.width, request.height));
+        let output_size = Size::from((request.width, request.height));
         let layout = (request.content_rect, request.content_corner_radius);
         let cached = self.fbo.get(request.window_id);
-        let cached_size = cached.map(|fbo| fbo.texture.size());
+        let cached_size = cached.map(|fbo| fbo.size);
         let certified = cached.and_then(|fbo| fbo.certified.as_ref());
         let cached_path = certified
             .filter(|_| !request.repaint_content)
             .map(|content| content.path);
         if !request.repaint_content
-            && (cached_size != Some(texture_size)
+            && (cached_size != Some(output_size)
                 || certified.map(|content| content.layout) != Some(layout))
         {
             return Err(RenderError::FrameDeferred(
@@ -746,33 +784,16 @@ impl RenderBackend for EglBackend {
         // Surface reattachment can change dimensions without going through
         // resize(). Match the cached attachment to the actual render request,
         // including the transition from a loading Surface to natural size.
-        if cached_size != Some(texture_size) {
+        if cached_size != Some(output_size) {
             // Release obsolete name(s) before requesting new storage, not on a later draw.
             self.reap_textures |= self.fbo.remove(request.window_id).is_some();
             self.prepare_offscreen()
                 .map_err(|e| RenderError::MakeCurrent(format!("{e}")))?;
-            let tex: GlesTexture = self
-                .egl
-                .renderer
-                .create_buffer(Fourcc::Argb8888, texture_size)
-                .map_err(RenderError::Import)?;
-            // Offscreen allocates with TexImage2D(NULL). Unlike import_memory it leaves default
-            // REPEAT wrap and the new texture bound. Preserve the old sampling/binding contract.
-            self.egl.renderer.with_context(|gl| unsafe {
-                use smithay::backend::renderer::gles::ffi as g;
-                gl.BindTexture(g::TEXTURE_2D, tex.tex_id());
-                gl.TexParameteri(g::TEXTURE_2D, g::TEXTURE_WRAP_S, g::CLAMP_TO_EDGE as i32);
-                gl.TexParameteri(g::TEXTURE_2D, g::TEXTURE_WRAP_T, g::CLAMP_TO_EDGE as i32);
-                gl.BindTexture(g::TEXTURE_2D, 0);
-            })?;
-            self.fbo.insert(request.window_id.clone(), ContentFbo { texture: tex, certified: None });
-            tracing::info!(name: "render_fbo_allocated", window_id = request.window_id.0,
-                width = request.width, height = request.height,
-                previous_width = cached_size.map_or(0, |size| size.w),
-                previous_height = cached_size.map_or(0, |size| size.h));
+            self.fbo.insert(request.window_id.clone(), ContentFbo {
+                size: output_size, texture: None, certified: None,
+            });
         }
 
-        let output_size = Size::from((request.width, request.height));
         let damage_phys = [Rectangle::from_size(output_size)];
         let mut stats = TreeUploadStats::default();
         let mut draw_ms: u64 = 0;
@@ -847,9 +868,17 @@ impl RenderBackend for EglBackend {
                 Vec::new()
             };
             let t_draw = std::time::Instant::now();
-            direct = wrapper.single_copy(&elements, request.scale, damage_phys[0]);
+            direct = wrapper.single_layer(&elements, request.scale, damage_phys[0]);
             if direct.is_none() {
-                let mut target = wrapper.bind(&mut fbo.texture)?;
+                let allocate = fbo.texture.is_none();
+                let storage = ContentFbo::storage(&mut fbo.texture, output_size, wrapper.inner)?;
+                if allocate {
+                    tracing::info!(name: "render_fbo_allocated", window_id = request.window_id.0,
+                        width = request.width, height = request.height,
+                        previous_width = cached_size.map_or(0, |size| size.w),
+                        previous_height = cached_size.map_or(0, |size| size.h));
+                }
+                let mut target = wrapper.bind(storage)?;
                 let mut frame = wrapper
                     .render(&mut target, output_size, Transform::Normal)
                     .map_err(RenderError::Render)?;
@@ -899,7 +928,16 @@ impl RenderBackend for EglBackend {
 
         // Both sources use Smithay's upright texture coordinates. Flip exactly
         // once on the way to the Android window, including scaled copies.
-        let texture = direct.as_ref().map_or(&fbo.texture, |copy| &copy.texture);
+        let (texture, source, destination) = if let Some(layer) = &direct {
+            // Smithay uses top-left coordinates. Mirror the target placement
+            // together with its samples, not the already cropped viewport.
+            let mut dest = layer.destination;
+            dest.loc.y = output_size.h - dest.loc.y - dest.size.h;
+            (&layer.texture, layer.source, dest)
+        } else {
+            let texture = fbo.texture.as_ref().expect("composed window content");
+            (texture, Rectangle::from_size(texture.size()).to_f64(), damage_phys[0])
+        };
         let direct_content = direct.is_some();
         let occlusion = self
             .occlusion
@@ -977,9 +1015,9 @@ impl RenderBackend for EglBackend {
                     .map_err(RenderError::Import)?;
                 let drawn = frame.render_texture_from_to(
                     texture,
-                    Rectangle::from_size(texture.size()).to_f64(),
-                    Rectangle::from_size(output_size),
-                    &damage_phys,
+                    source,
+                    destination,
+                    &[Rectangle::from_size(destination.size)],
                     &[],
                     Transform::Flipped180,
                     1.0,
@@ -1010,8 +1048,8 @@ impl RenderBackend for EglBackend {
                 drawn.map_err(RenderError::Render)
             })();
             let finished = frame.finish();
-            if let Some(copy) = &direct {
-                copy.read_by(&mut self.l1_cache, finished.as_ref().ok());
+            if let Some(layer) = &direct {
+                layer.read_by(&mut self.l1_cache, finished.as_ref().ok());
             }
             attachment.finish(finished).map_err(RenderError::Render)?;
             blit?;
@@ -1079,7 +1117,7 @@ impl RenderBackend for EglBackend {
             fbo.certified = Some(PublishedContent {
                 layout,
                 path,
-                copy: direct,
+                direct,
             });
         }
         let uploaded_bytes = if !request.repaint_content {
@@ -1171,6 +1209,48 @@ mod tests {
 
     #[cfg(target_os = "android")]
     #[test]
+    fn first_snapshot_preserves_cropped_source_and_destination_origin() {
+        use smithay::backend::renderer::{ExportMem, ImportMem};
+        use smithay::reexports::wayland_server::backend::ObjectId;
+
+        let mut egl = crate::egl::init().unwrap();
+        let renderer = &mut egl.renderer;
+        let red = [230, 10, 8, 255];
+        let green = [10, 216, 22, 255];
+        let blue = [20, 32, 223, 255];
+        let pixels = [blue, red, red, blue, blue, green, green, blue];
+        let texture = renderer
+            .import_memory(pixels.as_flattened(), Fourcc::Abgr8888, (4, 2).into(), false)
+            .unwrap();
+        let size = (4, 3).into();
+        let mut fbo = ContentFbo {
+            size,
+            texture: None,
+            certified: Some(PublishedContent {
+                layout: (Rectangle::from_size(size), 0),
+                path: BufferPath::L2,
+                direct: Some(tree::DirectLayer {
+                    texture,
+                    source: Rectangle::new((1., 0.).into(), (2., 2.).into()),
+                    destination: Rectangle::new((1, 1).into(), (2, 2).into()),
+                    key: ObjectId::null(),
+                    lease: None,
+                }),
+            }),
+        };
+        fbo.materialize(renderer, &mut L1TextureCache::default(), &mut AttachmentUse::default())
+            .unwrap();
+        let texture = fbo.texture.as_ref().unwrap();
+        let mapped = renderer
+            .copy_texture(texture, Rectangle::from_size(texture.size()), Fourcc::Abgr8888)
+            .unwrap();
+        let clear = [0; 4];
+        let expected = [clear, clear, clear, clear, clear, red, red, clear, clear, green, green, clear];
+        assert_eq!(renderer.map_texture(&mapped).unwrap(), expected.as_flattened());
+    }
+
+    #[cfg(target_os = "android")]
+    #[test]
     fn scaled_snapshot_after_slot_eviction_preserves_alpha_and_orientation() {
         use smithay::backend::renderer::{ExportMem, ImportMem};
         use smithay::reexports::wayland_server::backend::ObjectId;
@@ -1183,16 +1263,23 @@ mod tests {
             .unwrap();
         // The old content must not leak through transparent areas. The
         // client's slot has already gone away before the first cold reader.
+        let size = (6, 6).into();
         let mut fbo = ContentFbo {
-            texture: renderer
-                .import_memory(&[255; 6 * 6 * 4], Fourcc::Abgr8888, (6, 6).into(), false)
-                .unwrap(),
+            size,
+            texture: Some(
+                renderer
+                    .import_memory(&[255; 6 * 6 * 4], Fourcc::Abgr8888, (6, 6).into(), false)
+                    .unwrap(),
+            ),
             certified: Some(PublishedContent {
-                layout: (Rectangle::from_size((6, 6).into()), 0),
+                layout: (Rectangle::from_size(size), 0),
                 path: BufferPath::L1,
-                copy: Some(tree::CopiedLayer {
+                direct: Some(tree::DirectLayer {
                     texture,
+                    source: Rectangle::from_size((2, 2).into()).to_f64(),
+                    destination: Rectangle::from_size(size),
                     key: ObjectId::null(),
+                    lease: None,
                 }),
             }),
         };
@@ -1200,9 +1287,10 @@ mod tests {
         let mut attachment = AttachmentUse::default();
         fbo.materialize(renderer, &mut cache, &mut attachment)
             .unwrap();
-        let region = Rectangle::from_size(fbo.texture.size());
+        let texture = fbo.texture.as_ref().unwrap();
+        let region = Rectangle::from_size(texture.size());
         let mapped = renderer
-            .copy_texture(&fbo.texture, region, Fourcc::Abgr8888)
+            .copy_texture(texture, region, Fourcc::Abgr8888)
             .unwrap();
         let data = renderer.map_texture(&mapped).unwrap();
         for (index, (x, y)) in [(1, 1), (4, 1), (1, 4), (4, 4)].into_iter().enumerate() {

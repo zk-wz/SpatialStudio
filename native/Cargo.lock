@@ -940,6 +940,7 @@ dependencies = [
  "libc",
  "ndk",
  "runtime-ipc",
+ "rustix",
  "smithay",
  "thiserror 2.0.21",
  "tracing",
@@ -2459,6 +2460,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "uuid",
+ "wayland-scanner",
  "window-model",
 ]
 
