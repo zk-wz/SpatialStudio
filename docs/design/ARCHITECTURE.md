@@ -59,6 +59,8 @@ Linux 侧的 Vulkan 使用 Mesa Turnip / KGSL，OpenGL 经 Zink 转到 Vulkan。
 
 单层、正向且不需要额外混合的内容可在最后绘制时同时处理采样和边缘效果。对共享图像直接沿用表面树的源矩形、目标位置和显示倍率；超出目标的部分由视口裁掉，不把整张图重新拉伸到窗口。多层仍按原顺序合成，但各层可以分别共享图像。只有实际交换成功后的内容可供后续效果和冻结使用；需要独立内容图时，以同一几何从保留的图像生成，不重新读取客户当前的表面树。
 
+共享空间的小圆角落在窗口实际承载画面的矩形上。若顶层只是全透明底板，唯一的图像子面有自己的偏移，按子面与内容区的交集收边；不能依赖应用身份，也不把菜单当作内容。底板有可见像素、多个内容层或无法确认时保留原窗口边界。圆角不参与配置窗口、命中测试和全空间布局。
+
 源码顺序：[wayland-core](../../native/crates/wayland-core/src) 与 [window-model](../../native/crates/window-model/src) → [buffer-bridge](../../native/crates/buffer-bridge/src) → [host-renderer](../../native/crates/host-renderer/src)。Android 侧的[合成器宿主](../../SpatialStudio/compositor-host)负责对接空间窗口宿主。
 
 ### 空间交互系统（Spatial Interaction）

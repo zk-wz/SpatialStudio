@@ -156,6 +156,7 @@ struct ContentFbo {
 
 struct PublishedContent {
     layout: (Rectangle<i32, Physical>, i32),
+    visible_rect: Rectangle<i32, Physical>,
     path: BufferPath,
     /// When present, this pinned layer is the content, not the scratch FBO.
     direct: Option<tree::DirectLayer>,
@@ -336,7 +337,7 @@ impl EglBackend {
         let (rect, radius) = fbo
             .certified
             .as_ref()
-            .map(|content| content.layout)
+            .map(|content| (content.visible_rect, content.layout.1))
             .ok_or(RenderError::FrameDeferred("no certified snapshot content"))?;
         if fbo.size != Size::from((width, height)) {
             return Err(RenderError::FrameDeferred("snapshot size changed"));
@@ -750,9 +751,9 @@ impl RenderBackend for EglBackend {
         let cached = self.fbo.get(request.window_id);
         let cached_size = cached.map(|fbo| fbo.size);
         let certified = cached.and_then(|fbo| fbo.certified.as_ref());
-        let cached_path = certified
-            .filter(|_| !request.repaint_content)
-            .map(|content| content.path);
+        let replay = certified.filter(|_| !request.repaint_content);
+        let cached_path = replay.map(|content| content.path);
+        let mut visible_rect = replay.map_or(request.content_rect, |content| content.visible_rect);
         if !request.repaint_content
             && (cached_size != Some(output_size)
                 || certified.map(|content| content.layout) != Some(layout))
@@ -829,7 +830,20 @@ impl RenderBackend for EglBackend {
             );
             let mut elements = Vec::new();
             for tree in &request.trees {
-                tree::assemble_elements(&mut elements, &mut wrapper, tree.surface, tree.content_origin, request.scale);
+                let child = tree::assemble_elements(
+                    &mut elements,
+                    &mut wrapper,
+                    tree.surface,
+                    tree.content_origin,
+                    request.scale,
+                );
+                // Toplevels are stacked front to back; only the root (last)
+                // defines the mask. Keep the configured rect for layout checks.
+                if request.content_corner_radius > 0 {
+                    visible_rect = child
+                        .and_then(|rect| rect.intersection(request.content_rect))
+                        .unwrap_or(request.content_rect);
+                }
                 // An incomplete tree cannot be swapped. Don't wait for more
                 // windows in this target; retry the latest trees together.
                 if let Some(reason) = wrapper.deferred() {
@@ -973,7 +987,7 @@ impl RenderBackend for EglBackend {
                     || occlusion.is_some()
                     || request.edge.is_some()
                 {
-                    let rect = request.content_rect;
+                    let rect = visible_rect;
                     set_blit_uniforms(
                         &mut self.blit_uniforms,
                         [
@@ -1116,6 +1130,7 @@ impl RenderBackend for EglBackend {
         if request.repaint_content {
             fbo.certified = Some(PublishedContent {
                 layout,
+                visible_rect,
                 path,
                 direct,
             });
@@ -1228,6 +1243,7 @@ mod tests {
             texture: None,
             certified: Some(PublishedContent {
                 layout: (Rectangle::from_size(size), 0),
+                visible_rect: Rectangle::from_size(size),
                 path: BufferPath::L2,
                 direct: Some(tree::DirectLayer {
                     texture,
@@ -1278,6 +1294,7 @@ mod tests {
             ),
             certified: Some(PublishedContent {
                 layout: (Rectangle::from_size(size), 0),
+                visible_rect: Rectangle::from_size(size),
                 path: BufferPath::L1,
                 direct: Some(tree::DirectLayer {
                     texture,

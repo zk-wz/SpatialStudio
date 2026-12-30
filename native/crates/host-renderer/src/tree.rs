@@ -23,22 +23,24 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::ffi::egl::types::EGLDisplay;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::surface::WaylandSurfaceTexture;
-use smithay::backend::renderer::element::{Element, Kind};
+use smithay::backend::renderer::element::{Element, Id, Kind};
 use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture};
 use smithay::backend::renderer::sync::SyncPoint;
-use smithay::backend::renderer::utils::{Buffer, RendererSurfaceStateUserData};
+use smithay::backend::renderer::utils::{Buffer, CommitCounter, RendererSurfaceStateUserData};
 use smithay::backend::renderer::{
     buffer_type, Bind, DebugFlags, ImportDma, ImportDmaWl, ImportMem, ImportMemWl, Renderer,
     RendererSuper, Texture as TextureTrait, TextureFilter,
 };
 use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+use smithay::reexports::wayland_server::protocol::wl_shm;
 use smithay::reexports::wayland_server::Resource;
 use smithay::utils::{Buffer as BufferCoord, Logical, Physical, Point, Rectangle, Size, Transform};
 use smithay::wayland::compositor::{
     with_states, with_surface_tree_downward, SurfaceData, TraversalAction,
 };
 use smithay::wayland::shell::xdg::SurfaceCachedState;
+use smithay::wayland::shm::{with_buffer_contents, BufferData};
 
 use crate::fence::{acquire_wait, AcquireMode};
 use crate::linear;
@@ -856,13 +858,41 @@ pub fn popup_surface_offset(
     toplevel_geometry_loc + popup_offset - popup_geometry_loc
 }
 
+// Some clients keep the toplevel as an empty input/positioning surface and
+// render into a smaller subsurface. Never treat a popup as that subsurface.
+#[derive(Default)]
+struct Backdrop(Option<(ObjectId, CommitCounter, bool)>);
+
+/// # Safety
+/// `pool` and `data` must belong to the same live Smithay SHM mapping.
+unsafe fn empty_backdrop(pool: *const u8, data: BufferData) -> bool {
+    if !matches!(
+        data.format,
+        wl_shm::Format::Argb8888 | wl_shm::Format::Abgr8888
+    ) {
+        return false;
+    }
+    // Smithay validated the pool extent and row pitch. The client can still
+    // modify the mapping: read pixel values, never form a slice or read slack.
+    for y in 0..data.height {
+        let offset = (data.offset + y * data.stride) as usize;
+        let row = unsafe { pool.add(offset).cast::<[u8; 4]>() };
+        for x in 0..data.width as usize {
+            if unsafe { row.add(x).read_volatile() } != [0; 4] {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 pub fn assemble_elements<'a>(
     elements: &mut Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>>,
     renderer: &mut L1ImportRenderer<'a>,
     toplevel: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
     content_origin: Point<i32, Physical>,
     scale: f64,
-) {
+) -> Option<Rectangle<i32, Physical>> {
     let mut geometry_loc = None;
     for (popup, offset) in smithay::desktop::PopupManager::popups_for_surface(toplevel) {
         let toplevel_geometry_loc = *geometry_loc.get_or_insert_with(|| {
@@ -886,10 +916,43 @@ pub fn assemble_elements<'a>(
             scale,
         );
         if renderer.deferred().is_some() {
-            return;
+            return None;
         }
     }
+    let start = elements.len();
     append_tree(elements, renderer, toplevel, content_origin, scale);
+    let [child, parent] = &elements[start..] else {
+        return None;
+    };
+    if parent.id() != &Id::from_wayland_resource(toplevel)
+        || smithay::wayland::dmabuf::get_dmabuf(child.buffer()).is_err()
+    {
+        return None;
+    }
+    let transparent = with_states(toplevel, |states| {
+        let cache = states.data_map.get_or_insert(RefCell::<Backdrop>::default);
+        let mut cache = cache.borrow_mut();
+        let buffer = parent.buffer();
+        let commit = parent.current_commit();
+        if let Some((id, previous, empty)) = &cache.0 {
+            if *previous == commit && *id == buffer.id() {
+                return *empty;
+            }
+        }
+        let empty = with_buffer_contents(buffer, |pool, _, data| {
+            // SAFETY: both arguments are from this mapping, used only within the callback.
+            unsafe { empty_backdrop(pool, data) }
+        })
+        .unwrap_or(false);
+        cache.0 = Some((buffer.id(), commit, empty));
+        empty
+    });
+    if !transparent {
+        return None;
+    }
+    let visible = child.geometry(scale.into());
+    elements.pop();
+    Some(visible)
 }
 
 /// Follow Smithay's top-first traversal, but borrow the actual release lease
@@ -1023,6 +1086,35 @@ pub fn toplevel_buffer_path(
 mod tests {
     use super::{popup_surface_offset, GlesError, TreeUploadStats};
     use smithay::utils::{Logical, Point};
+
+    #[test]
+    fn backdrop_ignores_row_padding_but_not_the_last_pixel_or_opaque_formats() {
+        use super::{empty_backdrop, wl_shm, BufferData};
+
+        let mut pixels = [0_u8; 25];
+        pixels[0] = 1;
+        pixels[9..13].fill(255);
+        let data = BufferData {
+            offset: 1,
+            width: 2,
+            height: 2,
+            stride: 12,
+            format: wl_shm::Format::Argb8888,
+        };
+        // SAFETY: the array includes the offset and both complete strided rows.
+        unsafe {
+            assert!(empty_backdrop(pixels.as_ptr(), data));
+            assert!(!empty_backdrop(
+                pixels.as_ptr(),
+                BufferData {
+                    format: wl_shm::Format::Xrgb8888,
+                    ..data
+                }
+            ));
+            pixels[20] = 1;
+            assert!(!empty_backdrop(pixels.as_ptr(), data));
+        }
+    }
 
     #[test]
     fn fence_miss_defers_target_without_caching_a_texture_for_this_commit() {

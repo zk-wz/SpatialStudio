@@ -36,6 +36,8 @@ PICO OS 6 的 WindowContainer 外层 32dp 系统圆角不可调。非 launcher �
 
 透明 frame 内的 Linux 可见 geometry 使用独立的 8dp 小圆角，不得按 `32dp - frame` 推导成接近系统外框的大圆角；不得重新引入 GTK CSD 阴影充当 frame。
 
+根面全透明而唯一图像子面带内边距时，给子面在窗口内可见的矩形做圆角。几何仍由协议决定，不按标题或应用名特判。透明性只对当前底板提交有效；底板绘入像素或窗口层级改变时恢复普通内容边界。冻结帧与纯效果沿用最近一次成功提交的可见矩形。
+
 LinuxLoadingView 在内容区域绘制无文字旋转动画；WindowRecord.contentReady 默认 false，Surface 丢失/重建时复位，只有匹配 generation/revision 的真实帧回执才能置 true 并隐藏动画。同窗自然尺寸更新同步 PicoWindowSizing 和最新内容尺寸；不以 OPEN、固定延时或假 buffer 冒充内容就绪。
 
 Debug 默认 PixelCopy 仍抓 Linux Surface，capture-window-ui 显式抓 Android Window UI，两者分别标记来源，均不代表头显最终合成。
