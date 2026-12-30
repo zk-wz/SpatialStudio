@@ -22,6 +22,12 @@ A little duplication is cheaper than an abstraction that keeps asking which call
 
 The reverse matters just as much. A layout can propose a destination, but it cannot independently animate a window that is also being dragged. The [frame scheduler](SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellFrameScheduler.kt) gives those operations one place to resolve ownership and write the final pose. An additional layout should not add another clock.
 
+## Ask what can disappear
+
+A thumbnail needs fewer pixels than the original. If the decoder can return an image at the requested size, the caller has no reason to keep a second full-size bitmap, a queue to resize it, or a rule for when to release it. Three design decisions disappear with one unnecessary copy.
+
+Ask the same question of a refactor as of a new feature: what would stop working if this part were gone? Remove it if the answer is nothing. If two modules now make one decision and live and die together, let one of them do the job. Keep a boundary when it protects a real difference, such as the one between decoding an untrusted image and displaying it.
+
 ## Give each fact a home and a lifetime
 
 A Linux window, an Android surface, and a spatial presentation of that window have different lifetimes. Replacing a surface does not close the document. Moving the window into another space does not launch the application again. Carry the stable identity across the handoff and keep the replaceable resources local to the presentation that owns them.

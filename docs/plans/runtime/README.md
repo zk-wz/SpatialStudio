@@ -6,6 +6,7 @@
 
 - [沉浸首帧与音频协议](PRESENTATION-AUDIO.md)
 - [Spatial Runtime](LINUX-RUNTIME-PLAN.md)
+- [原生实现与跨层交接](NATIVE-OWNERSHIP.md)
 - [Guest 用户身份重构及早期迁移记录](GUEST-IDENTITY-PLAN.md)
 - [Linux 会话异常退出恢复](LINUX-SESSION-RECOVERY-PLAN.md)
 - [Linux 首次静默准备](LINUX-STARTUP-WARMUP-PLAN.md)
