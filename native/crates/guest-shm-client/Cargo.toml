@@ -14,4 +14,4 @@ path = "src/main.rs"
 [dependencies]
 wayland-client = { version = "0.31.10", features = ["dlopen"] }
 wayland-protocols = { version = "0.32.8", features = ["client"] }
-libc = "0.2"
+rustix = { version = "1", features = ["fs", "mm", "shm"] }

@@ -16,7 +16,8 @@ wayland-client = { version = "0.31.10", features = ["dlopen"] }
 wayland-protocols = { version = "0.32.8", features = ["client"] }
 wayland-scanner = "0.31"
 bitflags = "2"
-libc = "0.2"
+guest-shm-client = { path = "../guest-shm-client" }
+rustix = { version = "1", features = ["event"] }
 
 # Linux socket tests use the pinned compositor, not the Android renderer.
 [dev-dependencies]

@@ -15,8 +15,8 @@
 //! buffer (x,y) appears at framebuffer (W-1-x, H-1-y). All probe patterns
 //! are asymmetric so orientation bugs cannot hide.
 
-use std::cell::Cell;
-use std::os::fd::{BorrowedFd, RawFd};
+use guest_shm_client::PoolMap;
+use std::os::fd::AsFd;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_seat, wl_shm, wl_shm_pool,
@@ -77,10 +77,6 @@ const SUB2_BAR: [u8; 4] = [0x00, 0x00, 0x00, 0xFF]; // black scrolling bar
 
 const BTN_LEFT: u32 = 0x110; // 272
 
-thread_local! {
-    static POOL_FD: Cell<RawFd> = const { Cell::new(-1) };
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mode {
     Orient,
@@ -137,7 +133,8 @@ struct SubState {
     surface: wl_surface::WlSurface,
     subsurf: wl_subsurface::WlSubsurface,
     bufs: [wl_buffer::WlBuffer; 2],
-    next: usize,
+    free: [bool; 2],
+    frame_due: bool,
     anim_frame: u32,
 }
 
@@ -147,7 +144,7 @@ struct AppState {
     paint_after: Option<std::time::Instant>,
     qh: QueueHandle<AppState>,
     compositor: wl_compositor::WlCompositor,
-    shm: wl_shm::WlShm,
+    pixels: PoolMap,
     pool: wl_shm_pool::WlShmPool,
     wm_base: xdg_wm_base::XdgWmBase,
     seat: Option<wl_seat::WlSeat>,
@@ -158,7 +155,7 @@ struct AppState {
     parent_step: u8,
     popup: Option<PopupState>,
     popup_created: bool,
-    sub1: Option<SubState>,
+    sub1: Option<wl_subsurface::WlSubsurface>,
     sub2: Option<SubState>,
     geometry_changed: bool,
     closed_printed: bool,
@@ -173,85 +170,11 @@ impl Drop for SubState {
     fn drop(&mut self) {
         // protocol-side cleanup: the proxy drop alone leaks the server object
         self.subsurf.destroy();
+        self.surface.destroy();
+        for buffer in &self.bufs {
+            buffer.destroy();
+        }
     }
-}
-
-// ---------------------------------------------------------------------------
-// pool / paint plumbing
-// ---------------------------------------------------------------------------
-
-fn memfd_create() -> RawFd {
-    // SAFETY: syscall with a static name string; kernel copies it.
-    let rc = unsafe { libc::syscall(libc::SYS_memfd_create, b"guest-window-probe\0".as_ptr(), 0) };
-    rc as RawFd
-}
-
-fn shm_open_fallback() -> RawFd {
-    let name = format!("/guest-window-probe-{}", std::process::id());
-    let cname = std::ffi::CString::new(name.as_bytes()).expect("no NUL in name");
-    let fd = unsafe {
-        libc::shm_open(
-            cname.as_ptr(),
-            libc::O_CREAT | libc::O_RDWR | libc::O_EXCL,
-            0o600,
-        )
-    };
-    if fd >= 0 {
-        unsafe { libc::shm_unlink(cname.as_ptr()) };
-    }
-    fd
-}
-
-fn create_pool_fd() -> RawFd {
-    let mut fd = memfd_create();
-    if fd < 0 {
-        fd = shm_open_fallback();
-    }
-    if fd < 0 {
-        eprintln!("guest-window-probe: no pool fd available (memfd/shm_open failed)");
-        std::process::exit(2);
-    }
-    if unsafe { libc::ftruncate(fd, POOL_SIZE as libc::off_t) } != 0 {
-        eprintln!("guest-window-probe: ftruncate failed");
-        std::process::exit(2);
-    }
-    fd
-}
-
-struct PoolMap(*mut u8, usize);
-
-fn map_pool() -> PoolMap {
-    let fd = POOL_FD.with(|f| f.get());
-    // SAFETY: pool fd sized to POOL_SIZE; MAP_SHARED mapping used on this thread only.
-    let ptr = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            POOL_SIZE,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_SHARED,
-            fd,
-            0,
-        )
-    };
-    if ptr == libc::MAP_FAILED {
-        eprintln!("guest-window-probe: mmap failed");
-        std::process::exit(2);
-    }
-    PoolMap(ptr as *mut u8, POOL_SIZE)
-}
-
-impl Drop for PoolMap {
-    fn drop(&mut self) {
-        // SAFETY: unmap what map_pool mapped
-        unsafe { libc::munmap(self.0 as *mut libc::c_void, self.1) };
-    }
-}
-
-fn paint_region(offset: usize, len: usize, paint: impl FnOnce(&mut [u8])) {
-    let map = map_pool();
-    // SAFETY: offset+len <= POOL_SIZE by construction of every caller
-    let slice = unsafe { std::slice::from_raw_parts_mut(map.0.add(offset), len) };
-    paint(slice);
 }
 
 fn fill_solid(buf: &mut [u8], width: i32, height: i32, color: [u8; 4]) {
@@ -330,15 +253,14 @@ impl AppState {
         if !win.painted {
             let purple = matches!(self.mode, Mode::Multi | Mode::ParentLate) && idx == WIndex::WinB;
             let child = self.mode == Mode::ParentLate && idx == WIndex::WinC;
-            paint_region(win.buffer_offset, MAIN_BYTES, |s| {
-                if child {
-                    fill_solid(s, WIDTH, HEIGHT, [255, 200, 0, 255]);
-                } else if purple {
-                    fill_solid(s, WIDTH, HEIGHT, WIN_B_COLOR);
-                } else {
-                    fill_quadrants(s, WIDTH, HEIGHT);
-                }
-            });
+            let pixels = self.pixels.region(win.buffer_offset, MAIN_BYTES);
+            if child {
+                fill_solid(pixels, WIDTH, HEIGHT, [255, 200, 0, 255]);
+            } else if purple {
+                fill_solid(pixels, WIDTH, HEIGHT, WIN_B_COLOR);
+            } else {
+                fill_quadrants(pixels, WIDTH, HEIGHT);
+            }
         }
         // A later configure also needs a committed frame, but the pixels
         // are immutable while the compositor owns the buffer.
@@ -410,9 +332,12 @@ impl AppState {
                 win.surface.commit();
             }
             // A different pool region avoids modifying a buffer still in use.
-            paint_region(OFF_B, MAIN_BYTES, |s| {
-                fill_solid(s, WIDTH, HEIGHT, SUB2_COLOR);
-            });
+            fill_solid(
+                self.pixels.region(OFF_B, MAIN_BYTES),
+                WIDTH,
+                HEIGHT,
+                SUB2_COLOR,
+            );
             let marker = self.pool.create_buffer(
                 OFF_B as i32,
                 WIDTH,
@@ -485,9 +410,12 @@ impl AppState {
         let popup = xdg_surface.get_popup(Some(&parent.xdg_surface), &positioner, &self.qh, ());
         popup.grab(seat, serial);
         // Prepare pixels now; only xdg_surface.configure authorizes attaching them.
-        paint_region(OFF_POPUP, POPUP_BYTES, |s| {
-            fill_solid(s, POPUP_W, POPUP_H, POPUP_COLOR)
-        });
+        fill_solid(
+            self.pixels.region(OFF_POPUP, POPUP_BYTES),
+            POPUP_W,
+            POPUP_H,
+            POPUP_COLOR,
+        );
         self.popup = Some(PopupState {
             surface: surface.clone(),
             xdg_surface,
@@ -507,24 +435,33 @@ impl AppState {
         surface.commit();
     }
 
-    /// sub2 animation step: repaint into the free buffer, commit with damage.
-    fn sub2_anim_step(&mut self) {
+    /// A frame callback permits another commit, not a write to a busy slot.
+    /// Whichever arrives last (callback or release) resumes the animation.
+    fn sub2_anim_step(&mut self, frame_due: bool) {
         if !self.running {
             return;
         }
         let Some(sub) = self.sub2.as_mut() else {
             return;
         };
-        let idx = sub.next;
-        sub.next = 1 - sub.next;
+        sub.frame_due |= frame_due;
+        if !sub.frame_due {
+            return;
+        }
+        let Some(idx) = sub.free.iter().position(|free| *free) else {
+            return;
+        };
+        sub.free[idx] = false;
+        sub.frame_due = false;
         sub.anim_frame = sub.anim_frame.wrapping_add(1);
         let off = if idx == 0 { OFF_SUB2A } else { OFF_SUB2B };
-        let frame = sub.anim_frame;
-        paint_region(off, SUB2_BYTES, |s| {
-            fill_sub2_anim(s, SUB2_W, SUB2_H, frame)
-        });
-        let buf = sub.bufs[idx].clone();
-        sub.surface.attach(Some(&buf), 0, 0);
+        fill_sub2_anim(
+            self.pixels.region(off, SUB2_BYTES),
+            SUB2_W,
+            SUB2_H,
+            sub.anim_frame,
+        );
+        sub.surface.attach(Some(&sub.bufs[idx]), 0, 0);
         sub.surface.damage_buffer(0, 0, SUB2_W, SUB2_H);
         sub.surface.frame(&self.qh, CbTag::Sub2Anim);
         sub.surface.commit();
@@ -642,13 +579,21 @@ impl Dispatch<wl_output::WlOutput, ()> for AppState {
 
 impl Dispatch<wl_buffer::WlBuffer, WIndex> for AppState {
     fn event(
-        _: &mut Self,
-        _: &wl_buffer::WlBuffer,
-        _: wl_buffer::Event,
-        _: &WIndex,
+        state: &mut Self,
+        buffer: &wl_buffer::WlBuffer,
+        event: wl_buffer::Event,
+        idx: &WIndex,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if *idx == WIndex::Sub2 && matches!(event, wl_buffer::Event::Release) {
+            if let Some(sub) = &mut state.sub2 {
+                if let Some(i) = sub.bufs.iter().position(|b| b == buffer) {
+                    sub.free[i] = true;
+                    state.sub2_anim_step(false);
+                }
+            }
+        }
     }
 }
 
@@ -844,7 +789,7 @@ impl Dispatch<wl_callback::WlCallback, CbTag> for AppState {
         _: &QueueHandle<Self>,
     ) {
         match tag {
-            CbTag::Sub2Anim => state.sub2_anim_step(),
+            CbTag::Sub2Anim => state.sub2_anim_step(true),
             CbTag::CommitBurst => {
                 state.burst_callbacks += 1;
                 if state.burst_callbacks == 1201 {
@@ -956,15 +901,9 @@ fn main() {
         }
     };
 
-    let pool_fd = create_pool_fd();
-    POOL_FD.with(|f| f.set(pool_fd));
-    // SAFETY: pool fd sized to POOL_SIZE, ownership stays with us (closed at exit)
-    let pool = shm.create_pool(
-        unsafe { BorrowedFd::borrow_raw(pool_fd) },
-        POOL_SIZE as i32,
-        &qh,
-        (),
-    );
+    let (pixels, pool_fd) = PoolMap::create(POOL_SIZE);
+    let pool = shm.create_pool(pool_fd.as_fd(), POOL_SIZE as i32, &qh, ());
+    drop(pool_fd);
 
     let mut state = AppState {
         mode,
@@ -972,7 +911,7 @@ fn main() {
         paint_after: None,
         qh: qh.clone(),
         compositor: compositor.clone(),
-        shm,
+        pixels,
         pool,
         wm_base: wm_base.clone(),
         seat: None,
@@ -1125,9 +1064,12 @@ fn main() {
             (surface, subsurf)
         };
         // paint sub1 (static yellow)
-        paint_region(OFF_SUB1, SUB1_BYTES, |s| {
-            fill_solid(s, SUB1_W, SUB1_H, SUB1_COLOR)
-        });
+        fill_solid(
+            state.pixels.region(OFF_SUB1, SUB1_BYTES),
+            SUB1_W,
+            SUB1_H,
+            SUB1_COLOR,
+        );
         let sub1_buf = create_buf(
             &state.pool,
             &qh,
@@ -1140,22 +1082,17 @@ fn main() {
         sub1_surface.attach(Some(&sub1_buf), 0, 0);
         sub1_surface.damage_buffer(0, 0, SUB1_W, SUB1_H);
         sub1_surface.commit();
-        state.sub1 = Some(SubState {
-            surface: sub1_surface,
-            subsurf: sub1_subsurf,
-            bufs: [sub1_buf.clone(), sub1_buf],
-            next: 0,
-            anim_frame: 0,
-        });
+        state.sub1 = Some(sub1_subsurf);
         state.sub2 = Some(SubState {
             surface: sub2_surface,
             subsurf: sub2_subsurf,
             bufs: sub2_bufs,
-            next: 0,
+            free: [true; 2],
+            frame_due: false,
             anim_frame: 0,
         });
         // first sub2 frame (kicks the anim loop via its own frame callback)
-        state.sub2_anim_step();
+        state.sub2_anim_step(true);
     }
 
     // empty commits trigger the initial configure round
@@ -1191,14 +1128,14 @@ fn main() {
             }
             conn.flush().expect("flush");
             if let Some(guard) = event_queue.prepare_read() {
-                use std::os::fd::AsRawFd;
-                let mut poll = libc::pollfd {
-                    fd: guard.connection_fd().as_raw_fd(),
-                    events: libc::POLLIN,
-                    revents: 0,
+                use rustix::event::{poll, PollFd, PollFlags, Timespec};
+                let ready = {
+                    let fd = guard.connection_fd();
+                    let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+                    let timeout = Timespec::try_from(remaining).unwrap();
+                    matches!(poll(&mut fds, Some(&timeout)), Ok(1))
                 };
-                // Bounded test-client delay, never a product window-opening timer.
-                if unsafe { libc::poll(&mut poll, 1, remaining.as_millis() as i32 + 1) } > 0 {
+                if ready {
                     guard.read().expect("read events");
                 }
             }
@@ -1208,19 +1145,16 @@ fn main() {
         }
     }
 
+    if let Some(sub1) = state.sub1.take() {
+        sub1.destroy();
+    }
+    drop(state.sub2.take());
+    state.pool.destroy();
     // final roundtrip: flush destroy messages; state stays intact until drop
     if let Err(e) = event_queue.roundtrip(&mut state) {
         eprintln!("guest-window-probe: final roundtrip failed: {e}");
         std::process::exit(2);
     }
-    drop(state.win_a);
-    drop(state.win_b);
-    drop(state.win_c);
-    drop(state.popup);
-    drop(state.sub1);
-    drop(state.sub2);
-    drop(state.shm);
-    drop(state.pool);
     println!(
         "probe:{}:exit",
         match mode {

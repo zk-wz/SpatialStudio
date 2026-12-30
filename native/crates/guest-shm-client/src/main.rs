@@ -11,7 +11,8 @@
 //! Pixel format: little-endian ARGB8888 (byte order B,G,R,A in memory).
 //! Buffer pool: memfd_create with shm_open fallback (SRT-safe).
 
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
+use guest_shm_client::PoolMap;
+use std::os::fd::AsFd;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_shm, wl_shm_pool, wl_surface,
@@ -58,88 +59,6 @@ struct AppState {
     frame: usize,
     resize_switched: bool,
     needs_paint: bool,
-}
-
-// ---------------------------------------------------------------------------
-// pool / buffer plumbing
-// ---------------------------------------------------------------------------
-
-/// memfd_create wrapper; returns fd or -1.
-fn memfd_create() -> RawFd {
-    // SAFETY: syscall with a static name string; kernel copies it.
-    let rc = unsafe { libc::syscall(libc::SYS_memfd_create, b"guest-shm-client\0".as_ptr(), 0) };
-    rc as RawFd
-}
-
-fn shm_open_fallback() -> RawFd {
-    let name = format!("/guest-shm-client-{}", std::process::id());
-    let cname = std::ffi::CString::new(name.as_bytes()).expect("no NUL in name");
-    let fd = unsafe {
-        libc::shm_open(
-            cname.as_ptr(),
-            libc::O_CREAT | libc::O_RDWR | libc::O_EXCL,
-            0o600,
-        )
-    };
-    if fd >= 0 {
-        // unlink immediately: the fd stays valid for our lifetime
-        unsafe { libc::shm_unlink(cname.as_ptr()) };
-    }
-    fd
-}
-
-fn create_pool_fd() -> OwnedFd {
-    let mut fd = memfd_create();
-    if fd < 0 {
-        fd = shm_open_fallback();
-    }
-    if fd < 0 {
-        eprintln!("guest-shm-client: no pool fd available (memfd/shm_open failed)");
-        std::process::exit(2);
-    }
-    if unsafe { libc::ftruncate(fd, POOL_SIZE as libc::off_t) } != 0 {
-        eprintln!("guest-shm-client: ftruncate failed");
-        std::process::exit(2);
-    }
-    // SAFETY: memfd_create/shm_open returned a newly owned descriptor.
-    unsafe { OwnedFd::from_raw_fd(fd) }
-}
-
-/// Map once for the probe's lifetime, not on every frame callback.
-struct PoolMap(*mut u8);
-
-fn map_pool(fd: &OwnedFd) -> PoolMap {
-    // SAFETY: pool fd sized to POOL_SIZE; MAP_SHARED mapping used on this thread only.
-    let ptr = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            POOL_SIZE,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_SHARED,
-            fd.as_raw_fd(),
-            0,
-        )
-    };
-    if ptr == libc::MAP_FAILED {
-        eprintln!("guest-shm-client: mmap failed");
-        std::process::exit(2);
-    }
-    PoolMap(ptr.cast())
-}
-
-impl PoolMap {
-    fn region(&mut self, offset: usize, len: usize) -> &mut [u8] {
-        assert!(offset <= POOL_SIZE && len <= POOL_SIZE - offset);
-        // SAFETY: bounded by the live mapping; this thread is the sole writer.
-        unsafe { std::slice::from_raw_parts_mut(self.0.add(offset), len) }
-    }
-}
-
-impl Drop for PoolMap {
-    fn drop(&mut self) {
-        // SAFETY: unmap what map_pool mapped.
-        unsafe { libc::munmap(self.0.cast(), POOL_SIZE) };
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -593,7 +512,7 @@ fn main() {
         }
     };
 
-    let pool_fd = create_pool_fd();
+    let (pixels, pool_fd) = PoolMap::create(POOL_SIZE);
     let pool = shm.create_pool(pool_fd.as_fd(), POOL_SIZE as i32, &qh, ());
 
     let surface = compositor.create_surface(&qh, ());
@@ -610,7 +529,7 @@ fn main() {
         mode,
         running: true,
         surface,
-        pixels: map_pool(&pool_fd),
+        pixels,
         buf_stride: buf_stride_default(&pool, &qh),
         buf_resize_small: buf_resize_small_default(&pool, &qh),
         buffers: [0, 1, 2].map(|i| full_buffer(&pool, &qh, i)),

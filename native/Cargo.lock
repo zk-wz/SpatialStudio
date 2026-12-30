@@ -560,7 +560,7 @@ dependencies = [
 name = "guest-shm-client"
 version = "0.1.0"
 dependencies = [
- "libc",
+ "rustix",
  "wayland-client",
  "wayland-protocols",
 ]
@@ -570,7 +570,8 @@ name = "guest-window-probe"
 version = "0.1.0"
 dependencies = [
  "bitflags",
- "libc",
+ "guest-shm-client",
+ "rustix",
  "smithay",
  "wayland-client",
  "wayland-protocols",
