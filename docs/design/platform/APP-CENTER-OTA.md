@@ -2,7 +2,7 @@
 
 [运行环境、应用与交付](README.md)
 
-目录 OTA 已有实现。工作台 **1.3.0** 已完成本地代码调整与 Debug 组装，远程发布和真机验收另行记录。应用包安装仍由用户从应用中心发起。实施顺序见[应用中心目录 OTA 实施 Plan](../../plans/distribution/APP-CENTER-OTA-PLAN.md)。
+应用目录与工作台 APK、应用安装包独立更新。目录更新由用户确认，安装仍从应用中心发起。实施顺序见[实施计划](../../plans/distribution/APP-CENTER-OTA-PLAN.md)，已发布范围及实机验收见[当前进展](../../progress/progress.md#当前基线)。
 
 ## 1. 用户入口与结果
 

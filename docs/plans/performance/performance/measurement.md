@@ -30,7 +30,7 @@
 |---|---|---|
 |Full Stage、输入和交互：`ModelWindowLayers`、`ModelHitPlanes`、`ModelWindowStack`|排序和射线几何跟随视角，即使 Guest 不提交也可能工作。保留坐标变换和稳定排序，按注册维护家族，复用排序和精确整数签名缓冲；未变化时不重建优先级表和逆投影。|S1/S2、H1 比稳定帧和真实操作帧的 Stage/hit 切片、线程 running/runnable/sleeping、GC 与误命中；不是只看 FPS。|
 |Host UI、控件与羽化：`ModelHostRaster`、`ModelControlVisual`、`ModelContourMask`、`ShellWindowFrame`|普通轮廓控件无遮罩时不建隔离层，有旧/新遮罩任一有效仍隔离 `DST_OUT`；去掉样本矩阵临时容器。Host 正文原有无效果根复用，叠窗仍有完整着色；隐藏控件解除视频组件绑定后再退役。碰撞几何不是正文纹理。|S2/S3、H1：相同窗口不重叠/部分重叠，比较 `ss.host.*`、mask 生产/栅栏、RenderThread 与帧尾，检查露底、过渡与点击归属。|
-|Linux 内容、窗口协议、BufferBridge、Smithay、EGL|Guest buffer → L1 映射及上传或 L0 `wl_shm` → 持久合成目标 → Android Surface/Stage；同一 buffer 的 FD、GL 视图不是天然独立分配。既有 Swan L2 受限；无可靠 Damage 历史/同步不能跳上传或只重绘一个矩形。|S2/S3/S5 记实际导入等级、stride、更新尺寸、吞吐、fence 和 EGL swap；静止、局部更新与全窗运动分别测，不强开 L2、不用软件路径冒充。|
+|Linux 内容、窗口协议、BufferBridge、Smithay、EGL|Guest buffer → L1 映射及上传或 L0 `wl_shm` → 持久合成目标 → Android Surface/Stage；同一 buffer 的 FD、GL 视图不是天然独立分配。PICO Space Pro 的现有证据表明 L2 导入受限；无可靠 Damage 历史/同步不能跳上传或只重绘一个矩形。|S2/S3/S5 记实际导入等级、stride、更新尺寸、吞吐、fence 和 EGL swap；静止、局部更新与全窗运动分别测，不强开 L2、不用软件路径冒充。|
 |原生合成与导入：`host-renderer/{backend_impl,tree,linear,feather}`、`wayland-core`、`compositor-host`|FBO 直接分配 GPU 存储，首次真实绘制仍透明清空；未带遮罩时不再往返六个空纹理槽，纯效果帧不遍历 Guest 树。L1 fence 未就绪时在清屏/提交前延后整帧，不让 Smithay 把上一纹理缓存成新提交成功；不再额外强持有至多 32 个旧纹理。退役回收 GL 删除队列、terminal bookkeeping 及无关闭票据的 fence，不能据此推算少 32 张独立纹理。|S3/S4/S5、F1：最后一窗关掉后看尾部回落，0→1→6→0 个遮罩核对透明四角。正常内容呈现成功后才认证用于冻结，不因非阻塞延期上报新内容。|
 |窗口生命周期、冻结与空间切换：`ModelWindow`、`ModelHostRaster`、`ShellFrozenFrames`|复用目标几何、按帧号顺序退役；保留两帧及 PixelCopy 租约。活动/候选/待退役目标分别数，冻结长边最多 384，缓存预算 32 MiB、总预约 96 MiB；预算不是已经占用。|S3/S4：改尺寸后立即最小化尤其重要，暖窗或受保护窗不等于已关闭。记录 `ownerTrackedSurfaceTargets`、`desktop.frozenFrames`、业务进程与图形内存的退场斜率。|
 |环境、玻璃、透明几何：`PhotoEnvironmentMesh`、`DeskNoteGlass`、导航球、`VideoMaterial`|自产全景 PNG 的可变 ARGB 位图可直接原位应用遮罩，去除一张 6144×4096×4＝96 MiB 的完整副本。便签按 Stage 共享一对 384² RGBA8 颜色图，解析颜色约 1.125 MiB，另有 2× MSAA、深度及 SDK 内部成本未知，不能乘以便签数。透明弧、粒子和窗口覆盖的像素面积会变。|S6、H2/H3：区分加载峰值与头动时的 GPU 帧时间、无接收者与首次/追加接收者；保留双目与现有抗锯齿。|
@@ -52,7 +52,7 @@ S6 的照片路径分两项：生成 2D 照片环境时各采样源只保留相�
 
 ## 2. Windows 采集入口与恢复
 
-设备休眠期间只在主机读取源码、CLI 版本和帮助，不执行 `adb devices`、安装、唤醒、启动、连接设备或采集。用户回来并表示可以开始后，先确定唯一 Swan、固件、刷新率、调试包身份和自有窗口清单。设备 ADB 只走 `scripts/adb-linux.sh`；Windows `pico-cli/0.7.0` 的 `perf spatial-trace` 使用同一 Windows adb 和明确的同一序列号。`--port` 是 perf daemon 端口，不是 ADB 端口。先核对 `doctor`、可用存储、Windows 可写 WSL 输出目录和数据源，不能连接时停，不改用户设备设置、不自动升级工具。
+设备休眠期间只在主机读取源码、CLI 版本和帮助，不执行 `adb devices`、安装、唤醒、启动、连接设备或采集。用户回来并表示可以开始后，先确认唯一目标头显 PICO Space Pro、固件、刷新率、调试包身份和自有窗口清单。设备 ADB 只走 `scripts/adb-linux.sh`；Windows `pico-cli/0.7.0` 的 `perf spatial-trace` 使用同一 Windows adb 和明确的同一序列号。`--port` 是 perf daemon 端口，不是 ADB 端口。先核对 `doctor`、可用存储、Windows 可写 WSL 输出目录和数据源，不能连接时停，不改用户设备设置、不自动升级工具。
 
 本机的 `tmp/full-space-perf/windows-tools.json` 由 WSL/Windows 工具发现器生成；`tmp/full-space-perf/win-perf.sh` 通过官方 WSL runner 调用 Windows CLI。`prepare` 仅转换路径、准备参数和独立目录，不接触设备；`start` 必须等该项就绪，`stop`/`status` 使用该次 CLI 返回的真实 `captureId`。目录准备、daemon 就绪、命令解析和设备选择都应在人工项提问**之前**完成。下面是对一项场景的命令，`SERIAL` 已于预检锁定：
 

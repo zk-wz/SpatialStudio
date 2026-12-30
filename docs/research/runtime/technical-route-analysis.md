@@ -2,7 +2,7 @@
 
 [运行时与平台兼容](README.md)
 
-> 当前目标：PICO Swan / Android 16 API 36 / arm64-only。
+> 当前目标：PICO Space Pro / Android 16 API 36 / arm64-only。
 > 执行范围见 [路线图](../../progress/roadmap.md)，设备结论见 [验证索引](../../evidence/README.md)。
 
 ## 架构
@@ -29,7 +29,7 @@ Guest Vulkan 走 Turnip/KGSL，桌面 OpenGL 走 Zink → Turnip；通用环境�
 |---|---|---|
 |将一个可控生产者移到 Bionic|宿主已有 Android EGL 窗口输出；`bs4pico` 的游戏实玩是更强的原生 Vulkan 证据。|适合特定 Android 原生组件或有源码可移植的应用；不加速未修改的 Arch ELF，也不能替换本项目 QEMU/Wine、通用应用分发及窗口所有权。|
 |glibc 同进程 ABI 桥，如 sysvk/libhybris|[Pixel 6a 上的无 root 实验](https://github.com/RandomCoderOrg/mesa-gfxstream/tree/tensor-g1/tensor-g1/hybris-vulkan)实际从 glibc PRoot 完成计算、绘制和 X11 显示；注明 Mali-G78、X11/DRI3、TLS/卸载修补，默认路径有服务端 GPU blit。|证明 **PRoot 并非原则上不能用厂商驱动**；未证明 Adreno 840、普通应用 UID、Android 16、Wayland/EGL 呈现及多进程稳定。不能引入跳过线程清理的规避或把 `/vendor` 私有 ABI 变成产品依赖。|
-|glibc Vulkan 前端 + Bionic 渲染进程|[Vortek](https://github.com/brunodev85/vortek)公开的是 Winlator 客户端，服务端另承担格式/着色器等功能；[Venus](https://docs.mesa3d.org/drivers/venus.html)示范了 Vulkan 命令序列化，其 Android renderer 还要求 DRM format modifier，而既有 Swan 资料未暴露此项。|若瓶颈值得做，优先研究这条隔离路线：Guest 前端把命令批量转发给 APK 内同 UID 的 Bionic 后端，由公开 loader 调厂商驱动；Wayland WSI 仍由前端负责。不能把 vtest 当作绕开 Host 扩展要求的开关，也不能把现成 Winlator 客户端当完整后端。需要解决扩展覆盖、映射内存、命令/回调和设备丢失。|
+|glibc Vulkan 前端 + Bionic 渲染进程|[Vortek](https://github.com/brunodev85/vortek)公开的是 Winlator 客户端，服务端另承担格式/着色器等功能；[Venus](https://docs.mesa3d.org/drivers/venus.html)示范了 Vulkan 命令序列化，其 Android renderer 还要求 DRM format modifier，而既有 PICO Space Pro 资料未暴露此项。|若瓶颈值得做，优先研究这条隔离路线：Guest 前端把命令批量转发给 APK 内同 UID 的 Bionic 后端，由公开 loader 调厂商驱动；Wayland WSI 仍由前端负责。不能把 vtest 当作绕开 Host 扩展要求的开关，也不能把现成 Winlator 客户端当完整后端。需要解决扩展覆盖、映射内存、命令/回调和设备丢失。|
 
 **先决定要省哪一次工作。** 厂商 Vulkan 若最终仍交给现有 L1，mmap、上传、合成目标和 Android 队列仍在。反之，即使不替换 Turnip，只要有证据证明双方能正确共享图像和 fence，也有机会单独消掉 L1 的 CPU 搬运。既有目标固件缺 EGL dma-buf import，Vulkan opaque FD 虽导入成功但双向内容错误，不能重试同一组合后按“创建成功”宣布打通。若走 Bionic 后端，可由该端分配适用 format/usage 的 [AHardwareBuffer](https://developer.android.com/ndk/reference/group/a-hardware-buffer)，用 [Vulkan AHB 互操作](https://docs.vulkan.org/refpages/latest/refpages/source/VK_ANDROID_external_memory_android_hardware_buffer.html)写入、以受管 `wl_buffer` 身份给 Smithay/Android EGL 采样，显式传 acquire/release fence；句柄共享不是端到端零拷贝证明。普通桌面 OpenGL 仍需 [Zink](https://docs.mesa3d.org/drivers/zink.html)等桌面 GL 实现；Android GLES 不是 GLX/桌面 GL 的替身。`wl_shm` 应用及纯 Android UI 不因换 Guest Vulkan 驱动直接受益。
 

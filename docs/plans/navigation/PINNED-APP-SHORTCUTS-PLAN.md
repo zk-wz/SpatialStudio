@@ -2,7 +2,7 @@
 
 [首页、导航与工具](README.md)
 
-依据[应用中心](../../design/desktop/experience/spaces.md#应用中心)和[Swan 6.3.2 调查](../../evidence/home/activation.md#pico-系统应用库固定快捷方式)，本轮按用户要求使用独立启动器，取代仅指定发布包可用的系统固定请求。
+依据[应用中心](../../design/desktop/experience/spaces.md#应用中心)和[PICO Space Pro（PICO OS 6.3.2）调查](../../evidence/home/activation.md#pico-系统应用库固定快捷方式)，本轮按用户要求使用独立启动器，取代仅指定发布包可用的系统固定请求。
 
 1. 共用详情页底部并排显示添加和卸载，复用两种空间的名称编辑弹窗。以已安装的独立包判断重复，移除只影响启动器。
 2. 构建无 Linux 依赖的启动器模板，显示名称和图标由本机生成。遵循 [Android APK 签名协议](https://source.android.com/docs/security/features/apksigning/v2)和[用户安装流程](https://developer.android.com/reference/android/content/pm/PackageInstaller)，不分发主 APK 的签名密钥。
@@ -18,5 +18,5 @@
 
 2026-12-16 用户手测点击「添加快捷图标」后没有出现系统确认窗口，也未看到新图标。
 
-2026-12-16 [Swan 6.3.2 只读调查](../../evidence/home/activation.md#pico-系统应用库固定快捷方式)确认发布包限制，标准固定路径受限，停止重复请求实验。同包普通入口不能保证独立移除，独立启动器需要单独安装，本轮用户已选择实施。
+2026-12-16 [PICO Space Pro（PICO OS 6.3.2）只读调查](../../evidence/home/activation.md#pico-系统应用库固定快捷方式)确认发布包限制，标准固定路径受限，停止重复请求实验。同包普通入口不能保证独立移除，独立启动器需要单独安装，本轮用户已选择实施。
 

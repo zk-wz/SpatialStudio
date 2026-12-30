@@ -90,7 +90,7 @@ Rust 实现将客户指针、信号帧和原始系统调用留在内核接口处
 
 [Unix 域套接字](https://man7.org/linux/man-pages/man7/unix.7.html)的路径容量固定。客户路径可以容纳而宿主私有前缀导致超长时，bind 与 connect 临时打开父目录，以[当前进程的目录描述符路径](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)定位同一个目录项。保留原文件名和真实内核错误，调用返回后关闭，不修改工作目录。抽象套接字、相对路径和原本可直接表示的地址保持原路径。文件名本身仍放不下时保留路径过长错误，返回地址的反向映射另验。
 
-Swan 在实验程序直接调用 accept 时触发编号 202 的系统调用限制。按 [accept4 接口](https://man7.org/linux/man-pages/man2/accept.2.html)使用 flags 为零的 accept4，保留内核返回的描述符、对端地址和错误。程序名和连接内容不参与分派。办公套件使用上游启动脚本及 oosplash，实验界面选 GTK3 和 Wayland。编辑器测试资产使用应用中心维护的修订 8，避开历史实验修订的搜索改动。集成终端测试使用独立空白配置，不登录外部账户。
+在 PICO Space Pro 上，实验程序直接调用 `accept` 会触发对 202 号系统调用的限制。按 [accept4 接口](https://man7.org/linux/man-pages/man2/accept.2.html)使用 flags 为零的 accept4，保留内核返回的描述符、对端地址和错误。程序名和连接内容不参与分派。办公套件使用上游启动脚本及 oosplash，实验界面选 GTK3 和 Wayland。编辑器测试资产使用应用中心维护的修订 8，避开历史实验修订的搜索改动。集成终端测试使用独立空白配置，不登录外部账户。
 
 ### 信号处理期间的文件访问
 

@@ -18,7 +18,7 @@ PICO 数字 containerId 不得持久化；业务 ID 只用 `WindowId`。
 
 WindowRecord 的 contentSource 由 Linux/Host 媒体注册入口显式写入，不按 appId、标题或 containerName 推断；媒体标题在注册时保存，仅作 UI 展示。来源随状态/标题/parent 更新保留。OPEN 仅表示既有容器状态，不承诺 Surface 就绪或未来工作区可迁移。
 
-窗口显示名由注册表的 applicationName/title 生成有界单行文字，LinuxContainerActivity 与 MediaPlayerActivity 共用 Activity title/TaskDescription label 绑定；Swan OS6.2 每个容器独立 Task，不改模板名/业务 WindowId。生命周期观察覆盖暂停态及重建；Linux Activity 配置重建不能当作容器关闭。名称仅用于展示。
+窗口显示名由注册表的 applicationName/title 生成有界单行文字，LinuxContainerActivity 与 MediaPlayerActivity 共用 Activity title/TaskDescription label 绑定；在 PICO Space Pro（PICO OS 6.2）上，每个容器对应独立的 Task，不改模板名/业务 WindowId。生命周期观察覆盖暂停态及重建；Linux Activity 配置重建不能当作容器关闭。名称仅用于展示。
 
 ## 尺寸与内容边界
 
@@ -28,7 +28,7 @@ WindowRecord 的 contentSource 由 Linux/Host 媒体注册入口显式写入，�
 
 Activity 重建读取稳定 WindowId 与 generation 对应的最新内容尺寸，实际 Surface 变化同步保存；不得重新消费旧 Intent 中的首窗尺寸。
 
-Linux 容器初始尺寸取首个真实 `xdg_toplevel` 的 `window_geometry`，不回退为统一 1920×1080； Surface 尺寸变化必须回送 xdg configure。PICO Swan Planar 物理边界为 640×360～5400×3600。客户端 buffer 外围的透明 CSD 阴影由 compositor 按 geometry 负偏移裁掉，Activity 输入坐标由 native 补回 geometry 正偏移。
+Linux 容器初始尺寸取首个真实 `xdg_toplevel` 的 `window_geometry`，不回退为统一 1920×1080；Surface 尺寸变化必须回送 xdg configure。PICO Space Pro 的 Planar 物理边界为 640×360～5400×3600。客户端 buffer 外围的透明 CSD 阴影由 compositor 按 geometry 负偏移裁掉，Activity 输入坐标由 native 补回 geometry 正偏移。
 
 `min=max` 的固定窗口仍拒绝用户 resize；低于 PICO 下限的轴只扩容透明画布，不得非等比拉伸内容。明确 parent 的 transient 大于 root 时，可临时扩展同一 PICO 容器边界以容纳 child；这不能改变普通 xdg min/max，最后一个溢出 child 关闭后必须恢复 root 原尺寸和边界。
 

@@ -6,7 +6,7 @@
 
 ## 1. 项目定位
 
-SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux 空间应用。早期真机基线为 PICO OS 6.2.0，后续已有 6.3.0 记录；按[验证索引](../evidence/README.md)区分各项证据的固件，不把 SDK 版本当作固件版本。Android/PICO 承担宿主显示、输入和生命周期。Linux 运行底座（Spatial Runtime）承载 Arch Linux ARM，窗口经空间图形系统（Spatial Graphics）分别呈现在独立容器或沉浸场景中。空间交互系统（Spatial Interaction）对接输入，基础服务（Spatial Services）和空间能力底座（PICO Spatial SDK）共同支撑应用生态（Application Ecosystem）。
+SpatialStudio 在 [PICO Space Pro](../../README.zh-CN.md#当前版本与兼容性)（Android 16 / API 36，仅 ARM64）上运行 Linux 空间应用。最低固件为 PICO OS 6.3。按[验证索引](../evidence/README.md)区分各次实验的固件，不把历史测试机型、固件和 Spatial SDK 版本混为一谈。Android/PICO 承担宿主显示、输入和生命周期。Linux 运行底座（Spatial Runtime）承载 Arch Linux ARM，窗口经空间图形系统（Spatial Graphics）分别呈现在独立容器或沉浸场景中。空间交互系统（Spatial Interaction）对接输入，基础服务（Spatial Services）和空间能力底座（PICO Spatial SDK）共同支撑应用生态（Application Ecosystem）。
 
 默认技术基线：
 
@@ -52,7 +52,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标题、工具包或画面变化猜测应用处理结果；历史为空时没有可见变化，也不能据此关闭窗口。
 
 - Shared Space 与 Full Space 对 Linux 窗口使用相同输入。鼠标后退和前进按标准 evdev `BTN_SIDE` 与 `BTN_EXTRA` 原样投递给指针目标，手柄 B、Android 平台返回和 Full Space 的窗口底栏返回发送一次标准 Linux Browser Back 键。应用自行决定事件含义，独立关闭按钮执行窗口关闭。
-- Swan 同一次输入产生的 KEYCODE_BACK 和 Android 平台 Back 在整个进程去重。实体鼠标以指针按键事件为准，Android 从鼠标侧键合成的系统返回副本由 Host 消费。未知鼠标按钮不能伪装成左键。
+- 在 PICO Space Pro 上，同一次输入产生的 `KEYCODE_BACK` 和 Android 平台 Back 在整个进程去重。实体鼠标以指针按键事件为准，Android 从鼠标侧键合成的系统返回副本由 Host 消费。未知鼠标按钮不能伪装成左键。
 
 ### 5.4 应用中心
 

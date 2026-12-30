@@ -14,7 +14,7 @@ Android/PICO Back 和 Full 底栏返回统一向目标 Linux 窗口发送标准 
 
 `LinuxContainerActivity` 转发 `ACTION_SCROLL` 时必须用事件携带的当前坐标先提交 motion + frame，再单独提交 axis + frame；禁止把 motion 与 axis 合进同一 Wayland frame，否则 GTK 3/LibreOffice/GIMP 只分发 motion 而丢失滚动。历史事件坐标必须与对应的 historical eventTime 成对使用。
 
-Android 14+ 的 `AXIS_GESTURE_SCROLL_*_DISTANCE` 保留像素和内容滚动方向，包括历史样本。设备只有手指位移比例轴 `AXIS_GESTURE_*_OFFSET` 时（Swan `station_touchpad`），按 Guest buffer 尺寸缩放并反向。仅传统 `AXIS_V/HSCROLL` 转为 wheel 与 v120。
+Android 14+ 的 `AXIS_GESTURE_SCROLL_*_DISTANCE` 保留像素和内容滚动方向，包括历史样本。设备只有手指位移比例轴 `AXIS_GESTURE_*_OFFSET` 时（如 PICO Space Pro 的 `station_touchpad`），按 Guest buffer 尺寸缩放并反向。仅传统 `AXIS_V/HSCROLL` 转为 wheel 与 v120。
 
 touch/generic 两条路径共用按键去重状态，避免滚动变拖选和重复 press。已转发的 touch/generic event 必须消费，额外触点不得伪造鼠标点击。
 

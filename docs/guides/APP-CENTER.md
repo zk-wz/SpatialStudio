@@ -2,7 +2,7 @@
 
 制品策略遵循[制品检查规则](ARTIFACT-VALIDATION.md)：应用完整下载归档及分卷按服务随直链提供的SHA-256比较，缓存复用也在解包前比较；补丁下载后比较APK固定摘要。应用不签名、不验签，内部包及已安装文件不作摘要比较，旧GitCode应用包无需重传。
 
-本指南说明公开 GitCode 供给及指定应用的 Debug 本地服务。GitCode 发布与维护按[制品管理指南](GITCODE.md)执行。所有命令从项目根目录的 WSL2/Linux Bash 执行，本机参数写入不提交的 `spatialstudio.local.toml`。
+工作台的公开下载由 [GitCode](GITCODE.md) 和[应用目录](../../AppCenterServer/docs/catalog-ota.md)提供。本地服务只用于指定的 Debug 合集。示例从仓库根目录执行；Windows PowerShell 将 `python3` 替换为 `python` 或 `& (uv python find 3.12)`。本机参数写入不提交的 `spatialstudio.local.toml`。
 
 ## 本地应用
 
@@ -40,7 +40,7 @@ flowchart LR
 
 点击安装时，无要求或当前已达到最低版本就直接下载安装。系统版本不足时弹窗引导“升级并安装”，组件不足时引导“安装扩展并继续”；确认后展示真实进度，完成后重新检测全部要求并自动继续原应用安装，无需再次点击卡片。取消或升级失败时不会开始应用包安装。系统首次初始化仍只安装通用补丁，不安装Wine。
 
-当前APK没有能满足要求的实际补丁路径时，弹窗提示前往PICO商城安装最新SpatialStudio；按钮打开设备商城，按提示搜索SpatialStudio。无法打开时显示手动前往说明。应用服务不下发最低要求，更新APK不要求重制目录或原应用合集。[完整设计](../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md)已实现并完成静态检查、Debug编译与保留数据仅安装，真实升级、商城跳转及自动续装仍待用户手测。
+当前 APK 没有满足要求的补丁路径时，弹窗引导用户前往 PICO 商城搜索 SpatialStudio，无法打开商城时显示手动操作说明。[最低版本和自动续装](../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md)由工作台管理，单独更新 APK 不要求重制应用合集。
 
 Wine独立补丁由versions/wine-patches.json选择，制品命名wine-environment-patch-日期版本.tar；普通APK只编入固定下载和进度清单，不打包Wine或游戏负载。Wine与通用版本保存在同一版本文件的不同位置，各自读取、检查和更新自己的行，使用独立Host连续性记录；升级不覆盖另一条能力的版本。
 
@@ -49,7 +49,6 @@ Wine独立补丁由versions/wine-patches.json选择，制品命名wine-environme
 游戏包不携带Wine、prefix或存档；普通卸载不清除用户数据。已有用户测试prefix保留，通用spatial-wine入口在普通用户范围使用或首次创建prefix。无性能采样入口及当前加载卡顿状态互不等同，不因为包制作完成标记性能已解决。维护与构造见[能力交付](../research/runtime/wine/README.md)和[补丁制作](PATCH-AND-APK-BUILD.md)。
 
 需要跨安装保留融合版进度时，在实际 Wine 前缀的 `drive_c/users/` 下找到游戏使用的用户目录，保存其中 `AppData/LocalLow/LanPiaoPiao/PlantsVsZombiesRH/` 下的 `playerData.json` 和 `GardenUnifiedData.json`。项目本机持久备份放user-backups/pvz-fusion/，已由Git忽略，不参与临时文件、下载或构建缓存清理；每份记录来源应用包及prefix，普通版与独立验证版进度分别保留。恢复前确认目标实际使用的prefix并退出游戏，仅恢复选定存档文件，不清空Linux或Wine环境；本机路径细节以备份目录的backup.json和RESTORE.txt为准。
-
 
 ## 安装被占用与修复
 
@@ -77,7 +76,9 @@ pacman-conf IgnorePkg
 
 ## 下载来源与定向 USB 调试
 
-普通 Debug 与正式 APK 均使用编入的公开 GitCode 归档信息或已经确认的 OTA 目录，安装直接读取直链，不请求本地目录。仅测试指定应用时，在不提交的 `spatialstudio.local.toml` 的 `[appcenter]` 中填写真实包名，例如 `debug_packages = ["firefox"]`，重新编译 Debug APK 后只有该合集依赖下述本地服务。共包应用使用同一标记；其他应用继续使用 GitCode。每日自动检查保留，手动检查请点击应用中心搜索框右侧的刷新图标。确认更新或离线恢复时保留标记包的测试入口和版本。调试结束清空列表重新编译，即恢复纯公开供给。使用未发布的新应用配方时，本机 SBK Debug 可在同节设置 `debug_selection` 为仓库相对清单路径，仅在测试包列表非空时生效。显式 `-PappCenterSelection` 优先。
+普通 Debug 与正式 APK 使用已确认的[公开目录](#分发方式)，无需本地服务。测试特定应用时，在 `spatialstudio.local.toml` 的 `[appcenter]` 中填写真实包名，例如 `debug_packages = ["firefox"]`。重编 Debug 后，只有指定合集及其共包入口走本地服务。确认公开目录更新或离线恢复时仍保留这些测试入口和版本；清空列表再重编即可恢复纯公开供给。
+
+测试未发布配方时，可在同一节将 `debug_selection` 指向仓库相对清单路径，仅在测试包列表非空时生效。显式传入的 `-PappCenterSelection` 优先。
 
 ## 首次搭建本地调试服务
 
@@ -135,31 +136,13 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "do
 
 ### 4. 构建并连接 Debug 客户端
 
-APK编译不读取本机发布目录及其签名或应用包，不要求启动应用服务、下载应用合集或同步发布目录的环境版本。Debug仅生成来源配置和指定下载域CA；应用下载完成和缓存复用后、解包前比较服务返回的归档SHA-256，不比较目录或内部包摘要、不验签，继续处理真实依赖版本与兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，按[补丁配置](../../versions/environment-patches.json)编入已发布的环境补丁下载清单，不制作或下载补丁成品。构建规则见[补丁制作与APK构建](PATCH-AND-APK-BUILD.md)。连接头显后执行：
+按[日常构建和模块边界检查](../../README.zh-CN.md#构建与验证)生成 Debug APK，再[保留数据安装](../../README.zh-CN.md#debug-真机)。构建默认读取[客户端选择](../../AppCenterServer/apps/defaults.json)和[已发布的环境补丁清单](PATCH-AND-APK-BUILD.md#apk选择与构建)，不要求启动服务、下载应用合集或重制补丁。指定其他清单时，将 `-PappCenterSelection="AppCenterServer/apps/client-versions/<客户端版本>.json"` 追加到日常构建命令。
 
-```bash
-source scripts/lib/linux-common.sh
-configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain
-python3 AppCenterServer/scripts/service.py start
-./scripts/install-linux.sh --configuration Debug --no-launch
-```
-
-显式构建其它客户端清单时指定清单路径：
-
-```bash
-source scripts/lib/linux-common.sh
-configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries -PappCenterSelection="AppCenterServer/apps/client-versions/<客户端版本>.json" --console=plain
-```
-
-安装命令保留 `--no-launch` 时不会启动应用。需要执行主机测试时，再选择 `build-linux.sh`。
-
-安装后按[真机应用指南](desktop/DEVICE-APPS.md)打开管理页，从应用中心安装软件。遇到签名冲突先保留并备份数据；卸载换装会清除应用数据、rootfs 和 Linux 主目录。
+安装后按[真机应用指南](desktop/DEVICE-APPS.md)手动打开应用中心。测试本地合集前，确认服务返回 `device_ready=true`。遇到签名冲突先保留数据；卸载换装会清除应用数据、rootfs 和 Linux 主目录。
 
 ## 更新供给
 
-更换安装包、下载地址或重新生成已过期目录时，使用新的 `release_id`，再运行搭建脚本并重启服务。已安装的 APK 仍访问其固定发布 ID，需要同时保留对应目录和安装包。
+本地调试服务更换安装包、下载地址或过期目录时使用新的 `release_id`。仍访问旧 ID 的 Debug APK 需要原目录和安装包。公开应用由[完整 OTA 目录](../../AppCenterServer/docs/catalog-ota.md#130-完整目录)选择下载来源，推送源码或上传新合集都不会自动切换线上入口。
 
 GitCode 制品分类、发布命名、凭据、上传和清理统一按[GitCode 制品管理](GITCODE.md)执行。恢复入口使用[公开清单](../../AppCenterServer/bootstrap/gitcode-app.json)，按清单中的直链恢复合集，不要求当前APK基线或固定客户端版本一致。
 

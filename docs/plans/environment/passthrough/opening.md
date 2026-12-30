@@ -52,7 +52,7 @@
 
 用户复验 Mixed 调试空间的开口只有黑色，并要求恢复点击即在当前 Full Space 生成窗口。撤销为此引入的 Mixed 入口和切换交接。按[有效设计](../../../design/desktop/FULL-SPACE-PASSTHROUGH-DEBUG.md#渲染与验收)保留原先完整、固定的 PASSTHROUGH 背景球，另用略靠内的缺口球面承载虚拟环境。虚拟环境 Portal 在调试期间使用纯色背景模式，确保只有原背景球请求透视，避免再次让开口网格单独生成透视。已有黑框和双眼错位均为用户真机观察，当前实现的实际双眼合成仍待确认。[Portal API 6.1.9](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-portal-component/index.html)
 
-对已留存 Swan 运行库的动态导入做静态核对，存在运行时提供的 passthrough view alignment、VST view matrices 和去畸变入口。项目 6.1.9 的公开 SDK 未提供这些状态的逐眼写入接口，符号仅证明存在内部渲染路径。静态差异、模块边界、定向样式和 Debug 打包通过，已保留数据仅安装。当前 Stage 一键打开、窗内真实画面和双眼合成待用户手测。
+对已留存的 PICO Space Pro 运行库的动态导入做静态核对，存在运行时提供的 passthrough view alignment、VST view matrices 和去畸变入口。项目 6.1.9 的公开 SDK 未提供这些状态的逐眼写入接口，符号仅证明存在内部渲染路径。静态差异、模块边界、定向样式和 Debug 打包通过，已保留数据仅安装。当前 Stage 一键打开、窗内真实画面和双眼合成待用户手测。
 
 ## 9. 固定 1 米开口
 

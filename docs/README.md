@@ -16,6 +16,7 @@
 1. 从[上手指南](../README.zh-CN.md#上手指南)选一个源码入口，按[首次配置](../README.zh-CN.md#首次配置)构建 Debug APK。使用系统工具链或通过 WSL2 连接头显时，另看[本机配置](guides/CONFIGURATION.md)。
 2. [跟随一扇编辑器窗口了解四层架构](design/ARCHITECTURE.md)。想看具体实现，按[跨模块调用路径](engineering/README.md)找到代码；准备新增软件，直接看[应用配方](../AppCenterServer/apps/README.md)。
 3. 查[设计规格](design/README.md)里的用户预期，核对[实施计划](plans/README.md)与[现存问题](work/README.md)，按[改动类型](guides/DEVELOPMENT.md)选择检查和设备验证。
+4. 调整 Linux 运行时或原生服务时，先看[运行边界](design/platform/runtime/README.md)和[原生模块的职责](plans/runtime/NATIVE-OWNERSHIP.md)，再对照[实机交接记录](evidence/runtime/native-handoff.md)。
 
 ## 我想核对一个结论
 
@@ -27,5 +28,6 @@
 | 是否在这台设备上跑过？ | [实机与实验记录](evidence/README.md)按问题查固件、版本、操作、结果和未覆盖项。 |
 | 哪些问题尚未解决？ | [维护清单](work/README.md)保存任务、依赖和证据；[服务清单](../AppCenterServer/docs/TODO.md)单独跟踪供给。 |
 | 哪些东西可以一起分发？ | [源码和第三方材料](guides/SOURCE-DISTRIBUTION.md)区分代码、安装资产、下载附件与本机材料。 |
+| 推送源码前要先上传文件吗？ | [Android 自动构建](guides/VIBELAB.md#提交前看改了什么)区分自动生产的组件和锁定的编译输入；[GitCode 制品](guides/GITCODE.md#制品范围)和[应用目录](../AppCenterServer/docs/catalog-ota.md#130-完整目录)单独发布。
 
 文档按问题组织，不需要按时间顺序通读。如果要更新条目，参见[维护约定](maintenance/README.md)和[清单写法](progress/todo-format.md)。

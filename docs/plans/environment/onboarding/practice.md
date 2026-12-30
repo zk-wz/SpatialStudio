@@ -25,7 +25,7 @@
 
 ## 第二十一轮：系统按键触发的引导居中
 
-依据[引导体验](../../../design/desktop/experience/first-run.md#full-space-新手引导debug-入场预览)及[引导呈现责任](../../../design/desktop/shell/ownership.md#full-onboarding-presentation)，Swan 6.3.0 固件使用指南动态接收 worldspace.intent.action.RECENTER_COMPLETE（原指南为系统UID，普通应用实际投递尚未证明）；[官方手柄说明](https://developer-cn.picoxr.com/document/web/design-interaction-controllers/)确认系统Home长按居中语义，锁定BOM6.2.8公开手柄数据不含Home键。将引导原25°/750毫秒自动偏离触发替换为这一真实通知，教学会话订阅、暂时隐藏仍接收、退出解除，用原转场/距离召回及手势等待路径消费；保留普通消息自动重定位，记录收到及应用事件以便用户真实实体按键手测。静态检查、Debug组装及仅安装，不伪造系统通知或自行触发物理按键。
+依据[引导体验](../../../design/desktop/experience/first-run.md#full-space-新手引导debug-入场预览)及[引导呈现责任](../../../design/desktop/shell/ownership.md#full-onboarding-presentation)，PICO Space Pro（PICO OS 6.3.0）的系统使用指南动态接收 worldspace.intent.action.RECENTER_COMPLETE（原指南为系统UID，普通应用实际投递尚未证明）；[官方手柄说明](https://developer-cn.picoxr.com/document/web/design-interaction-controllers/)确认系统Home长按居中语义，锁定BOM6.2.8公开手柄数据不含Home键。将引导原25°/750毫秒自动偏离触发替换为这一真实通知，教学会话订阅、暂时隐藏仍接收、退出解除，用原转场/距离召回及手势等待路径消费；保留普通消息自动重定位，记录收到及应用事件以便用户真实实体按键手测。静态检查、Debug组装及仅安装，不伪造系统通知或自行触发物理按键。
 
 交付状态（2026-11-30）：引导活跃会话动态订阅真实居中完成广播，Stage短暂隐藏时保留订阅，退出释放；收到事件后等待非捕获状态沿原透明重定位路径执行一次，移除引导的自动角度及停留触发。原全局消息策略、窗口距离补偿和引导完成准入不改。INFO日志区分 onboarding_recenter_received 与 onboarding_recenter_applied。差异、模块边界、测试源码编译、Debug组装及保留数据仅安装通过；未自动启动或模拟系统广播，普通应用实际接收实体按键事件待用户手测。
 

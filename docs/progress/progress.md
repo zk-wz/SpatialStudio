@@ -4,20 +4,20 @@
 
 ## 当前基线
 
-截至 2026-12-25，[工作台源码](../../versions/manifest.json)为 1.3.0（versionCode 6），Spatial SDK 6.3.4。1.0 已发布；这里记录仓库与供给状态，不能据此推断商店已上架某一版。操作变化见[更新日志](../guides/CHANGELOG.md)。
+截至 2026-12-30，[工作台源码](../../versions/manifest.json)为 1.3.0（versionCode 6），Spatial SDK 6.3.4。1.0 已发布；源码和在线目录的版本不代表商店上架状态。操作变化见[更新日志](../guides/CHANGELOG.md)。
 
 - 通用运行环境的[目标版本](../../versions/environment-patches.json)为 `261222`；从 `261215` 升级只需要约 20 KiB 的 sudo 补丁。[Wine 扩展](../../versions/wine-patches.json)保持 `261215`，按需安装。基础 rootfs 保持原版本，不用清空 HOME。
 - [本地 Debug 的 Wine 261229-1](../../environment-patches/wine-261229-1/README.md)使用 Proton 11.0-3 配套的 ARM64 Wine、FEX、DXVK 和 VKD3D-Proton。头显已验证[应用内升级、原位恢复、两种位宽转译及图形接口调用](../evidence/games/wine.md#proton-arm64-首次初始化)，以及[融合版的画面、点击、音频输出和游戏内退出](../evidence/games/wine.md#融合版首帧)。佩戴听感、关卡和性能未测。
 - [1.3.0 目录与应用安装](../plans/distribution/APP-CENTER-OTA-PLAN.md)已在本地完成 Debug 构建。公开目录于 2026-12-26 更新至 WPS 修订 3，12 月 27 日更新至 [ChatGPT 26.1218.51550-1](../plans/distribution/APP-CENTER-OTA-PLAN.md#chatgpt-语音切窗)。目录回读通过，用户已复验 [ChatGPT 语音切窗](../evidence/development/chatgpt.md#语音通话切换窗口)。WPS 弹窗待真机复验。
 - [应用中心 OTA](../design/platform/APP-CENTER-OTA.md) 的 1.2.0 目录来自 1.1.2，服务目标为 1.2。已回读 23 个入口、21 个归档，条件请求返回 304。1.1.2 原目录未变。默认、1.0、1.1、1.1.1 目录不提供微信，已安装数据不因目录更新而移除。
 - 会话和图形链见[四层架构](../design/ARCHITECTURE.md)。Rust SRT 沿用既有 Linux 环境和主目录。[真机复查](../evidence/runtime/session.md#rust-srt-历史故障复查)覆盖派生、信号、文件身份、会话通信与 Debug 原位升级后的无窗会话；[同机对照](../evidence/runtime/session.md#rust-srt-路径性能对照)显示部分路径操作耗时降低，不代表图形应用或长期稳定性验收。早期 PRoot 数据只用于历史对照。
-- 2026-12-30，[原生服务迁移后的本地 Debug](../evidence/runtime/native-handoff.md)已保留数据安装。头显验证了受限下载与关停并发、输入法、图像恢复、共享空间交互和同一客户端逐窗关闭；同机首次编辑就绪中位数从 402 ms 降至 139 ms。暂无有效 App FPS 样本，不代表正式版性能。
-- 2026-12-30，[Release 画像与图标转换对照](../evidence/distribution/build.md#release-启动画像与-arm64-像素转换)已完成本地未签名验包和 Debug 实机图片专项。首帧样本指令分布从 377 页收拢到 262 页，APK 增加 0.49%；平台签名包的实际 ART 编译与启动耗时未验。
 
 ## 最近结果与下一步
 
 | 主题 | 已有结果 | 下一步核对 |
 | --- | --- | --- |
+| [Rust 原生服务与窗口交接](../evidence/runtime/native-handoff.md) | 本地 Debug 保留数据安装。已复验受限下载和关停并发、输入法、图像恢复、共享空间交互和同一客户端逐窗关闭。 | 核对实际帧率。首次编辑就绪的同机对照不能代替 App FPS。 |
+| [Release 启动画像与图标转换](../evidence/distribution/build.md#release-启动画像与-arm64-像素转换) | 本地未签名快照验包及 Debug 图片专项通过。 | 在平台签名包上确认 ART 编译和冷启动耗时；DEX 布局改善不等于启动提速。 |
 | [ChatGPT 实时语音](../evidence/development/chatgpt.md#跨应用后台流量与通话对照) | 两版复现。终验版 2 持续接收时自用版丢包 12.15%，同一通话内随流量恢复，往返中位数由 81 升到 1656 毫秒。 | 播放无新增欠载。需定位共享链路上的排队位置及可控下载来源。 |
 | [WPS Office](../work/apps/office.md#wps-office) | 工作台 1.3.0 目录提供 ARM64 12.1.2.26885-3，保留修订 1 的启动参数。已有输入、云文档、滚轮及主窗内弹出控件的[实际记录](../evidence/office/wps.md)。 | 重装修订 3 后验证新建文稿时的弹窗顺序和点击响应。 |
 | [sudo 与文件权限](../evidence/runtime/sudo.md) | 261222 已发布并核对下载；Debug 已验证更新、认证、拒绝、缓存、`sudoedit` 写回等路径。 | 按记录区分隔离实验、升级后的设备结果和未覆盖的正式包，不扩大到全部权限语义。 |

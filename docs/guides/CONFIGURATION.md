@@ -28,6 +28,7 @@ Windows 和 Linux 都使用 Docker 的 Linux 容器。确认当前 Docker 引擎
 | 从未初始化 | 确认 Docker context 正确，再按首页运行一次 `init`。宿主不另装 SDK。 |
 | 版本冲突 | 用 `./sbk status` 对照 [kit](../../spatial-build.toml)。先确认其它项目使用的版本，不自行改锁或删除容器。 |
 | 需要确认空间占用 | 用 `./sbk usage` 看大小，`./sbk workspaces` 对应检出，`./sbk volumes` 看本项目路径。 |
+| 清理本次检出的编译缓存 | 先备份只存在于容器工作副本中的自制包和其他材料，确认没有构建在运行，再执行 `./sbk clean`。它删除本检出的容器工作副本和编译产物，保留项目状态、锁定输入、共享卷和宿主文件。 |
 
 同一引擎的可信项目共享 SDK、NDK、Gradle、Cargo 和 Debug 密钥；工作区和编译产物按检出隔离。`./sbk stop` 会移除共享容器，不是暂停。只有明确要切换版本时才按 [SBK 容器管理](https://github.com/zk-wz/SpatialBuildKit#容器与缓存)操作。不要清空共享卷或重新生成签名。
 

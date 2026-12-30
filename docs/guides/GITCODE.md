@@ -2,7 +2,7 @@
 
 制品策略遵循[制品检查规则](ARTIFACT-VALIDATION.md)：应用完整下载归档及分卷按服务随直链提供的SHA-256比较，补丁下载后比较APK固定摘要；应用不签名、不验签，内部包和已安装文件不比较哈希，旧GitCode应用包无需重传。
 
-本指南规定最终制品的发布、分卷、凭据、直链、引用和清理。命令从项目根目录的WSL2/Linux Bash执行，本机参数写入不提交的spatialstudio.local.toml；工具实施及验收范围见[服务TODO](../../AppCenterServer/docs/TODO.md)和[客户端安装与发布](../work/release.md)。
+本指南说明最终制品的发布、分卷、凭据、直链、引用和清理。示例从仓库根目录执行，Bash 命令使用 Linux 环境；Windows 上的 Android 构建见[首次配置](../../README.zh-CN.md#首次配置)。本机参数写入不提交的 `spatialstudio.local.toml`。发布状态见[服务任务](../../AppCenterServer/docs/TODO.md)和[客户端安装与发布](../work/release.md)。
 
 ## 已发布 1.0 客户端的兼容边界（2026-12-15）
 
@@ -29,7 +29,7 @@ GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集�
 | 类别 | 完整逻辑制品 | Git中的消费入口 |
 |---|---|---|
 | 固定基础rootfs | 20260815原始tar.gz，与固定SHA-256完全一致 | versions/rootfs-artifact.json及versions/rootfs-download.json中的最终保底链接 |
-| 应用中心合集 | 每款应用或套件一个完整依赖tar.gz，含数据库和原始签名 | AppCenterServer/bootstrap/恢复清单及签名分发元数据 |
+| 应用中心合集 | 每款应用或套件一个含完整依赖和包数据库的 `tar.gz`，不另签名 | [恢复清单](../../AppCenterServer/bootstrap/)及[公开目录](../../AppCenterServer/docs/catalog-ota.md#130-完整目录)中的直链、大小和下载摘要 |
 | 环境补丁 | 含安装计划、进度、脚本、组件和全部依赖的完整补丁归档 | environment-patches/<环境版本>/artifact.json |
 | 空间环境 | 每个场景一个完整.bundle，包含模型、材质、shader、纹理、IBL及场景自身依赖 | versions/spatial-environments.json |
 | 2D转全景模型 | 固定ONNX导出的图、外置权重及Apache-2.0许可证和归属一并放入ZIP | versions/photo-depth-model.json |
@@ -49,6 +49,8 @@ GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集�
 | 分卷文件名 | `<完整文件名>.part0001`，按序递增 | `<完整文件名>.part0001`，按序递增 |
 
 日期必须有效，批次附号为无前导零的正整数，环境版本使用YYMMDD或YYMMDD-N。归档扩展名必须与实际格式一致。发布说明包含类别、Tag、日期、制作源码commit、应用或环境版本、每个附件的名称/字节数/SHA-256/固定直链、整体摘要、许可证来源及消费清单。分卷属于一个成品，不建立独立应用或补丁版本。
+
+Wine 能力补丁同属 `patches`，标签为 `patches-wine-<版本>`，文件名为 `wine-environment-patch-<版本>.tar`。`--patch-version` 传 `wine-<版本>`，清单 `id` 保留 `wine-` 前缀，`version` 只写版本号。使用[独立选择清单](../../versions/wine-patches.json)，不随通用环境自动升版。
 
 空间环境使用类别scenes、Tag `scenes-YYYY-MM-DD`（同日新增批次追加`-N`），场景版本使用YYMMDD或YYMMDD-N；附件为`spatial-scene-<场景ID>-<版本>.bundle`，直接分发完整原始Bundle，不改名为tar或再次解包。发布说明列出全部场景、来源与权利归属；每个场景独立记录有序parts、大小与SHA-256，核验后把固定公开直链编入APK目录。APK不包含场景负载；用户选择后按目录下载并准备本地文件，不比较摘要，完整加载后切换。
 
@@ -134,7 +136,7 @@ python3 scripts/demo/extract-firmware-environments.py --all --no-demo --apk down
 python3 scripts/publish-spatial-environments.py --input downloads/pico-firmware-environments/261113 --only-changed --version 261113-1 --tag scenes-2026-11-15
 ```
 
-单场景也可用publish-artifact.py的`--scene-id`及`--scene-version`配合scenes类别上传；完整目录必须在所有选定场景匿名核验后才原子生成。Debug沿用rootfs/补丁的无代码资源包：部署时封装场景asset splits，客户端读取公开资产并完整校验后导入私有缓存；不在运行时向已安装APK追加资源，不新增Provider或存储授权。Release按固定目录使用HTTPS下载及本地缓存，代码发布与实际运行仍独立验收。
+单场景也可用 `publish-artifact.py` 的 `--scene-id` 和 `--scene-version` 发布。全部目标场景匿名核验后才原子生成完整目录。Debug 可从[无代码资源包](PATCH-AND-APK-BUILD.md#debug跨验证包共享缓存)只读导入，Release 使用固定目录的 HTTPS 链接。设备按[资源缓存规则](PATCH-AND-APK-BUILD.md#私有资源缓存)处理，不把场景来源摘要作为运行时门槛。
 
 ## 引用与保留范围
 
@@ -162,8 +164,6 @@ python3 scripts/publish-spatial-environments.py --input downloads/pico-firmware-
 6. 按实际删除结果更新相关入口、清单和 Release 使用者说明，核对保留版本的引用闭合，报告已删除、保留、跳过及失败项目和实际释放空间。
 
 清理按用户审核通过的附件身份精确执行，不扩大仓库、Release 或文件范围；未获批准的候选继续保留。
-
-Wine能力补丁归patches类别，使用patches-wine-日期版本标签及wine-environment-patch-日期版本.tar附件名；--patch-version传wine-日期版本，清单id保留wine前缀而version仅保存日期。它与通用补丁具有独立的选择清单和版本行，复用本指南的分卷、匿名完整核验及只发布最终成品规则。
 
 ## 环境图库原图
 

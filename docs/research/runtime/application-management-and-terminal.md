@@ -168,7 +168,7 @@ SRT 将 Android 根目录映射到 `/mnt/android`，`/mnt/shared` 是指向 `/mn
 共享注册表保存applicationName/title/nameSource/peerPid，Android/PICO Activity观察同一快照，
 将“应用名 · 窗口标题”绑定到Activity title和TaskDescription label。标题清除控制字符并限制长度；
 晚到app_id与标题通过同一JNI元数据回调，250ms合并有尾更新。迟到IO结果须匹配当前窗口元数据。
-Swan OS6.2的独立Task及动态label已验证；导航栏最终光学显示与Release仍由头显验收。
+PICO Space Pro（PICO OS 6.2）的独立 Task 及动态 label 已验证；导航栏最终光学显示与Release仍由头显验收。
 
 ## Android 文件剪贴板与文字桥
 

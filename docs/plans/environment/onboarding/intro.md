@@ -20,7 +20,7 @@
 
 ## 第三轮：引导视觉、任务成功反馈与视角重定位
 
-依据[引导体验](../../../design/desktop/experience/first-run.md#full-space-新手引导debug-入场预览)及[呈现责任](../../../design/desktop/shell/ownership.md#full-onboarding-presentation)，实现真实帧交接的柔和翻页、动作胶囊和渐现，统一亮绿色勾号及一次性系统完成音效、取消复述文字。静态分析Swan 6.3.0固件系统使用指南com.picoxr.guide（0.0.3）的DEX：SystemUISoundPlayer入口p9.n.a按分支向a9.x传入100或109，a9.x的播放分支调用SpaceView.playSoundEffect，SpaceSoundEffectConstants.FX_STATE_SUCCESS=109；项目SDK 6.2.8的SpatialSoundEffect.StateSuccess同样映射109。采用SDK播放器而不复制固件音频、调用私有系统接口或改变系统音效设置。共享通知的25°/750ms持续偏离判定，退场透明后重新锚定头显正中，捕获期间延后重定位；不改变业务事务、导航球真实拖动及原环境切换限制。静态、定向样式、Debug构建、仅安装，头显观感、音效与重新居中交用户手测。
+依据[引导体验](../../../design/desktop/experience/first-run.md#full-space-新手引导debug-入场预览)及[呈现责任](../../../design/desktop/shell/ownership.md#full-onboarding-presentation)，实现真实帧交接的柔和翻页、动作胶囊和渐现，统一亮绿色勾号及一次性系统完成音效、取消复述文字。静态分析 PICO Space Pro（PICO OS 6.3.0）系统使用指南 `com.picoxr.guide`（0.0.3）的 DEX：SystemUISoundPlayer入口p9.n.a按分支向a9.x传入100或109，a9.x的播放分支调用SpaceView.playSoundEffect，SpaceSoundEffectConstants.FX_STATE_SUCCESS=109；项目SDK 6.2.8的SpatialSoundEffect.StateSuccess同样映射109。采用SDK播放器而不复制固件音频、调用私有系统接口或改变系统音效设置。共享通知的25°/750ms持续偏离判定，退场透明后重新锚定头显正中，捕获期间延后重定位；不改变业务事务、导航球真实拖动及原环境切换限制。静态、定向样式、Debug构建、仅安装，头显观感、音效与重新居中交用户手测。
 
 核对[PICO 6.2交互音效](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_交互音效.md)与本地BOM 6.2.8制品，使用公开LocalAudioEffectPlayer.current.playSystem(StateSuccess)，普通按钮和环境预览使用OpClick（100），环境确认只播成功音。交付状态（2026-11-28）：旧页渐退到透明、匹配页面代际真实GPU帧后新页渐入、按钮错峰淡入、导航球同步渐入、绿色勾号及音效、取消复述文案、共享偏移居中均实施；差异、定向SpatialUI样式（0错误/0警告）、Debug组装、模块边界（316项任务）及保留数据仅安装通过。未启动或执行动态测试；实际头显页面动效、勾号辨识度、系统成功音和重定位待用户复验。
 

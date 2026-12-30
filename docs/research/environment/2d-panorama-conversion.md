@@ -14,13 +14,13 @@
 
 ## 清晰度与待验证建议
 
-中心水平原图像素预算约为单眼鱼眼直径×75/180。16:9源图垂直视角约46.69°，2048单眼中央约853×531，3072约1280×797，4096约1707×1063；为投影计算推论，不是头显实测。外部模糊是主动生成的低频填充，而非PNG压缩或深度模型单独导致。高质量双目方案可优先比较单眼3072/4096及实际纹理上限、保留高分辨率RGB；深度长边518与672/756/896比较轮廓及耗时；谨慎降低空洞羽化，评估高质量重采样或合并两次色彩重采样，使用真实或可配置的相机FOV而非拉伸图像。超过2048源图高度必须处理16倍定点投影图Y方向0x7FFF饱和（X上限0xFFFF），提高子采样数需修正当前固定0.5混合的平均权重；单纯提高512代理分辨率不能恢复未知区域内容。提高输出与源图尺寸对现有多份IntArray/FloatArray/Bitmap显著增加峰值内存，未证明Swan可用档位。
+中心水平原图像素预算约为单眼鱼眼直径×75/180。16:9源图垂直视角约46.69°，2048单眼中央约853×531，3072约1280×797，4096约1707×1063；为投影计算推论，不是头显实测。外部模糊是主动生成的低频填充，而非PNG压缩或深度模型单独导致。高质量双目方案可优先比较单眼3072/4096及实际纹理上限、保留高分辨率RGB；深度长边518与672/756/896比较轮廓及耗时；谨慎降低空洞羽化，评估高质量重采样或合并两次色彩重采样，使用真实或可配置的相机FOV而非拉伸图像。超过2048源图高度必须处理16倍定点投影图Y方向0x7FFF饱和（X上限0xFFFF），提高子采样数需修正当前固定0.5混合的平均权重；单纯提高512代理分辨率不能恢复未知区域内容。提高输出与源图尺寸对现有多份IntArray/FloatArray/Bitmap显著增加峰值内存，尚未确定 PICO Space Pro 的可用档位。
 
 ## 技术路线区分
 
 [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) 是 NeurIPS 2024 单目深度模型，Small 24.8M、Apache-2.0，Base/Large/Giant权重CC-BY-NC-4.0；[Depth Anything 3](https://github.com/ByteDance-Seed/Depth-Anything-3) 是更新的几何预测系列，Small约80M且Apache-2.0，需独立办端侧部署测量。二者均不能从原图预测未知RGB景物。[iw3/nunif](https://github.com/nagadomi/nunif/blob/master/iw3/README.md) 是桌面深度驱动双目图像/视频转换参考，并非BinoXR中已证明的实现依赖。
 
-如产品目标为真正的可环顾全景，参考[HY-Pano 2.0](https://github.com/Tencent-Hunyuan/HY-World-2.0/blob/main/DOCUMENTATION.md#panorama-generation-hy-pano-20)（透视输入生成360°ERP，可选HunyuanImage-3或Qwen-Image-Edit+LoRA）、[HunyuanWorld-1.0](https://github.com/Tencent-Hunyuan/HunyuanWorld-1.0)的图到全景、[PanoDiffusion](https://github.com/PanoDiffusion/PanoDiffusion)与[CamFreeDiff](https://openaccess.thecvf.com/content/CVPR2025/html/Yuan_CamFreeDiff_Camera-free_Image_to_Panorama_Generation_with_Diffusion_Model_CVPR_2025_paper.html)的全景扩景路线。需要重新核对模型许可、生成质量、GPU/内存要求与Swan部署，不能将PC端扩散推理直接等同头显本地可用。软件可在独立GPU机器本地执行，并由SpatialStudio导入生成的全景；若采用网络服务须另行明确计算与上传方式。单张照片未观察区域只能推断/生成，无法恢复真实但不可见的场景。
+如产品目标为真正的可环顾全景，参考[HY-Pano 2.0](https://github.com/Tencent-Hunyuan/HY-World-2.0/blob/main/DOCUMENTATION.md#panorama-generation-hy-pano-20)（透视输入生成360°ERP，可选HunyuanImage-3或Qwen-Image-Edit+LoRA）、[HunyuanWorld-1.0](https://github.com/Tencent-Hunyuan/HunyuanWorld-1.0)的图到全景、[PanoDiffusion](https://github.com/PanoDiffusion/PanoDiffusion)与[CamFreeDiff](https://openaccess.thecvf.com/content/CVPR2025/html/Yuan_CamFreeDiff_Camera-free_Image_to_Panorama_Generation_with_Diffusion_Model_CVPR_2025_paper.html)的全景扩景路线。需要重新核对模型许可、生成质量、GPU 和内存要求，以及在 PICO Space Pro 上的部署条件，不能将PC端扩散推理直接等同头显本地可用。软件可在独立GPU机器本地执行，并由SpatialStudio导入生成的全景；若采用网络服务须另行明确计算与上传方式。单张照片未观察区域只能推断/生成，无法恢复真实但不可见的场景。
 
 建议区分轻量纯头显本地立体化与高质量生成式全景扩展；只有后者产生原视域之外的新内容。本轮不擅自接入远程服务或占用用户设备资源。
 

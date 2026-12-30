@@ -1,7 +1,6 @@
 # 本地应用供给与直链部署
 
-客户端与服务发布共同读取apps/client-versions/<客户端版本>.json，配方格式见
-[应用供给](../apps/README.md)。本地收录由目录服务与独立HTTPS文件服务共同提供。
+[客户端清单](../apps/client-versions/)选择配方与版本，格式见[应用供给](../apps/README.md)。本地调试由目录服务和独立 HTTPS 文件服务共同提供。
 
 ## 启动与按需恢复开发供给
 
@@ -22,7 +21,7 @@ GitCode 仅供开发机恢复安装包，运行中的客户端仍访问本机 HT
 
 测试 [Wine 261229-1](../../environment-patches/wine-261229-1/README.md) 时，文件服务从 `appcenter_files.data_dir/wine-261229-1/` 提供 `/patches/wine-261229-1/wine-environment-patch-261229-1.tar`。通过 `-PlocalWine` 为 Debug 指定该 HTTPS 来源，不改变普通应用包、应用目录或正式 Wine 的来源。无需将 Wine 归档加入应用列表。
 
-`apps/defaults.json` 选择默认客户端清单。APK 从所选清单和配方生成离线入口。发布服务和 HTTPS 归档可按实际应用安装需求准备。下载的完整归档与分卷在解包前比较服务提供的 SHA-256。[供给验证](releases/bootstrap-validation.md)
+[`apps/defaults.json`](../apps/defaults.json) 指定默认客户端清单。只有显式标记的 Debug 合集使用本地入口和下载服务。工作台 1.3.0 的公开下载、图标和启动参数来自[已确认的 OTA 目录](catalog-ota.md#130-完整目录)。完整归档和分卷均在解包前比较服务提供的 SHA-256。[供给验证](releases/bootstrap-validation.md)
 
 ## 配置与版本
 
@@ -30,12 +29,11 @@ GitCode 仅供开发机恢复安装包，运行中的客户端仍访问本机 HT
 
 本机配置读取被Git忽略的spatialstudio.local.toml：
 
-- appcenter：目录监听、设备元数据URL、release_id、data_dir和公开验证密钥。
+- `appcenter`：目录监听地址、设备可达 URL、`release_id`、`data_dir` 和指定的 Debug 合集。
 - appcenter_files：HTTPS文件监听、设备可达URL、目录、TLS证书与私钥。
 - appcenter_build 配置构建来源和发布目录。
 
-完整依赖合集、内部标准包和冻结输入写入项目忽略目录。目录服务读取普通 JSON。
-每个 release_id 固定发布目录。内容变更时发布新 ID。
+完整依赖合集、内部标准包和冻结输入写入项目忽略目录。目录服务读取普通 JSON。每个 `release_id` 固定发布目录，内容变化时发布新 ID。
 
 目录服务为各发布保留独立路由。配置的 release_id 决定 /v1/testing/ 别名。部署时确保目录记录与 HTTPS 文件路径对应。未知应用、发布或版本返回明确错误。
 
