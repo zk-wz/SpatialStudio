@@ -6,7 +6,7 @@
 
 截至 2026-12-30，[工作台源码](../../versions/manifest.json)为 1.3.0（versionCode 6），Spatial SDK 6.3.4。1.0 已发布；源码和在线目录的版本不代表商店上架状态。操作变化见[更新日志](../guides/CHANGELOG.md)。
 
-- 通用运行环境的[目标版本](../../versions/environment-patches.json)为 `261222`；从 `261215` 升级只需要约 20 KiB 的 sudo 补丁。[Wine 扩展](../../versions/wine-patches.json)保持 `261215`，按需安装。基础 rootfs 保持原版本，不用清空 HOME。
+- 通用运行环境的[目标版本](../../versions/environment-patches.json)为 `261230`。从 `261222` 升级只需约 8.47 MiB 的 [Mesa 26.3.3 驱动增量](../../environment-patches/261230/README.md)，从 `261215` 升级还会先安装 sudo 补丁。[Wine 扩展](../../versions/wine-patches.json)保持 `261215`，按需安装。基础 rootfs 保持原版本，不用清空 HOME。
 - [本地 Debug 的 Wine 261229-1](../../environment-patches/wine-261229-1/README.md)使用 Proton 11.0-3 配套的 ARM64 Wine、FEX、DXVK 和 VKD3D-Proton。头显已验证[应用内升级、原位恢复、两种位宽转译及图形接口调用](../evidence/games/wine.md#proton-arm64-首次初始化)，以及[融合版的画面、点击、音频输出和游戏内退出](../evidence/games/wine.md#融合版首帧)。佩戴听感、关卡和性能未测。
 - [1.3.0 目录与应用安装](../plans/distribution/APP-CENTER-OTA-PLAN.md)已在本地完成 Debug 构建。公开目录于 2026-12-26 更新至 WPS 修订 3，12 月 27 日更新至 [ChatGPT 26.1218.51550-1](../plans/distribution/APP-CENTER-OTA-PLAN.md#chatgpt-语音切窗)。目录回读通过，用户已复验 [ChatGPT 语音切窗](../evidence/development/chatgpt.md#语音通话切换窗口)。WPS 弹窗待真机复验。
 - [应用中心 OTA](../design/platform/APP-CENTER-OTA.md) 的 1.2.0 目录来自 1.1.2，服务目标为 1.2。已回读 23 个入口、21 个归档，条件请求返回 304。1.1.2 原目录未变。默认、1.0、1.1、1.1.1 目录不提供微信，已安装数据不因目录更新而移除。

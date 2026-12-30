@@ -6,7 +6,7 @@
 
 | 选择 | 起点和内容 |
 | --- | --- |
-| [通用环境](../../../versions/environment-patches.json) | `260815` 经 [261214 完整包](../../../environment-patches/261214/README.md) 初始化，随后 [261215](../../../environment-patches/261215/artifact.json) 更新 yay、XKB 数据与私有 Mesa，[261222](../../../environment-patches/261222/README.md) 处理终端 sudo 授权。已有环境从已提交版本继续。 |
+| [通用环境](../../../versions/environment-patches.json) | `260815` 经 [261214 完整包](../../../environment-patches/261214/README.md) 初始化，随后 [261215](../../../environment-patches/261215/artifact.json) 更新 yay、XKB 数据与私有 Mesa，[261222](../../../environment-patches/261222/README.md) 处理终端 sudo 授权，[261230](../../../environment-patches/261230/artifact.json) 更新受管的图形驱动。已有环境从已提交版本继续。 |
 | [Wine 扩展](../../../versions/wine-patches.json) | 按需确认后由 [wine-261215](../../../environment-patches/wine-261215/artifact.json) 从未安装基线或 261214-1 更新，不覆盖既有用户前缀。 |
 
 [安装与发布记录](../../evidence/baseline/upgrade/README.md)按当时下载的具体产品、版本和固件解读。

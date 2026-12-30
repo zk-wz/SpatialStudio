@@ -12,4 +12,6 @@ bash scripts/build-mesa-linux.sh
 bash environment-patches/261230/build.sh
 ```
 
-构建输入为固定的完整 ARM 编译环境、[官方 Mesa 26.3.3](https://docs.mesa3d.org/relnotes/26.3.3.html) 和[本项目补丁](../../upstream/patches/mesa/)。载荷保留 Mesa 许可说明。`workspace/final` 是本地成品，不能据此更改[公开选择](../../versions/environment-patches.json)；发布、匿名回读和登记见[补丁指南](../../docs/guides/PATCH-AND-APK-BUILD.md)。
+构建输入为固定的完整 ARM 编译环境、[官方 Mesa 26.3.3](https://docs.mesa3d.org/relnotes/26.3.3.html) 和[本项目补丁](../../upstream/patches/mesa/)。载荷保留 Mesa 许可说明。`workspace/final` 仅保存本地成品，发布、匿名回读和登记见[补丁指南](../../docs/guides/PATCH-AND-APK-BUILD.md)。
+
+2026-12-30，[GitCode 成品](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-261230/environment-patch-261230.tar)已匿名完整回读，8,878,080 字节，SHA-256 与本地成品一致。已登记[制品清单](artifact.json)并纳入[通用环境选择](../../versions/environment-patches.json)。旧 APK 仍按自身清单运行，发布附件不会自动升级设备。

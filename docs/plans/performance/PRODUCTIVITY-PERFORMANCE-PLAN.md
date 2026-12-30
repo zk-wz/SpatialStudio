@@ -77,6 +77,8 @@ Guest 与 Android 共用内核，系统 ZRAM 已用约 1.27 GiB 物理内存承�
 
 以硬件缓冲公开的实际像素行距创建显式线性图像；交换链、别名及后续槽位共用同一布局。逐个核对可导入的内存类型、真实占用和写完成信号。单层额外对照采样矩形及超出目标的边界，比较合并前后相同窗口的像素、提交耗时与回收。保留不兼容场景的原分配和合成，不在每帧探测。
 
+按[通用环境升级约定](../../design/platform/runtime/lifetime.md#通用环境升级与可选-wine)交付 [261230](../../../environment-patches/261230/README.md)：匿名回读完整成品后追加到通用链。核对各起点的剩余路径和 APK 的下载、进度清单。从 261222 验收时，区分更新提示、用户确认后的下载与记版、正常窗口是否使用共享图像；不把[临时驱动实测](../../evidence/baseline/gpu.md#mesa-2633-共享窗口实测)视为正式更新已生效。
+
 ### 4. Blender 先解决稳定性，再谈性能
 
 [历史候选 5.2.2-1](../../../AppCenterServer/docs/validation/blender-validation.md) 已原生运行，视口走 OpenGL → Zink → Turnip → Adreno 840。旧系统上，只有 682 个三角形的牛油果工程在三维视口交互时就曾触发 GPU 无响应，连带空间运行时退出；[无窗口重放](../../evidence/office/replay.md#无窗口重放定位到同一gpu抢占故障)也出现相同故障。另一次故障前仍有约 2.69 GiB 可用，不能按面数或内存不足解释。[Mesa 26.3.0 的基础验证](../../research/graphics/mesa-261115-upgrade.md)未覆盖该工程。
