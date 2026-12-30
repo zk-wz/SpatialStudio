@@ -322,7 +322,7 @@ class RuntimeSupervisor internal constructor(
         data class Connected(val sock: LocalSocket) : ControlEvent
         data class Msg(val msg: SessionCtlMessage) : ControlEvent
         data class ProtocolError(val cause: SessionCtlCodec.FrameError) : ControlEvent
-        data object Disconnected : ControlEvent
+        data class Disconnected(val reason: String) : ControlEvent
     }
 
     // ---- recovery ---------------------------------------------------------
@@ -594,6 +594,12 @@ class RuntimeSupervisor internal constructor(
                         releaseRootfsIfExited()
                         if (machine.state == SessionState.STARTING || machine.state == SessionState.RUNNING) {
                             failSessionLocked(ErrorCode.SESSION_START_FAILED, "Linux runtime exited (exitCode=$exitCode)")
+                        } else if (machine.state == SessionState.FAILED) {
+                            StructuredLog.event(
+                                LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+                                result = "exited",
+                                fields = mapOf("state" to machine.state.name, "exitCode" to exitCode.toString()),
+                            )
                         }
                     }
                 }
@@ -666,7 +672,7 @@ class RuntimeSupervisor internal constructor(
                             failSessionLocked(cause.errorCode, detail)
                         }
                     }
-                    ControlEvent.Disconnected -> onGuestDisconnectedLocked()
+                    is ControlEvent.Disconnected -> failSessionLocked(ErrorCode.SESSION_START_FAILED, event.reason)
                 }
             }
         }
@@ -690,7 +696,7 @@ class RuntimeSupervisor internal constructor(
                 }
             }
             if (sock == null) {
-                runCatching { channel.send(ControlEvent.Disconnected) }
+                runCatching { channel.send(ControlEvent.Disconnected("guest control connect timeout")) }
                 channel.close()
                 return@launch
             }
@@ -702,9 +708,9 @@ class RuntimeSupervisor internal constructor(
                     message = { channel.send(ControlEvent.Msg(it)) },
                     error = { channel.send(ControlEvent.ProtocolError(it)) },
                 )
-                channel.send(ControlEvent.Disconnected)
-            } catch (_: Exception) {
-                runCatching { channel.send(ControlEvent.Disconnected) }
+                channel.send(ControlEvent.Disconnected("guest control socket EOF"))
+            } catch (e: Exception) {
+                runCatching { channel.send(ControlEvent.Disconnected("guest control read: ${e.javaClass.simpleName}")) }
             } finally {
                 channel.close()
             }
@@ -806,18 +812,16 @@ class RuntimeSupervisor internal constructor(
         }
     }
 
-    private fun onGuestDisconnectedLocked() {
-        if (machine.state == SessionState.STARTING || machine.state == SessionState.RUNNING) {
-            failSessionLocked(ErrorCode.SESSION_START_FAILED, "guest control socket closed")
-        }
-    }
-
     /** Actor thread: central failure path for every start/session failure. */
     private fun failSessionLocked(errorCode: ErrorCode, reason: String) {
         if (machine.state != SessionState.STARTING && machine.state != SessionState.RUNNING && machine.state != SessionState.STOPPING) {
             return
         }
-        if (!maintenance.hasProtectedCommands()) runCatching { sessionProcess?.destroyForcibly() }
+        // EOF and wait-for-exit race. An exit observed after our stop request is not evidence of who stopped it.
+        val process = sessionProcess
+        val beforeStop = observeSessionProcess(process)
+        val requestStop = process != null && beforeStop != SessionProcessObservation.EXITED && !maintenance.hasProtectedCommands()
+        if (requestStop) runCatching { process?.destroyForcibly() }
         releaseRootfsIfExited()
         controlJob?.cancel()
         controlJob = null
@@ -827,7 +831,10 @@ class RuntimeSupervisor internal constructor(
         StructuredLog.event(
             LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
             result = "error", errorCode = errorCode,
-            fields = mapOf("state" to machine.state.name, "reason" to reason),
+            fields = mapOf(
+                "state" to machine.state.name, "reason" to reason,
+                "processBeforeStop" to beforeStop.name, "forceRequested" to requestStop.toString(),
+            ),
         )
         cleanupSocketFile()
         completeAllPendingAsSessionClosedLocked()

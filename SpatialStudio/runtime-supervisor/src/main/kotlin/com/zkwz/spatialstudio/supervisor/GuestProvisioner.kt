@@ -14,6 +14,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption
 
 sealed interface ProvisionState {
@@ -531,10 +532,16 @@ class GuestProvisioner(
             if ('=' in line && key in directives) "$key = Never" else line
         }.toMutableList()
         val options = lines.indexOfFirst { it.substringBefore('#').trim() == "[options]" }
-        if (options < 0) lines.addAll(0, listOf("[options]") + directives.map { "$it = Never" })
-        else {
+        if (options < 0) {
+            lines.addAll(0, listOf("[options]") + directives.map { "$it = Never" })
+            syncGlycinPair(rootfsBase, lines.subList(1, 1 + directives.size))
+            maskGuestBootImageHook(rootfsBase)
+        } else {
             val end = (options + 1 until lines.size).firstOrNull { lines[it].substringBefore('#').trim().startsWith('[') } ?: lines.size
-            val declared = lines.subList(options + 1, end).map { it.substringBefore('#').substringBefore('=').trim() }.toSet()
+            val section = lines.subList(options + 1, end)
+            syncGlycinPair(rootfsBase, section)
+            val declared = section.map { it.substringBefore('#').substringBefore('=').trim() }.toSet()
+            if ("HookDir" !in declared) maskGuestBootImageHook(rootfsBase)
             // The download child still drops privileges and enters Landlock.
             // A second syscall filter masks the host's thread-registration trap.
             if ("DownloadUser" in declared && "DisableSandbox" !in declared && "DisableSandboxSyscalls" !in declared) {
@@ -777,5 +784,36 @@ class GuestProvisioner(
             |echo "SpatialStudio: mkinitcpio skipped in SRT" >&2
             |exit 0
             |""".trimMargin()
+    }
+}
+
+/** SRT uses the Android kernel. Mask only ALPM's boot image build, not mkinitcpio itself. */
+internal fun maskGuestBootImageHook(root: File) {
+    val etc = root.toPath().resolve("etc")
+    val pacman = etc.resolve("pacman.d")
+    if (!Files.isDirectory(etc, NOFOLLOW_LINKS) || !Files.isDirectory(pacman, NOFOLLOW_LINKS)) return
+    val hooks = pacman.resolve("hooks")
+    if (Files.notExists(hooks, NOFOLLOW_LINKS)) Files.createDirectory(hooks)
+    if (!Files.isDirectory(hooks, NOFOLLOW_LINKS)) return
+    val hook = hooks.resolve("90-mkinitcpio-install.hook")
+    if (Files.notExists(hook, NOFOLLOW_LINKS)) Files.createSymbolicLink(hook, File("/dev/null").toPath())
+}
+
+/** Keep this reversible rule separate from the append-only installed application exclusions. */
+internal fun syncGlycinPair(root: File, options: MutableList<String>) {
+    // pacman-conf splits the whole value on whitespace, including any trailing '# ...'.
+    val marker = "# SpatialStudio: glycin 2.1.5"
+    val rule = "IgnorePkg = gdk-pixbuf2"
+    val managed = listOf("2.1.5-8", "2.1.5-6").any { version ->
+        val files = File(root, "var/lib/pacman/local/glycin-$version/files")
+        files.isFile && files.useLines { entries ->
+            entries.any { it == "usr/libexec/spatialstudio-image/glycin-host-proxy" }
+        }
+    }
+    val index = options.indexOf(marker)
+    if (managed) {
+        if (index < 0) options.addAll(0, listOf(marker, rule))
+    } else if (index >= 0 && options.getOrNull(index + 1) == rule) {
+        options.subList(index, index + 2).clear()
     }
 }

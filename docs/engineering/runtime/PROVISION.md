@@ -42,6 +42,8 @@ applyCapabilityPatch 复用既有维护准入、单 SRT 和真实 apply/verify �
 
 项目 file 仓库配置在 options 中 Include 标准/etc/pacman.d/spatialstudio-ignore.conf，创建空文件时不覆盖已有内容。供给源切换只更新默认 pacman.conf 中项目 spatial 仓库的旧 Server 行，不整体覆盖用户配置；用户 IgnorePkg/IgnoreGroup/Include 保留。应用中心成功事务追加名单与 libalpm 忽略规则由 PackageService 负责，常规升级不越过受管应用，终端显式强制更新归用户管理。
 
+例外是[直接相连的图像库](../../../AppCenterServer/apps/glycin/patches/README.md#配套维护-gdk-pixbuf2)：公共准备在默认 `pacman.conf` 的 `[options]` 中维护一行独立来源注释及紧随的 `IgnorePkg`，行尾注释会被解析为包名。只认 `glycin` 2.1.5-6、2.1.5-8 的本地包清单对 `usr/libexec/spatialstudio-image/glycin-host-proxy` 的归属。包服务按默认配置读取生效的规则；不把临时配套限制混入只追加不撤销的安装目标清单。下次准备发现旧包已移除或替换，只删仍完全匹配的一对原文。预防规则不证明当前版本相容，也不替用户运行包事务。
+
 ## GPU 供给
 
 `ensureGpuProvisioned` 使用已下载且完整校验的补丁提供的本地数据库及仓库。通过 `pacman -T` 只查缺少的运行依赖，查询未知或失败则停止，依赖齐全跳过包命令。仅向本地 `-S` 交付缺失项，不刷新或升级系统。解包 `/opt/spatial-gpu` 并写 `gpu-provision-v1`。

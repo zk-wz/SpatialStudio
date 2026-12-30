@@ -1,5 +1,15 @@
 # 公共隔离解码后端
 
+## 配套维护 gdk-pixbuf2
+
+**维护范围是两个运行库包：`glycin` 和 `gdk-pixbuf2`。** 后者是 GTK 图片库，不是仅在 Firefox 配方里处理的依赖，也不是单独的商店入口。当前已确认能加载的组合为项目 `glycin 2.1.5-8` 与 Arch Linux ARM `gdk-pixbuf2 2.44.6-2`。换成 `2.44.8-1` 后，即使 `libglycin-2.so.0` 名称不变、包管理器仍认为依赖满足，GdkPixbuf 也会因缺少 `gly_pixel_density_new` 而无法加载。参见 [GNOME 对像素密度接口的说明](https://blogs.gnome.org/sophieh/2026/08/07/gnome-fellowship-july-2026)。
+
+- 更新运行库、基础环境或应用依赖快照时，明确记录两个包的完整版本与来源。一起跟踪安全修复，不只更新 `runtimeRecipes` 里的 `glycin`。优先复用相容的 ARM64 仓库包；[GdkPixbuf 小图复用](../../gdk-pixbuf2/patches/README.md)是独立的本地候选，不是正式配套包。
+- 核对动态链接的实际导入与导出，在目标环境启动 GTK 应用并显示 PNG、SVG，确认隔离解码及失败保护有效。保留项目代理和隔离服务，不能简单改用无适配的仓库 Glycin。分别验证首次安装和从旧环境升级；不能只凭包名、依赖求解、同名动态库或启动码确认。
+- 项目 `glycin 2.1.5-6`、`2.1.5-8` 仍拥有隔离代理时，客户端抑制 `gdk-pixbuf2` 的单独自动升级。换修订前与客户端维护者一起确认配套升级路径；若仍需保护，应同步调整覆盖修订。确认新组合可独立滚动升级后再解除配套限制，复核 `pacman-conf IgnorePkg`、用户自定义规则、终端常规升级计划和应用中心安装计划。不得用自动降级处理已损坏环境。
+
+## 隔离解码后端
+
 宿主内核缺少user/PID namespace，路径映射不能提供真实隔离；直接运行原loader或将其标为NotSandboxed会授予解析器普通Guest文件权限。本补丁在公共Glycin库增加明确的AndroidIsolated机制，通过受控字节代理调用宿主isolatedProcess服务，应用名称不参与判断；未配置格式保留bubblewrap，内核拒绝时不自动降为无沙箱。
 
 GNOME 2.1.5归档中的C库使用Rust glycin 3.1.0（Crates.io），两份来源分别校验；补丁应用于校验后的Rust源码。代理采用Tokio当前线程执行D-Bus与FD传输，避免在宿主禁止set_robust_list时创建glibc工作线程；Parent库与代理分别构建，避免Cargo feature合并改变Parent运行时。代理设置父进程死亡SIGKILL并持续轮询D-Bus直到断开，防止普通父进程退出后残留；这属于既有代理的所有权修复，不授予额外宿主能力。代理在接受图像字节前加载公共库导出的原始seccomp策略，新增getsockopt、setsockopt及socketpair仅用于身份核对、超时与传输；没有吞掉宿主陷阱或伪造namespace成功。PNG/SVG解析只在Android隔离UID/SELinux进程中发生，输入输出必须为有界且完整封印的memfd，服务缺失、崩溃、超时或输出校验失败直接报错。

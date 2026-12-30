@@ -44,7 +44,7 @@
   - 优先级：P1
   - 依赖：SRV-A2-008、P6-017
   - 验收：完成供给、部署和当前配置确认；验证网页、输入、下载、媒体、WebGL、多窗和配置保存，按用户接受范围记录内部沙箱降级，保留封印与接收检查。
-  - 进展：2026-12-10｜用户确认关闭异常进程后正常打开；Obsidian新版已实装，测试协议直达Obsidian，原用户链接及完整审核待验。
+  - 进展：2026-12-31｜用户曾确认关闭异常进程后正常打开；Obsidian 测试协议直达，原链接及完整审核待验。滚动升级后的 GTK 符号缺失在 Debug 用缓存恢复配套 GdkPixbuf，已交接双包维护。
   - 证据：[当前应用验收](../../research/delivery/appcenter-direct-links-validation-20261004.md#当前应用验收)；[Firefox供给与验收](../../evidence/browsers/firefox.md#firefox-供给与验收)；[缺包状态修复](../../evidence/browsers/firefox.md#firefox-缺包却显示已安装)；[HTML5提示诊断](../../evidence/browsers/sandbox.md#firefox-哔哩哔哩-html5-提示诊断)；[共享内存崩溃根因](../../evidence/browsers/sandbox.md#firefox-共享内存崩溃根因与沙箱边界)；[兼容根因复核](../../research/apps/application-compatibility-audit.md#底层对照与可解决性)
   - 问题记录：
 
@@ -66,6 +66,7 @@
     | `P6.3-011-I14` | 待验证 | 2026-11-24 | 问题：用户报告 Full Space 返回直接关 Firefox；处理：Linux 统一投递标准返回事件；验证：Debug 已安装，网页返回待手测 | [统一输入](../../plans/desktop/frame/back.md#linux-返回输入统一投递) |
     | `P6.3-011-I15` | 待验证 | 2026-11-28 | 问题：Firefox约6秒出窗、9秒可用；处理：静默准备已提速，常驻服务改为实际就绪后继续；验证：新Debug已仅安装，节省量待手测 | [启动分段](../../evidence/browsers/firefox.md#firefox-启动延迟分段诊断)；[静默准备](../../plans/runtime/LINUX-STARTUP-WARMUP-PLAN.md) |
     | `P6.3-011-I16` | 待验证 | 2026-12-10 | 问题：Obsidian协议回退后Firefox标签崩溃；处理：新版Obsidian包内注册标准协议；验证：测试协议直达Obsidian，原链接待验 | [现场证据](../../evidence/browsers/firefox.md#shared-firefox-标签崩溃与-obsidian-协议回退) |
+    | `P6.3-011-I17` | 已解决 | 2026-12-31 | 问题：升级 GdkPixbuf 后启动返回 255；处理：保护旧版受管 Glycin 的配套 GdkPixbuf，已升级的 Debug 仅恢复该包；验证：无临时库覆盖，离线空白页和终端同时正常 | [加载与复验](../../evidence/browsers/firefox.md#滚动升级后图像库接口不匹配)；[配套维护](../../../AppCenterServer/apps/glycin/patches/README.md#配套维护-gdk-pixbuf2) |
 
 ## 共享机制与保护复核
 

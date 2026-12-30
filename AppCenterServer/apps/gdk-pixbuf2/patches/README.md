@@ -2,6 +2,8 @@
 
 本目录只制作本地 Guest 候选库，未注册应用或发布包。上游为 [GNOME 2.44.6](https://download.gnome.org/sources/gdk-pixbuf/2.44/gdk-pixbuf-2.44.6.tar.xz)，沿用源文件 LGPL-2.0-or-later。对应 Arch Linux ARM gdk-pixbuf2 2.44.6-2、项目 Glycin 2.1.5-8。更新上游时重新核对像素写时复制、Glycin 首帧复用和尺寸回调。
 
+仓库包 `gdk-pixbuf2` 现须与项目 `glycin` [配套维护](../../glycin/patches/README.md#配套维护-gdk-pixbuf2)。正式版本的更新和安全修复不能等同于启用本地小图复用候选。
+
 原加载器对每次加载都执行完整的 Glycin 会话，原尺寸也设置缩放，导致代理再次解码。补丁在 PNG、SVG 增量入口持有最多 64 KiB 输入，按完整字节和目标尺寸匹配。仅保存成功且无动画延迟的静态结果，每项输入和像素合计最多 256 KiB，每进程最多 256 项、合计 4 MiB，超限淘汰最久未用项。尺寸回调在锁外执行。共享只读像素，重新创建带选项的 Pixbuf，保留原准备与更新回调。请求自然尺寸时沿用代理初始化的首帧。保留 Glycin 隔离与临时文件写入，未在 Guest 增加图像解析器。
 
 ## 制作本地候选

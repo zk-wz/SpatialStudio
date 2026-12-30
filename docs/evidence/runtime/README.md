@@ -50,6 +50,7 @@
 
 ## [sudo 认证、权限与缓存](sudo.md)
 
+- [Pacman 完成事务后丢失会话](sudo.md#pacman-完成事务后丢失会话)
 - [Pacman 的受限下载](sudo.md#pacman-的受限下载)
 - [sudo 旧时间戳目录与终端缓存](sudo.md#sudo-旧时间戳目录与终端缓存)
 - [sudo 文件权限与重复认证复验](sudo.md#sudo-文件权限与重复认证复验)

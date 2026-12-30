@@ -4,6 +4,7 @@
 
 ## [Firefox 启动、供给与标签崩溃（1）](firefox.md)
 
+- [滚动升级后图像库接口不匹配](firefox.md#滚动升级后图像库接口不匹配)
 - [Shared Firefox 标签崩溃与 Obsidian 协议回退](firefox.md#shared-firefox-标签崩溃与-obsidian-协议回退)
 - [Firefox 启动延迟分段诊断](firefox.md#firefox-启动延迟分段诊断)
 - [Firefox 缺包却显示已安装](firefox.md#firefox-缺包却显示已安装)

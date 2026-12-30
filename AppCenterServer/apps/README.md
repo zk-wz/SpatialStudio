@@ -4,6 +4,8 @@
 
 本目录保存每款应用的供给配方和每版应用中心的应用清单，作为安装包与客户端规则的共同输入。
 
+公共运行库有一对必须共同维护的包：[`glycin` 与 `gdk-pixbuf2`](glycin/patches/README.md#配套维护-gdk-pixbuf2)。更新仓库快照、GTK 依赖或图像解码时同时复核，两者均不是单独的应用卡片。
+
 APK 内置 Host 应用使用 `mode=builtin` 配方提供名称、图标、分类与后端，客户端版本清单通过 `builtinApps` 选择收录与审核状态。安装状态来自 APK 注册。[内置元数据](../docs/plan.md#apk内置应用元数据)
 
 ```text

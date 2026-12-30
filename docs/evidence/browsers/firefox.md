@@ -2,6 +2,22 @@
 
 [浏览器与网页视频](README.md)
 
+## 滚动升级后图像库接口不匹配
+
+2026-12-30，B3110 / PICO OS 6.4、Android 16、普通 Debug 1.3.0，261230 环境。为复核[终端断连](../runtime/sudo.md#pacman-完成事务后丢失会话)，用当前受管入口的环境项、全新临时配置和离线空白页启动 Firefox。进程返回 255，未出窗，因而没有开始双窗事务。`libmozgtk.so` 加载失败的直接原因是 `libgdk_pixbuf-2.0.so.0` 要求 `gly_pixel_density_new`，不是 Firefox 配置、网页或启动镜像。
+
+Pacman 日志 19:27:30 显示 `gdk-pixbuf2` 从 2.44.6-2 升到 2.44.8-1。它依赖 `glycin`，未限定相应最低版本。应用中心的排除项包含受管 `glycin`，不含 `gdk-pixbuf2`；已装 2.1.5-8 的 `libglycin-2.so.0` 没有新符号。不能用系统仓库的原版 Glycin 直接替换受管的隔离解码后端，也不能用全局加载路径或忽略整个桌面栈来掩盖不匹配。
+
+隔离对照只从头显本地 Pacman 缓存提取 `2.44.6-2` 的 GdkPixbuf 动态库，指定给本次 Firefox 进程。其余环境相同，正常进入离线空白页，采到 11 个浏览器进程。没有修改正式库、代理、全局加载路径或用户资料。配方维护者需要同步跟进[两个运行库](../../../AppCenterServer/apps/glycin/patches/README.md#配套维护-gdk-pixbuf2)，不能只升级 Firefox。
+
+12 月 31 日 Debug 首次预检：`pacman-conf IgnorePkg` 会把行尾 `#` 与后面的词也当包名。未提交任何包变更。去掉本轮试验行，改成独立注释加紧邻的单条指令，仅成对管理，复验时检查实际排除项而非只检查文件文本。
+
+在用户授权的 Debug 原环境先用 `pacman -U --print` 确认唯一目标，再用头显已有缓存将 `gdk-pixbuf2` 从 2.44.8-1 恢复至 2.44.6-2，保持依赖安装原因。事务成功，ALPM 一次降级、一次后置钩子，零新增、移除和升级；包目录仍为 404 项，无 `db.lck`。Glycin、GdkPixbuf、`linux-aarch64`、`sudo` 和 `systemd` 的 `pacman -Qk` 均通过。进程不加库覆盖即可加载 GTK 3 和 GdkPixbuf。
+
+从实际 Pacman 配置读到 `glycin`、`gdk-pixbuf2`，没有注释分词。本地现有同步库 `pacman -Sup` 只打印计划，退出 0，两者都不在目标中；不刷新镜像、不执行系统更新。该回退只在这个 Debug 上操作过，不在 APK 启动时自动降级，不代表全量升级或任何其他仓库组合已验收。
+
+正式复验：移除库路径覆盖，沿用项目浏览器入口参数及临时配置，离线空白页以 1600 像素宽出窗。实际有 11 个 Firefox 进程，并见 `glycin-host-proxy`。同开终端执行[独立包事务](../runtime/sudo.md#pacman-完成事务后丢失会话)成功；关闭两窗，未修改个人配置。此结果只覆盖该动态链接故障与启动，不含网页、扩展或媒体审查。
+
 ## Shared Firefox 标签崩溃与 Obsidian 协议回退
 
 2026-12-10 用户报告 Shared Space 中 Firefox 显示标签崩溃提示。16:18–16:21 对 Swan 6.3.1 / Android 16 当前运行现场只读排查：已安装 Firefox157.0.1-5、Obsidian1.14.4-1；Firefox 主进程的父进程为 xdg-open，上层为 Obsidian。仅提取调用协议名，确认为 obsidian，未采集 URL 或参数正文。Firefox 主进程仍在，16:18:37 日志显示内容进程与 RDD 进程创建，后者收到退出信号；本轮未取得内容进程崩溃栈或明确的 SIGSYS 记录。
