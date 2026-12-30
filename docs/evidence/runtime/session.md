@@ -84,6 +84,55 @@ VS Code 跳过登录后从菜单打开集成终端，实际窗口有普通账户
 
 实验包已卸载，含保留数据的包清单中该产品只剩 Debug 和原 Release。未写入系统设置，唤醒后设备自动息屏，前后读取的 PICO 息屏策略均为 10 秒。未验证图形应用、交互认证、长时间运行或 Release，不据此推断性能变化。
 
+### Rust SRT 历史故障复查
+
+2026-12-30，同一 Swan B3110，PICO OS 6.4.0（20261221031107）、Android 16 API 36、arm64。普通 Debug 1.3.0（6）和独立 Runtime Lab Debug（1）。按[派生与加载规则](../../design/platform/runtime/execution.md#子进程与加载器)和[线程身份](../../design/platform/runtime/lifetime.md#线程身份)复查。下表列的是触发旧故障的操作，不是对整款应用的验收。
+
+使用 `pico-cli shell --device "$DEVICE" -- am instrument -w -r -e suite "$SUITE" com.zkwz.spatialstudio.runtimelab/.Compare`，一次一个用例。`SUITE` 取上节 16 个 `apps-` 名称或下节的 `static`、`dynamic`。核对用例输出、`completed` 与 `INSTRUMENTATION_CODE: -1`，不仅看命令退出码。实验包只使用自己的空白文件树，不需要用户账户或窗口。
+
+| 历史问题与复发条件 | 本轮检查和实测结果 |
+| --- | --- |
+| [Chromium 小栈](../browsers/chromium-2.md#chromium-启动时路径解析栈溢出)、共享地址空间的派生子进程重置信号 | `signalcase` 的小栈文件访问、处理器位置与返回信号掩码通过。`processcase` 在子进程同时重置信号和身份，父进程保留原 SIGSYS 处理器与 `SA_ONSTACK`，实际发送的信号到达父处理器。 |
+| 迁移时发现 `clone3` 在内核拒绝短记录前可能越过记录读取子栈；原派生栈也装不下任意大小的参数表 | 8 字节记录紧邻不可访问页，零标志和 `CLONE_VM \| CLONE_VFORK` 都得到 `EINVAL`。`fork` 加 `execve`、`posix_spawn` 各重执行 33,000 个参数，全部逐项核对。单项超长返回 `E2BIG`。成功和拒绝两条路径结束后，父进程 `/proc/self/statm` 的总页数均回到调用前值。 |
+| [Codex 静态程序头](../development/chatgpt.md#codex-静态-elf-程序头地址对照)、[Bun 内嵌资源](../development/arm-native.md#oh-my-pi) | 私有副本去掉 `PT_PHDR` 后启动固定地址 ELF，按首段核对 `AT_PHDR` 和表长。另一动态程序检查 BSS 初值，修改 64 KiB 已初始化数据后执行 `MADV_DONTNEED`，首尾字节均从映像恢复。 |
+| [微信软链接入口](../communication/wechat.md#微信启动时找不到同目录动态库)、[WPS 数字 PID 链接](../office/wps.md#wps-启动无窗口)、AppImage 路径被替换 | `argv[0]` 和 `AT_EXECFN` 保留别名，两个 `/proc` 入口在本进程和 fork 后均返回实际文件，短缓冲区不多写。用带 Type 2 标志的测试 ELF 关闭标准输入、替换同名文件，打开 `/proc/self/exe` 仍读到原 inode，下一次执行不再保留固定描述符。这不是完整 AppImage 解包测试。 |
+| [嵌套挂载及跨挂载改名](filesystem.md#spatial-runtime-跨挂载名称操作)、[首次转换与阻塞管道](filesystem.md#spatial-runtime-硬链接并发)、Qt 无名文件提交 | `/dev/shm` 经目录句柄和绝对路径一致，跨挂载返回 `EXDEV` 并保留源。旧链接表示、管道打开期间改名及传输、12 处写端 137 后的恢复和清理均通过。可发布的 `O_TMPFILE` 得到 `EOPNOTSUPP`，显式禁止发布时得到无名文件。未重跑并发压力循环。 |
+| [sudo 旧目录](sudo.md#sudo-旧时间戳目录与终端缓存)、只读文件归属、终端属主和[线程身份](filesystem.md#spatial-runtime-线程身份) | 无属性的 `/run/sudo/ts` 为 0:0，`/run/user/1000` 为 1000:1000，近似前缀不误命中。`/tmp` 新建 0444 文件保留模式和 0:0；普通账户写入及更改系统文件模式被拒。伪终端路径、描述符与子进程所见一致，分线程改组、继承、`POSIX_SPAWN_RESETIDS` 和父身份保持通过。 |
+| [扩展校验器](../development/extensions.md#next-扩展校验器启动失败)、[Wine 探测](../games/wine.md)、额外过滤器 | 该固件的 `get_mempolicy`、`futex_waitv` 与 ARM64 空号 374 得到 `ENOSYS`。受限打开仍保留应用处理器的信号；消息队列用例叠加过滤后仍收到 SIGSYS，未创建对象。没有放开 Android 权限。 |
+| [会话通信及标准流](filesystem.md#spatial-runtime-标准流与会话回收) | 关闭标准流再执行及重开身份表不占标准流；队列满时连续复制不消费消息，正常接收后写者继续。两个信号量的退出撤销、共享段多次附着及空槽复用、删除后再次附着和最终失效均通过。 |
+
+优化后的双表中间构建通过全部 16 项。发现派生现场索引额外预留 32 MiB 虚拟地址，合并到已有线程表后，最后一个加载段的内存长度由 67,479,841 字节降为 33,925,409 字节，文件部分均为 428 字节。减少的是地址预留，不是实测 RSS。单表最终构建复测受影响的 `processcase`、`threadid`、`signalcase`、`idcase`、`peercase`、`terminal`、`msgcase`、`semcase`、`shmcase`、`socketcase`、`linkcase`，11 项均通过。未改动的 5 项沿用上一构建的记录。
+
+`8d56ec476e88` 对应交付源码。SBK Debug、模块边界、SRT 格式、Linux AppImage 两项通过。Gradle 曾在 Rust 路径源码改变后沿用文件管理测试的旧结果；登记宿主夹具的实际输入后，`FileRepositoryTest` 重新运行 14 项，通过且无跳过。SRT 静态 AArch64，主包与实验包的四个加载段一致，均按 64 KiB 对齐。设备上主包的 SRT 与主 APK 一致（SHA-256 前缀 `3fadcb1238724b78`）。
+
+卸载独立实验包后，保留数据更新普通 Debug，UID 不变。从正常入口进入既有环境，得到 `SUCCEEDED`、`READY`、`RUNNING`，一个 SRT 会话入口。普通账户检查 UID/GID、HOME 与系统文件归属、实际执行路径和 Bash 子进程管道，收到 `OK`。前后均无 Linux 窗口。正常关停得到 `STOPPED` 后退出宿主；自建回执、实验入口和相关安装临时包均无遗留。含已卸载但保留数据的包清单中该产品只剩 Debug（6）与原 Release（5）。未修改系统设置，PICO 策略前后均为 10 秒，设备自动息屏。
+
+仍未验证真实应用画面与登录、sudo 交互认证、[Pacman 受限下载](sudo.md#pacman-的受限下载)、Wine 图形、旧版回退、所有无效地址或 ELF、线程号快速复用、任意异步嵌套、掉电和磁盘写满。指定中断不等于随机故障；一次映射页数对照也不能证明长期无泄漏。未执行长稳或 Release。
+
+### Rust SRT 路径性能对照
+
+同机同一实验包 UID，初版 Rust `1a61a4bdba32` 与上述单表交付版，非 C 与 Rust 对比。每版按 [static 负载](../../../SpatialStudio/runtime-lab/src/main/c/workload.c)采样 5 次，每次先直接内核扫描，再执行 SRT 固定操作与扫描。下表为各版 5 次的批量中位耗时（毫秒）；前 11 项每次各 2,000 次，全部满足预期，末两项为一次扫描。中间双表版另测 5 次，不与交付版混算。未锁频或清缓存。
+
+| 操作 | 初版 Rust | 交付版 Rust | 耗时变化 |
+| --- | ---: | ---: | ---: |
+| `pread64` | 1.072 | 1.027 | -4.24% |
+| `statx` | 16.302 | 14.462 | -11.29% |
+| `statx-empty` | 10.659 | 10.748 | +0.84% |
+| `fstatat` | 19.804 | 17.958 | -9.32% |
+| `nofollow` | 14.106 | 14.421 | +2.24% |
+| `readlinkat` | 13.901 | 14.190 | +2.08% |
+| `missing` | 15.383 | 13.489 | -12.31% |
+| `notdir` | 9.873 | 9.919 | +0.46% |
+| `openat-close` | 21.836 | 19.743 | -9.58% |
+| `getdents64` | 3.748 | 3.610 | -3.68% |
+| `root-dirfd` | 10.739 | 10.725 | -0.13% |
+| SRT 扫描 sysfs | 59.967 | 51.172 | -14.67% |
+| 内核直调扫描 sysfs | 33.718 | 34.117 | +1.18% |
+
+每次在内存按路径比对结果，3,703 项均一致：成功 3,638，拒绝 65，缺失和其他错误均为 0，另有 16 个目录无法枚举。初版直调首样为 146.767 毫秒，保留在中位数计算中。SRT 扫描范围由 59.587 至 60.247 毫秒变为 50.078 至 54.362 毫秒；`nofollow` 和 `readlinkat` 中位耗时略升，前后样本范围有重叠。结果只反映这些操作，不代表整机、帧率或应用启动加速。
+
+交付版另跑一次 [dynamic 设备枚举](../../../SpatialStudio/runtime-lab/src/main/c/enumerate.c)，发行版 `libsystemd-shared` 261.2-1 的 `chaseat` 共 16,317 次，成功 11,180、`EACCES` 5,137、缺失和其他错误各 0。枚举返回 -13，用时 1.944 秒，不含启动；实验进程退出 0 只表示执行和计数完成，设备访问仍受限。未用旧固件的[历史数据](comparison.md#动态-linux-用例)推算提速。
+
 ---
 
 [前篇：独立运行时与桌面应用对照](comparison.md) · [后篇：硬链接、并发、信号与退出](filesystem.md)

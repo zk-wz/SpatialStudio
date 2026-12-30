@@ -24,6 +24,8 @@
 - [Spatial Runtime 共享段回收](session.md#spatial-runtime-共享段回收)
 - [Spatial Runtime 受限打开](session.md#spatial-runtime-受限打开)
 - [Rust SRT 真机复核](session.md#rust-srt-真机复核)
+- [Rust SRT 历史故障复查](session.md#rust-srt-历史故障复查)
+- [Rust SRT 路径性能对照](session.md#rust-srt-路径性能对照)
 
 ## [硬链接、并发、信号与退出](filesystem.md)
 
