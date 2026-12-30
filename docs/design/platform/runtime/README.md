@@ -10,6 +10,7 @@
 - [Windows 应用与 Proton](execution.md#windows-应用与-proton)
 - [并发执行](execution.md#并发执行)
 - [运行与退出](execution.md#运行与退出)
+- [运行时的所有权与交接](execution.md#运行时的所有权与交接)
 - [验收](execution.md#验收)
 - [当前实现](execution.md#当前实现)
 - [内存策略查询](execution.md#内存策略查询)
