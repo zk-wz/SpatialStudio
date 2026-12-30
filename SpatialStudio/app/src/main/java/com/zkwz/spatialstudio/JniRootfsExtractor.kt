@@ -5,7 +5,7 @@ import com.zkwz.spatialstudio.rootfs.RootfsExtractor
 import com.zkwz.spatialstudio.rootfs.RootfsInstallProgress
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.function.BooleanSupplier
 
 /**
  * Real [RootfsExtractor] backed by NativeBridge JNI (the project's single
@@ -20,7 +20,6 @@ class JniRootfsExtractor : RootfsExtractor {
         listener: (RootfsInstallProgress) -> Unit,
         cancel: () -> Boolean,
     ): ExtractResult {
-        val cancelFlag = AtomicBoolean(false)
         val resultJson = try {
             NativeBridge.nativeExtractRootfs(
                 fd = assetFd,
@@ -29,13 +28,12 @@ class JniRootfsExtractor : RootfsExtractor {
                 expectedTotal = totalBytes,
                 listener = object : NativeBridge.RootfsProgressListener {
                     override fun onProgress(bytesWritten: Long, totalBytes: Long, currentEntry: String) {
-                        if (cancel()) cancelFlag.set(true)
                         val total = if (totalBytes > 0) totalBytes else 1L
                         val fraction = (bytesWritten.toDouble() / total).toFloat().coerceIn(0f, 1f)
                         listener(RootfsInstallProgress(bytesWritten, totalBytes, fraction, currentEntry))
                     }
                 },
-                cancel = cancelFlag,
+                cancel = BooleanSupplier { cancel() },
             )
         } catch (e: Throwable) {
             return ExtractResult(

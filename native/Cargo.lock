@@ -1209,7 +1209,7 @@ name = "rootfs-extract"
 version = "0.1.0"
 dependencies = [
  "flate2",
- "libc",
+ "rustix",
  "serde",
  "tar",
  "tempfile",
@@ -1221,6 +1221,7 @@ name = "rootfs-transcode"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "rootfs-extract",
  "serde_json",
  "tar",
  "tempfile",

@@ -6,13 +6,11 @@
 //! Kotlin declaration in the same change. Contract single source:
 //! `protocol/control-schema/v1.md`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use jni::errors::LogErrorAndDefault;
-use jni::ids::JMethodID;
 use jni::objects::{JObject, JString};
 use jni::sys::{jint, jlong, jstring};
 use jni::{jni_sig, jni_str, Env, EnvUnowned};
+use rootfs_extract::{ExtractError, ExtractEvent};
 use serde_json::json;
 
 mod compositor_jni;
@@ -78,11 +76,9 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeChildProce
     value.eq_ignore_ascii_case(b"true")
 }
 
-/// Extracts a tar.zst rootfs asset (streamed from a borrowed fd) into
-/// `destPath`. Progress is reported through `listener.onProgress(long,long,
-/// String)`; cancellation is polled on `cancelFlag.get()` (AtomicBoolean)
-/// from the progress callback (fires every >=32 MiB or >=250 ms, plus one
-/// final tick). Returns a JSON result string:
+/// Streams a rootfs or patch from a borrowed fd into `destPath`. Poll the
+/// supplied BooleanSupplier directly, independently of the rate-limited
+/// onProgress(long, long, String) notifications. Returns a JSON result:
 ///   {"ok":true,"wroteBytes":N,"entryCount":N,"problems":[...]}
 ///   {"ok":false,"canceled":true}
 ///   {"ok":false,"errorCode":-4002,"detail":"..."}
@@ -95,7 +91,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeExtractRoo
     dest_path: JString,
     expected_total: jlong,
     listener: JObject,
-    cancel_flag: JObject,
+    cancel: JObject,
 ) -> jstring {
     with_caller_env(env, |env| {
         let payload = match extract_impl(
@@ -105,7 +101,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeExtractRoo
             &dest_path,
             expected_total,
             &listener,
-            &cancel_flag,
+            &cancel,
         ) {
             Ok(stats) => json!({
                 "ok": true,
@@ -115,35 +111,21 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeExtractRoo
                 "problems": stats.problems,
                 "degradedCopies": stats.degraded_copies,
             }),
+            Err(_) if env.exception_check() => return Ok(std::ptr::null_mut()),
             Err(ExtractError::Canceled) => {
                 return JString::from_jni_str(env, jni_str!(r#"{"ok":false,"canceled":true}"#))
                     .map(JString::into_raw);
             }
-            Err(ExtractError::Io(detail)) => {
+            Err(
+                ExtractError::Io(detail)
+                | ExtractError::UnsafePath(detail)
+                | ExtractError::UnsafeLink(detail),
+            ) => {
                 json!({ "ok": false, "canceled": false, "errorCode": -4002, "detail": detail })
             }
         };
         env.new_string(payload.to_string()).map(JString::into_raw)
     })
-}
-
-enum ExtractError {
-    Io(String),
-    Canceled,
-}
-
-fn kotlin_canceled(env: &mut Env, cancel_flag: &JObject, get_id: JMethodID) -> bool {
-    unsafe {
-        env.call_method_unchecked(
-            cancel_flag,
-            get_id,
-            jni::signature::ReturnType::Primitive(jni::signature::Primitive::Boolean),
-            &[],
-        )
-    }
-    .ok()
-    .and_then(|v| v.z().ok())
-    .unwrap_or(false)
 }
 
 #[cfg(unix)]
@@ -154,19 +136,9 @@ fn extract_impl(
     dest_path: &JString,
     expected_total: jlong,
     listener: &JObject,
-    cancel_flag: &JObject,
+    cancel: &JObject,
 ) -> Result<rootfs_extract::ExtractStats, ExtractError> {
-    use rootfs_extract::ExtractError as RootfsError;
-
-    if start_offset > 0 {
-        unsafe {
-            libc::lseek(
-                fd as std::os::unix::io::RawFd,
-                start_offset as libc::off_t,
-                libc::SEEK_SET,
-            )
-        };
-    }
+    use std::os::fd::BorrowedFd;
 
     let dest = dest_path
         .try_to_string(env)
@@ -185,92 +157,69 @@ fn extract_impl(
         .map_err(|e| ExtractError::Io(format!("listener method: {e}")))?;
 
     let cancel_class = env
-        .get_object_class(cancel_flag)
+        .get_object_class(cancel)
         .map_err(|e| ExtractError::Io(format!("cancel class: {e}")))?;
     let cancel_get = env
-        .get_method_id(&cancel_class, jni_str!("get"), jni_sig!("()Z"))
+        .get_method_id(&cancel_class, jni_str!("getAsBoolean"), jni_sig!("()Z"))
         .map_err(|e| ExtractError::Io(format!("cancel method: {e}")))?;
 
-    // The extractor checks this flag every chunk; the JNI progress callback
-    // (>=32 MiB or >=250 ms apart) keeps it in sync with the Kotlin
-    // AtomicBoolean, so a UI cancel propagates within <=250 ms.
-    let cancel = AtomicBool::new(false);
-    let mut progress_cb = |bytes: u64, total: u64, name: &str| {
-        cancel.store(
-            kotlin_canceled(env, cancel_flag, cancel_get),
-            Ordering::Relaxed,
-        );
-        if env
-            .is_same_object(listener, JObject::null())
-            .unwrap_or(true)
-        {
-            return;
-        }
-        let Ok(name_j) = env
-            .new_string(name)
-            .or_else(|_| JString::from_jni_str(env, jni_str!("")))
-        else {
-            return;
-        };
-        let args: [jni::sys::jvalue; 3] = [
-            jni::sys::jvalue { j: bytes as i64 },
-            jni::sys::jvalue { j: total as i64 },
-            jni::sys::jvalue { l: name_j.as_raw() },
-        ];
-        let _ = unsafe {
-            env.call_method_unchecked(
-                listener,
-                on_progress,
-                jni::signature::ReturnType::Primitive(jni::signature::Primitive::Void),
-                &args,
-            )
-        };
-        // All progress callbacks share the extraction downcall's local frame.
-        env.delete_local_ref(name_j);
-    };
+    // SAFETY: Kotlin owns the ParcelFileDescriptor throughout this synchronous
+    // call. Only this extraction reads or seeks it.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+    rootfs_extract::extract_fd(
+        borrowed,
+        start_offset.max(0) as u64,
+        &dest,
+        (expected_total > 0).then_some(expected_total as u64),
+        &mut |event| {
+            use jni::signature::{Primitive, ReturnType};
 
-    // diagnostics: peek the first 4 bytes so a wrong-position fd is visible
-    let mut magic = [0u8; 4];
-    let magic_read = unsafe {
-        libc::read(
-            fd as std::os::unix::io::RawFd,
-            magic.as_mut_ptr() as *mut libc::c_void,
-            4,
-        )
-    };
-    if magic_read == 4 {
-        unsafe { libc::lseek(fd as std::os::unix::io::RawFd, -4, libc::SEEK_CUR) };
-    }
-    let magic_hex: String = magic.iter().map(|b| format!("{b:02x}")).collect();
-
-    let result = unsafe {
-        rootfs_extract::extract_fd(
-            fd as std::os::unix::io::RawFd,
-            &dest,
-            if expected_total > 0 {
-                Some(expected_total as u64)
-            } else {
-                None
-            },
-            &mut progress_cb,
-            &cancel,
-        )
-    };
-    // fold the final Kotlin flag: a cancel that landed after the last chunk
-    // still wins over a just-completed extraction
-    let kotlin_canceled = kotlin_canceled(env, cancel_flag, cancel_get);
-
-    match result {
-        Ok(_) if kotlin_canceled => Err(ExtractError::Canceled),
-        Ok(stats) => Ok(stats),
-        Err(RootfsError::Canceled) => Err(ExtractError::Canceled),
-        Err(RootfsError::Io(s)) => Err(ExtractError::Io(format!("magic={magic_hex} {s}"))),
-        Err(RootfsError::UnsafePath(s)) | Err(RootfsError::UnsafeLink(s)) => {
-            // malicious/unsafe archive: fatal, surfaced to the Kotlin layer as
-            // a rootfs install failure with the offending path in the detail
-            Err(ExtractError::Io(format!("magic={magic_hex} {s}")))
-        }
-    }
+            let callback_error = |e| ExtractError::Io(format!("extract callback: {e}"));
+            match event {
+                ExtractEvent::CheckCancel => {
+                    // SAFETY: cached on this live supplier above, ()Z.
+                    let canceled = unsafe {
+                        env.call_method_unchecked(
+                            cancel,
+                            cancel_get,
+                            ReturnType::Primitive(Primitive::Boolean),
+                            &[],
+                        )
+                    }
+                    .and_then(|value| value.z())
+                    .map_err(callback_error)?;
+                    if canceled {
+                        return Err(ExtractError::Canceled);
+                    }
+                }
+                ExtractEvent::Progress {
+                    written,
+                    total,
+                    entry,
+                } => {
+                    let name = env.new_string(entry).map_err(callback_error)?;
+                    let args = [
+                        jni::sys::jvalue { j: written as i64 },
+                        jni::sys::jvalue { j: total as i64 },
+                        jni::sys::jvalue { l: name.as_raw() },
+                    ];
+                    // SAFETY: on_progress was resolved on this listener with
+                    // (JJLjava/lang/String;)V. `name` lives through the call.
+                    let result = unsafe {
+                        env.call_method_unchecked(
+                            listener,
+                            on_progress,
+                            ReturnType::Primitive(Primitive::Void),
+                            &args,
+                        )
+                    };
+                    env.delete_local_ref(name);
+                    result.map_err(callback_error)?;
+                }
+            }
+            Ok(())
+        },
+    )
 }
 
 #[cfg(not(unix))]
@@ -281,7 +230,7 @@ fn extract_impl(
     _dest_path: &JString,
     _expected_total: jlong,
     _listener: &JObject,
-    _cancel_flag: &JObject,
+    _cancel: &JObject,
 ) -> Result<rootfs_extract::ExtractStats, ExtractError> {
     Err(ExtractError::Io(
         "rootfs extraction requires unix (Android)".into(),

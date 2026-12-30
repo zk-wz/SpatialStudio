@@ -1,6 +1,6 @@
 package com.zkwz.spatialstudio
 
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.function.BooleanSupplier
 
 /**
  * The ONLY System.loadLibrary("spatial_native") call site in the project
@@ -27,10 +27,10 @@ object NativeBridge {
     external fun nativeInitLogging(logsDir: String, minLevel: String)
 
     /**
-     * Streams a tar.zst asset (from a borrowed fd, seeked to [startOffset])
-     * into [destPath]. Progress arrives on [listener] (every >=32 MiB or
-     * >=250 ms plus a final tick); cancellation is polled from [cancel]
-     * within <=250 ms. Returns a JSON result string:
+     * Streams a tar, tar.gz or tar.zst from the borrowed [fd] into [destPath].
+     * The extraction thread polls [cancel] per entry/chunk and after callbacks,
+     * independently of [listener] (every >=32 MiB or >=250 ms plus a final
+     * tick after directory permissions are restored). Returns a JSON string:
      *   {"ok":true,"wroteBytes":N,"entryCount":N,"problems":[...]}
      *   {"ok":false,"canceled":true}
      *   {"ok":false,"errorCode":-4002,"detail":"..."}
@@ -41,7 +41,7 @@ object NativeBridge {
         destPath: String,
         expectedTotal: Long,
         listener: RootfsProgressListener,
-        cancel: AtomicBoolean,
+        cancel: BooleanSupplier,
     ): String?
 
     /** Progress callback invoked by the native extraction thread. */

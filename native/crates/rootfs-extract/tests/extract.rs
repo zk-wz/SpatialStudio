@@ -2,12 +2,12 @@
 //! same code paths as Android (symlink/hardlink creation is host-skipped on
 //! non-unix; problems list records it).
 
-use std::io::Write;
+use std::io::{Read, Write};
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 #[cfg(unix)]
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rootfs_extract::{extract_reader, ExtractError};
 use tar::Builder;
@@ -132,7 +132,7 @@ fn extracts_files_symlinks_hardlinks_and_skips_special() {
         "hello"
     );
     assert!(!dir.path().join("dev/fifo0").exists());
-    assert!(!progress.is_empty());
+    assert_eq!(progress.last(), Some(&(18, 18, String::new())));
 
     #[cfg(unix)]
     {
@@ -338,6 +338,8 @@ fn overlay_replaces_readonly_file_without_changing_its_old_hardlink() {
         &cancel,
     )
     .unwrap();
+    let original = std::fs::File::open(dir.path().join("bin/tool")).unwrap();
+    let alias = std::fs::metadata(dir.path().join("bin/alias")).unwrap();
 
     let mut overlay = Builder::new(Vec::new());
     let mut header = tar::Header::new_gnu();
@@ -360,6 +362,14 @@ fn overlay_replaces_readonly_file_without_changing_its_old_hardlink() {
     assert!(stats.problems.is_empty());
     assert_eq!(std::fs::read(dir.path().join("bin/tool")).unwrap(), b"new");
     assert_eq!(std::fs::read(dir.path().join("bin/alias")).unwrap(), b"old");
+    let new = std::fs::metadata(dir.path().join("bin/tool")).unwrap();
+    assert_ne!(original.metadata().unwrap().ino(), new.ino());
+    assert_eq!(
+        std::fs::metadata(dir.path().join("bin/alias"))
+            .unwrap()
+            .ino(),
+        alias.ino()
+    );
     assert_eq!(
         std::fs::metadata(dir.path().join("bin/tool"))
             .unwrap()
@@ -368,4 +378,280 @@ fn overlay_replaces_readonly_file_without_changing_its_old_hardlink() {
             & 0o777,
         0o555
     );
+}
+
+fn large_entry(size: u64) -> impl Read {
+    let mut header = tar::Header::new_gnu();
+    header.set_path("large").unwrap();
+    header.set_mode(0o644);
+    header.set_size(size);
+    header.set_cksum();
+    std::io::Cursor::new(*header.as_bytes())
+        .chain(std::io::repeat(0).take(size.next_multiple_of(512) + 1024))
+}
+
+#[test]
+fn progress_includes_the_current_write_without_double_counting_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let size = 33 * 1024 * 1024 + 17;
+    let archive =
+        std::io::Cursor::new(raw_regular_entry("first", b"hello")).chain(large_entry(size));
+    let mut partial = false;
+    let mut last = 0;
+    let mut final_tick = None;
+    let stats = extract_reader(
+        archive,
+        dir.path(),
+        Some(5 + size),
+        &mut |written, total, name| {
+            assert_eq!(total, 5 + size);
+            assert!((last..=total).contains(&written));
+            last = written;
+            if name == "large" {
+                let length = dir.path().join(name).metadata().unwrap().len();
+                assert_eq!(written, 5 + length);
+                partial |= written > 5 && written < total;
+            } else if name.is_empty() {
+                final_tick = Some(written);
+            }
+        },
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert!(partial);
+    assert_eq!(stats.wrote_bytes, 5 + size);
+    assert_eq!(final_tick, Some(stats.wrote_bytes));
+}
+
+#[test]
+fn cancel_from_progress_stops_before_the_next_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let size = 33 * 1024 * 1024;
+    let cancel = AtomicBool::new(false);
+    let mut stopped_at = 0;
+    let result = extract_reader(
+        large_entry(size),
+        dir.path(),
+        None,
+        &mut |written, total, name| {
+            assert_eq!(name, "large");
+            assert_eq!(written, total);
+            stopped_at = written;
+            cancel.store(true, Ordering::Relaxed);
+        },
+        &cancel,
+    );
+    assert!(matches!(result, Err(ExtractError::Canceled)));
+    assert!((1..size).contains(&stopped_at));
+    assert_eq!(
+        dir.path().join("large").metadata().unwrap().len(),
+        stopped_at
+    );
+}
+
+#[test]
+fn cancel_from_final_tick_wins_over_completion() {
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = AtomicBool::new(false);
+    let result = extract_reader(
+        large_entry(7),
+        dir.path(),
+        None,
+        &mut |written, total, name| {
+            if name.is_empty() {
+                assert_eq!((written, total), (7, 7));
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+        &cancel,
+    );
+    assert!(matches!(result, Err(ExtractError::Canceled)));
+}
+
+#[cfg(unix)]
+#[test]
+fn borrowed_fd_seeks_and_polls_even_between_progress_events() {
+    use rootfs_extract::{extract_fd, ExtractEvent};
+    use std::os::fd::AsFd;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"prefix").unwrap();
+    let size = 1024 * 1024;
+    std::io::copy(&mut large_entry(size), &mut file).unwrap();
+    let path = dir.path().join("large");
+    let result = extract_fd(file.as_fd(), 6, dir.path(), None, &mut |event| {
+        if matches!(event, ExtractEvent::CheckCancel) && path.metadata().is_ok_and(|m| m.len() > 0)
+        {
+            return Err(ExtractError::Canceled);
+        }
+        Ok(())
+    });
+    assert!(matches!(result, Err(ExtractError::Canceled)));
+    assert!((1..size).contains(&path.metadata().unwrap().len()));
+    let stats = extract_fd(file.as_fd(), 6, dir.path(), None, &mut |_| Ok(())).unwrap();
+    assert_eq!(stats.wrote_bytes, size);
+    assert_eq!(path.metadata().unwrap().len(), size);
+    assert!(file.metadata().unwrap().len() > size);
+}
+
+fn empty_header(kind: tar::EntryType, name: &str) -> tar::Header {
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(kind);
+    header.set_path(name).unwrap();
+    header.set_mode(0o6750);
+    header.set_size(0);
+    header.set_cksum();
+    header
+}
+
+#[test]
+fn corrupt_mode_does_not_replace_an_existing_inode() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("file");
+    std::fs::write(&target, b"old").unwrap();
+    let mut header = empty_header(tar::EntryType::Regular, "file");
+    header.as_mut_bytes()[100..108].copy_from_slice(b"not-mode");
+    header.set_cksum();
+    let archive = tar_with_eof(vec![header.as_bytes().to_vec()]);
+    let result = extract_reader(
+        archive.as_slice(),
+        dir.path(),
+        None,
+        &mut |_, _, _| {},
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(result, Err(ExtractError::Io(message)) if message.contains("mode")));
+    assert_eq!(std::fs::read(&target).unwrap(), b"old");
+}
+
+#[test]
+fn directory_entry_cannot_succeed_over_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("collision"), b"old").unwrap();
+    let header = empty_header(tar::EntryType::Directory, "collision");
+    let archive = tar_with_eof(vec![header.as_bytes().to_vec()]);
+    let result = extract_reader(
+        archive.as_slice(),
+        dir.path(),
+        None,
+        &mut |_, _, _| {},
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(result, Err(ExtractError::Io(_))));
+    assert_eq!(std::fs::read(dir.path().join("collision")).unwrap(), b"old");
+}
+
+#[cfg(unix)]
+#[test]
+fn trailing_slash_does_not_hide_a_directory_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
+    let mut header = empty_header(tar::EntryType::Directory, "link");
+    header.as_mut_bytes()[4] = b'/';
+    header.set_cksum();
+    let archive = tar_with_eof(vec![header.as_bytes().to_vec()]);
+    let result = extract_reader(
+        archive.as_slice(),
+        dir.path(),
+        None,
+        &mut |_, _, _| {},
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(result, Err(ExtractError::UnsafePath(_))));
+}
+
+#[cfg(unix)]
+#[test]
+fn final_notification_follows_directory_mode_restoration() {
+    use rootfs_extract::{extract_fd, ExtractEvent};
+    use std::os::fd::AsFd;
+
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("child");
+    let mut file = tempfile::tempfile().unwrap();
+    let header = empty_header(tar::EntryType::Directory, "child");
+    file.write_all(b"_").unwrap();
+    file.write_all(&tar_with_eof(vec![header.as_bytes().to_vec()]))
+        .unwrap();
+    let mut completed = false;
+    let result = extract_fd(file.as_fd(), 1, dir.path(), None, &mut |event| {
+        match event {
+            ExtractEvent::CheckCancel if target.exists() => std::fs::remove_dir(&target).unwrap(),
+            ExtractEvent::Progress { entry: "", .. } => completed = true,
+            _ => {}
+        }
+        Ok(())
+    });
+    assert!(matches!(result, Err(ExtractError::Io(_))));
+    assert!(!completed);
+    extract_fd(file.as_fd(), 1, dir.path(), None, &mut |event| {
+        if let ExtractEvent::Progress { entry: "", .. } = event {
+            assert_eq!(target.metadata().unwrap().mode() & 0o7777, 0o750);
+            completed = true;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert!(completed);
+}
+
+#[test]
+fn failed_hardlink_copy_is_not_a_degradation_or_extra_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("occupied")).unwrap();
+    let archive = tar_with_eof(vec![
+        raw_regular_entry("source", b"content"),
+        raw_link_entry("occupied", "./source"),
+    ]);
+    let stats = extract_reader(
+        archive.as_slice(),
+        dir.path(),
+        None,
+        &mut |_, _, _| {},
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(stats.entry_count, 2);
+    assert_eq!(stats.wrote_bytes, 7);
+    assert_eq!(stats.degraded_copies, 0);
+    assert_eq!(stats.problems.len(), 1);
+    assert!(dir.path().join("occupied").is_dir());
+}
+
+#[test]
+fn alternating_small_files_and_empty_entries_keep_distinct_contents() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut builder = Builder::new(Vec::new());
+    let mut total = 0;
+    for index in 0..256u32 {
+        let length = index % 4 * 257;
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o644);
+        header.set_size(u64::from(length));
+        builder
+            .append_data(
+                &mut header,
+                format!("data/{index}"),
+                std::io::repeat(index as u8).take(u64::from(length)),
+            )
+            .unwrap();
+        total += u64::from(length);
+    }
+    let tar = builder.into_inner().unwrap();
+    let stats = extract_reader(
+        tar.as_slice(),
+        dir.path(),
+        Some(total),
+        &mut |_, _, _| {},
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!((stats.entry_count, stats.wrote_bytes), (256, total));
+    for index in 0..256usize {
+        let data = std::fs::read(dir.path().join(format!("data/{index}"))).unwrap();
+        assert_eq!(data.len(), index % 4 * 257);
+        assert!(data.iter().all(|&byte| byte == index as u8));
+    }
 }

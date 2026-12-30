@@ -1,4 +1,4 @@
-//! Streaming tar.zst extractor for the on-device rootfs installer.
+//! Streaming tar, tar.gz and tar.zst extractor for the on-device installer.
 //!
 //! Design goals (see docs/work/baseline.md, P2-002):
 //! - streams from a borrowed fd/reader: no temp copy, no double buffering;
@@ -11,18 +11,18 @@
 //!   absolute or containing ".."; symlink targets are stored as data (never
 //!   resolved at extract time); no entry is written below a symlink ancestor.
 //!
-//! The extractor never takes ownership of the input fd: the caller (JNI)
-//! closes it after extraction (single-owner rule).
+//! The input fd belongs to the caller for the entire extraction.
 
-use std::io::{BufWriter, Read, Write};
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::BorrowedFd;
 #[cfg(unix)]
-use std::os::unix::io::RawFd;
+use std::os::unix::fs::PermissionsExt;
 
 use serde::Serialize;
 
@@ -30,7 +30,7 @@ const COPY_CHUNK: usize = 256 * 1024;
 const PROGRESS_BYTES: u64 = 32 * 1024 * 1024;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ExtractStats {
     pub wrote_bytes: u64,
     pub entry_count: u64,
@@ -65,44 +65,47 @@ impl std::fmt::Display for ExtractError {
 
 impl std::error::Error for ExtractError {}
 
-/// Reader over a borrowed fd (no ownership, no close on drop).
-#[cfg(unix)]
-struct BorrowedFdReader {
-    fd: RawFd,
+/// The JNI downcall owns a single environment for both events. Polling must
+/// not wait for (or allocate a Java string for) a progress notification.
+pub enum ExtractEvent<'a> {
+    CheckCancel,
+    Progress {
+        written: u64,
+        total: u64,
+        entry: &'a str,
+    },
 }
 
+type Observer<'a> = dyn FnMut(ExtractEvent<'_>) -> Result<(), ExtractError> + 'a;
+
 #[cfg(unix)]
-impl Read for BorrowedFdReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = unsafe { libc::read(self.fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
-        if n < 0 {
-            Err(std::io::Error::last_os_error())
-        } else {
-            Ok(n as usize)
-        }
+struct FdReader<'fd>(BorrowedFd<'fd>);
+
+#[cfg(unix)]
+impl Read for FdReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        Ok(rustix::io::read(self.0, buf)?)
     }
 }
 
-/// Extract from a borrowed raw fd (Android JNI path). The fd stays open and
-/// owned by the caller.
+/// Read at the current position (including pipes), or seek to a nonzero
+/// asset offset. The caller keeps the descriptor open and exclusively reads it.
 #[cfg(unix)]
-pub unsafe fn extract_fd(
-    fd: RawFd,
+pub fn extract_fd(
+    fd: BorrowedFd<'_>,
+    start_offset: u64,
     dest: &Path,
     expected_total: Option<u64>,
-    on_progress: &mut dyn FnMut(u64, u64, &str),
-    cancel: &AtomicBool,
+    observe: &mut Observer<'_>,
 ) -> Result<ExtractStats, ExtractError> {
-    extract_reader(
-        BorrowedFdReader { fd },
-        dest,
-        expected_total,
-        on_progress,
-        cancel,
-    )
+    if start_offset != 0 {
+        rustix::fs::seek(fd, rustix::fs::SeekFrom::Start(start_offset))
+            .map_err(|e| ExtractError::Io(format!("seek to {start_offset}: {e}")))?;
+    }
+    extract(FdReader(fd), dest, expected_total, observe)
 }
 
-/// Extract from any reader (host tests use a File). All logic lives here.
+/// Host reader with an atomic cancellation source.
 pub fn extract_reader<R: Read>(
     reader: R,
     dest: &Path,
@@ -110,47 +113,124 @@ pub fn extract_reader<R: Read>(
     on_progress: &mut dyn FnMut(u64, u64, &str),
     cancel: &AtomicBool,
 ) -> Result<ExtractStats, ExtractError> {
-    use std::io::BufRead;
-    let mut buffered = std::io::BufReader::new(reader);
+    extract(reader, dest, expected_total, &mut |event| {
+        match event {
+            ExtractEvent::CheckCancel if cancel.load(Ordering::Relaxed) => {
+                return Err(ExtractError::Canceled);
+            }
+            ExtractEvent::CheckCancel => {}
+            ExtractEvent::Progress {
+                written,
+                total,
+                entry,
+            } => on_progress(written, total, entry),
+        }
+        Ok(())
+    })
+}
+
+fn extract(
+    reader: impl Read,
+    dest: &Path,
+    expected_total: Option<u64>,
+    observe: &mut Observer<'_>,
+) -> Result<ExtractStats, ExtractError> {
+    observe(ExtractEvent::CheckCancel)?;
+    let mut buffered = BufReader::with_capacity(128 * 1024, reader);
     let prefix = buffered
         .fill_buf()
         .map_err(|e| ExtractError::Io(e.to_string()))?;
+    // Use the decoder's own lookahead, never read and rewind the borrowed fd.
+    let mut magic = [0u8; 4];
+    let len = prefix.len().min(magic.len());
+    magic[..len].copy_from_slice(&prefix[..len]);
     let decoder: Box<dyn Read + '_> = if prefix.starts_with(&[0x1f, 0x8b]) {
-        Box::new(flate2::read::MultiGzDecoder::new(buffered))
+        Box::new(flate2::bufread::MultiGzDecoder::new(buffered))
     } else if prefix.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
         Box::new(
-            zstd::stream::read::Decoder::new(buffered)
+            zstd::stream::read::Decoder::with_buffer(buffered)
                 .map_err(|e| ExtractError::Io(format!("zstd decoder: {e}")))?,
         )
     } else {
         Box::new(buffered)
     };
-    let mut archive = tar::Archive::new(decoder);
-
-    let mut stats = ExtractStats {
-        wrote_bytes: 0,
-        entry_count: 0,
-        problems: Vec::new(),
-        skipped_special: 0,
-        degraded_copies: 0,
+    let mut transfer = Transfer {
+        observe,
+        expected_total,
+        buffer: vec![0; COPY_CHUNK],
+        last_notify: Instant::now(),
+        last_notified_bytes: 0,
     };
-    let mut dir_modes: Vec<(PathBuf, u32)> = Vec::new();
-    let mut last_notify = Instant::now();
-    let mut last_notified_bytes = 0u64;
+    unpack(decoder, dest, &mut transfer).map_err(|error| match error {
+        ExtractError::Io(message) => {
+            let [a, b, c, d] = magic;
+            ExtractError::Io(format!("magic={a:02x}{b:02x}{c:02x}{d:02x} {message}"))
+        }
+        other => other,
+    })
+}
+
+struct Transfer<'a, 'b> {
+    observe: &'a mut Observer<'b>,
+    expected_total: Option<u64>,
+    buffer: Vec<u8>,
+    last_notify: Instant,
+    last_notified_bytes: u64,
+}
+
+impl Transfer<'_, '_> {
+    fn check_cancel(&mut self) -> Result<(), ExtractError> {
+        (self.observe)(ExtractEvent::CheckCancel)
+    }
+
+    fn notify(&mut self, written: u64, entry: &Path) -> Result<(), ExtractError> {
+        (self.observe)(ExtractEvent::Progress {
+            written,
+            total: self.expected_total.unwrap_or(written),
+            entry: &entry.to_string_lossy(),
+        })?;
+        self.check_cancel()
+    }
+
+    fn tick(
+        &mut self,
+        written: u64,
+        entry: &tar::Entry<'_, impl Read>,
+    ) -> Result<(), ExtractError> {
+        let now = Instant::now();
+        if written - self.last_notified_bytes >= PROGRESS_BYTES
+            || now.duration_since(self.last_notify) >= PROGRESS_INTERVAL
+        {
+            let path = entry
+                .path()
+                .map_err(|e| ExtractError::Io(format!("tar path: {e}")))?;
+            self.notify(written, &path)?;
+            self.last_notified_bytes = written;
+            self.last_notify = now;
+        }
+        Ok(())
+    }
+}
+
+fn unpack(
+    decoder: impl Read,
+    dest: &Path,
+    transfer: &mut Transfer<'_, '_>,
+) -> Result<ExtractStats, ExtractError> {
+    let mut archive = tar::Archive::new(decoder);
+    let mut stats = ExtractStats::default();
+    let mut dir_modes = Vec::new();
 
     let entries = archive
         .entries()
         .map_err(|e| ExtractError::Io(format!("tar entries: {e}")))?;
 
     for entry in entries {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(ExtractError::Canceled);
-        }
+        transfer.check_cancel()?;
         let mut entry = entry.map_err(|e| ExtractError::Io(format!("tar entry: {e}")))?;
         let entry_path = entry
             .path()
-            .map_err(|e| ExtractError::Io(format!("tar path: {e}")))?
-            .into_owned();
+            .map_err(|e| ExtractError::Io(format!("tar path: {e}")))?;
 
         // traversal guard: reject absolute paths and ".." components
         if !validate_rel_path(&entry_path) {
@@ -160,109 +240,65 @@ pub fn extract_reader<R: Read>(
             )));
         }
         // symlink-ancestor guard: no entry may land below a symlink
-        ensure_safe_ancestors(dest, &entry_path)?;
-
-        let target = dest.join(&entry_path);
+        let target = checked_target(dest, &entry_path)?;
         let entry_type = entry.header().entry_type();
-        let mode = entry.header().mode().unwrap_or(0);
+        let mode = || {
+            entry
+                .header()
+                .mode()
+                .map_err(|e| ExtractError::Io(format!("mode {}: {e}", entry_path.display())))
+        };
 
         match entry_type {
             tar::EntryType::Directory => {
-                // create_dir_all follows a symlink at the final component:
-                // reject it explicitly.
-                if target
-                    .symlink_metadata()
-                    .map(|m| m.file_type().is_symlink())
-                    .unwrap_or(false)
-                {
-                    return Err(ExtractError::UnsafePath(format!(
-                        "symlink at dir path {}",
-                        target.display()
-                    )));
-                }
-                match std::fs::create_dir_all(&target) {
-                    Ok(()) => dir_modes.push((target.clone(), mode)),
-                    Err(_) if target.exists() => {}
-                    Err(e) => {
-                        return Err(ExtractError::Io(format!("mkdir {}: {e}", target.display())))
+                let mode = mode()?;
+                match existing_type(&target)? {
+                    Some(kind) if kind.is_symlink() => {
+                        return Err(ExtractError::UnsafePath(format!(
+                            "symlink at dir path {}",
+                            target.display()
+                        )));
                     }
+                    Some(kind) if kind.is_dir() => {}
+                    _ => fs::create_dir_all(&target).map_err(|e| {
+                        ExtractError::Io(format!("mkdir {}: {e}", target.display()))
+                    })?,
                 }
-                stats.entry_count += 1;
+                dir_modes.push((target, mode));
             }
             tar::EntryType::Regular => {
-                // Parents are guaranteed real dirs by ensure_safe_ancestors.
+                let mode = mode()?;
+                // Unlike Header::size, this includes local PAX overrides.
+                let expected_size = entry.size();
                 // Replace the final inode instead of truncating it: package
                 // overlays must handle readonly files without modifying an
                 // old hardlink alias or following a final symlink.
-                if target
-                    .symlink_metadata()
-                    .map(|m| m.file_type().is_symlink() || m.file_type().is_file())
-                    .unwrap_or(false)
-                {
+                if existing_type(&target)?.is_some_and(|kind| kind.is_symlink() || kind.is_file()) {
                     std::fs::remove_file(&target).map_err(|e| {
                         ExtractError::Io(format!("replace file {}: {e}", target.display()))
                     })?;
                 }
-                let file = std::fs::File::create(&target).map_err(|e| {
-                    let parent_state = target.parent().map(|p| {
-                        format!(
-                            "parent file={} dir={} symlink={}",
-                            p.is_file(),
-                            p.is_dir(),
-                            p.symlink_metadata()
-                                .map(|m| m.file_type().is_symlink())
-                                .unwrap_or(false)
-                        )
-                    });
-                    ExtractError::Io(format!(
-                        "create {}: {e} [{}]",
-                        target.display(),
-                        parent_state.unwrap_or_default()
-                    ))
-                })?;
-                let mut writer = BufWriter::with_capacity(COPY_CHUNK, file);
-                let mut buf = vec![0u8; COPY_CHUNK];
-                let expected_size = entry.header().size().unwrap_or(0);
-                let mut written: u64 = 0;
-                loop {
-                    if cancel.load(Ordering::Relaxed) {
-                        return Err(ExtractError::Canceled);
-                    }
-                    let n = entry
-                        .read(&mut buf)
+                let mut file = File::create_new(&target)
+                    .map_err(|e| ExtractError::Io(format!("create {}: {e}", target.display())))?;
+                let mut written = 0;
+                while written < expected_size {
+                    let take = (expected_size - written).min(COPY_CHUNK as u64) as usize;
+                    let chunk = &mut transfer.buffer[..take];
+                    entry
+                        .read_exact(chunk)
                         .map_err(|e| ExtractError::Io(format!("read {}: {e}", target.display())))?;
-                    if n == 0 {
-                        break;
-                    }
-                    writer.write_all(&buf[..n]).map_err(|e| {
+                    file.write_all(chunk).map_err(|e| {
                         ExtractError::Io(format!("write {}: {e}", target.display()))
                     })?;
-                    written += n as u64;
-                    let now = Instant::now();
-                    if stats.wrote_bytes.saturating_sub(last_notified_bytes) >= PROGRESS_BYTES
-                        || now.duration_since(last_notify) >= PROGRESS_INTERVAL
-                    {
-                        let total = expected_total.unwrap_or(stats.wrote_bytes);
-                        on_progress(stats.wrote_bytes, total, &entry_path.to_string_lossy());
-                        last_notify = now;
-                        last_notified_bytes = stats.wrote_bytes;
+                    written += take as u64;
+                    transfer.tick(stats.wrote_bytes + written, &entry)?;
+                    if written < expected_size {
+                        transfer.check_cancel()?;
                     }
                 }
-                writer
-                    .flush()
-                    .map_err(|e| ExtractError::Io(format!("flush {}: {e}", target.display())))?;
-                if written != expected_size {
-                    return Err(ExtractError::Io(format!(
-                        "short read {}: got {written} want {expected_size}",
-                        target.display()
-                    )));
-                }
-                // count header size (same metric as the transcode manifest):
-                // hardlink-copy degradation writes the same bytes without
-                // changing the manifest totalBytes contract
-                stats.wrote_bytes += expected_size;
-                set_mode(&target, mode);
-                stats.entry_count += 1;
+                set_mode(&file, mode)
+                    .map_err(|e| ExtractError::Io(format!("chmod {}: {e}", target.display())))?;
+                stats.wrote_bytes += written;
             }
             tar::EntryType::Symlink => {
                 let link = entry
@@ -276,10 +312,8 @@ pub fn extract_reader<R: Read>(
                             entry_path.display()
                         ))
                     })?;
-                // Symlink targets are stored as data: absolute paths and ".."
-                // are legal rootfs content (resolved inside the guest at run
-                // time). Safety comes from ensure_safe_ancestors rejecting any
-                // later entry below a symlink ancestor.
+                // Absolute paths and ".." are legal symlink data resolved by
+                // the guest. checked_target rejects writes through the link.
                 let _ = std::fs::remove_file(&target);
                 #[cfg(unix)]
                 {
@@ -299,7 +333,6 @@ pub fn extract_reader<R: Read>(
                         link.display()
                     ));
                 }
-                stats.entry_count += 1;
             }
             tar::EntryType::Link => {
                 let link = entry
@@ -313,8 +346,8 @@ pub fn extract_reader<R: Read>(
                             entry_path.display()
                         ))
                     })?;
-                let link_rel = link_to_path(&link);
-                if !validate_rel_path(&link_rel) {
+                let link_rel = link.as_ref();
+                if !validate_rel_path(link_rel) {
                     return Err(ExtractError::UnsafeLink(format!(
                         "unsafe hardlink target {} -> {}",
                         entry_path.display(),
@@ -323,55 +356,90 @@ pub fn extract_reader<R: Read>(
                 }
                 // Every component of the target (including the final one) must
                 // already be a real, non-symlink path on the host filesystem.
-                ensure_safe_link_target(dest, &link_rel)?;
-                let link_target = dest.join(&link_rel);
-                let _ = std::fs::remove_file(&target);
+                let link_target = checked_link_target(dest, link_rel)?;
+                let mode = mode()?;
+                let _ = fs::remove_file(&target);
                 if std::fs::hard_link(&link_target, &target).is_err() {
                     // Device link(2) restrictions (SELinux/fs) are expected on
                     // Android: degrade to a content copy. Benign - the copy is
                     // byte-identical - so it is counted, never fatal.
-                    match copy_hardlink_target(&link_target, &target, mode) {
-                        Ok(copied) => {
-                            // hardlink entries carry size=0 in the manifest metric;
-                            // the degraded copy must not inflate wrote_bytes
-                            let _ = copied;
-                            stats.degraded_copies += 1;
-                        }
-                        Err(e) => stats.problems.push(format!(
+                    match copy_hardlink_target(&link_target, &target, mode, transfer) {
+                        Ok(()) => stats.degraded_copies += 1,
+                        Err(CopyError::Observer(e)) => return Err(e),
+                        Err(CopyError::Io(e)) => stats.problems.push(format!(
                             "hardlink copy failed: {} -> {}: {e}",
                             entry_path.display(),
                             link.display()
                         )),
                     }
                 }
-                stats.entry_count += 1;
             }
             _ => {
                 // fifo/char/block/socket and anything exotic: skip + count
                 stats.skipped_special += 1;
-                stats.entry_count += 1;
             }
+        }
+        stats.entry_count += 1;
+        if entry_type != tar::EntryType::Regular || entry.size() == 0 {
+            transfer.tick(stats.wrote_bytes, &entry)?;
         }
     }
 
-    // final completion tick so callers observe 100% even for small archives
-    {
-        let total = expected_total.unwrap_or(stats.wrote_bytes);
-        on_progress(stats.wrote_bytes, total, "");
-    }
-
-    // apply directory modes after all children exist (writes would fail otherwise)
+    // Children must be complete before restoring restrictive directory modes.
+    // Descending paths also handle archives with children before their parents.
+    dir_modes.sort_by(|(a, _), (b, _)| a.cmp(b));
     for (path, mode) in dir_modes.into_iter().rev() {
-        set_mode(&path, mode);
+        transfer.check_cancel()?;
+        #[cfg(unix)]
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode & 0o777))
+            .map_err(|e| ExtractError::Io(format!("chmod {}: {e}", path.display())))?;
+        #[cfg(not(unix))]
+        let _ = (path, mode);
     }
+    transfer.check_cancel()?;
+    transfer.notify(stats.wrote_bytes, Path::new(""))?;
     Ok(stats)
 }
 
-/** Copy fallback for Android's denied link(2), including the tar mode. */
-fn copy_hardlink_target(source: &Path, target: &Path, mode: u32) -> std::io::Result<u64> {
-    let copied = std::fs::copy(source, target)?;
-    set_mode(target, mode);
-    Ok(copied)
+#[derive(Debug)]
+enum CopyError {
+    Io(io::Error),
+    Observer(ExtractError),
+}
+
+impl From<io::Error> for CopyError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// Copy denied hardlinks without ever counting their contents as tar payload.
+fn copy_hardlink_target(
+    source: &Path,
+    target: &Path,
+    mode: u32,
+    transfer: &mut Transfer<'_, '_>,
+) -> Result<(), CopyError> {
+    let mut input = File::open(source)?;
+    let mut output = File::create_new(target)?;
+    loop {
+        transfer.check_cancel().map_err(CopyError::Observer)?;
+        let n = input.read(&mut transfer.buffer)?;
+        if n == 0 {
+            break;
+        }
+        output.write_all(&transfer.buffer[..n])?;
+    }
+    set_mode(&output, mode)?;
+    Ok(())
+}
+
+fn existing_type(path: &Path) -> Result<Option<fs::FileType>, ExtractError> {
+    match path.symlink_metadata() {
+        Ok(meta) => Ok(Some(meta.file_type())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(ExtractError::Io(format!("stat {}: {e}", path.display()))),
+    }
 }
 
 /// True when the archive-relative path has no absolute or ".." components.
@@ -380,55 +448,50 @@ fn validate_rel_path(p: &Path) -> bool {
         .all(|comp| matches!(comp, Component::Normal(_) | Component::CurDir))
 }
 
-/// Walk every component prefix of `rel` under `dest` and guarantee that no
-/// existing component is a symlink. Missing intermediate components are
-/// Walk every component prefix of `rel` under `dest` and guarantee that no
-/// existing *intermediate* component is a symlink. Missing intermediate
-/// components are created as real directories; the final component is left to
-/// the caller (Regular overwrites a symlink there, Directory rejects it).
-fn ensure_safe_ancestors(dest: &Path, rel: &Path) -> Result<(), ExtractError> {
-    let mut prefix = PathBuf::new();
+/// Build the path while checking every parent. Rebuilding by component
+/// prevents a trailing slash from making lstat follow a final directory link.
+fn checked_target(dest: &Path, rel: &Path) -> Result<PathBuf, ExtractError> {
+    let mut full = PathBuf::with_capacity(dest.as_os_str().len() + rel.as_os_str().len() + 1);
+    full.push(dest);
     let mut comps = rel.components().peekable();
     while let Some(comp) = comps.next() {
-        prefix.push(comp.as_os_str());
-        let full = dest.join(&prefix);
-        let is_last = comps.peek().is_none();
-        if is_last {
-            continue;
+        full.push(comp.as_os_str());
+        if comps.peek().is_none() {
+            break;
         }
-        match std::fs::symlink_metadata(&full) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() {
+        match existing_type(&full)? {
+            Some(kind) => {
+                if kind.is_symlink() {
                     return Err(ExtractError::UnsafePath(format!(
                         "symlink ancestor {}",
                         full.display()
                     )));
                 }
-                if !meta.file_type().is_dir() {
+                if !kind.is_dir() {
                     return Err(ExtractError::UnsafePath(format!(
                         "non-dir ancestor {}",
                         full.display()
                     )));
                 }
             }
-            Err(_) => {
+            None => {
                 std::fs::create_dir(&full)
                     .map_err(|e| ExtractError::Io(format!("mkdir {}: {e}", full.display())))?;
             }
         }
     }
-    Ok(())
+    Ok(full)
 }
 
 /// Walk every component (including the final one) of the hardlink target and
 /// guarantee it exists as a real, non-symlink file whose ancestors are real
 /// directories.
-fn ensure_safe_link_target(dest: &Path, link_rel: &Path) -> Result<(), ExtractError> {
-    let mut prefix = PathBuf::new();
+fn checked_link_target(dest: &Path, link_rel: &Path) -> Result<PathBuf, ExtractError> {
+    let mut full = PathBuf::with_capacity(dest.as_os_str().len() + link_rel.as_os_str().len() + 1);
+    full.push(dest);
     let mut comps = link_rel.components().peekable();
     while let Some(comp) = comps.next() {
-        prefix.push(comp.as_os_str());
-        let full = dest.join(&prefix);
+        full.push(comp.as_os_str());
         let meta = std::fs::symlink_metadata(&full).map_err(|e| {
             ExtractError::UnsafeLink(format!("link target missing {}: {e}", full.display()))
         })?;
@@ -452,30 +515,19 @@ fn ensure_safe_link_target(dest: &Path, link_rel: &Path) -> Result<(), ExtractEr
             )));
         }
     }
-    Ok(())
-}
-
-fn link_to_path(link: &std::path::Path) -> PathBuf {
-    // GNU hardlink names are archive-relative; normalize a leading "./".
-    if let Ok(stripped) = link.strip_prefix("./") {
-        stripped.to_path_buf()
-    } else {
-        link.to_path_buf()
-    }
+    Ok(full)
 }
 
 #[cfg(unix)]
-fn set_mode(path: &Path, mode: u32) {
-    // strip setuid/setgid (Android privilege bits are meaningless in SRT)
-    if let Ok(perms) = std::fs::metadata(path) {
-        let mut p = perms.permissions();
-        p.set_mode(mode & 0o777);
-        let _ = std::fs::set_permissions(path, p);
-    }
+fn set_mode(file: &File, mode: u32) -> io::Result<()> {
+    // Apply only rwx bits, to the inode we wrote, not a new name at its path.
+    file.set_permissions(fs::Permissions::from_mode(mode & 0o777))
 }
 
 #[cfg(not(unix))]
-fn set_mode(_path: &Path, _mode: u32) {}
+fn set_mode(_file: &File, _mode: u32) -> io::Result<()> {
+    Ok(())
+}
 
 #[cfg(all(test, unix))]
 mod tests {
@@ -490,12 +542,47 @@ mod tests {
         std::fs::write(&source, b"compiler").unwrap();
         std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-        copy_hardlink_target(&source, &target, 0o4755).unwrap();
+        let mut transfer = Transfer {
+            observe: &mut |_| Ok(()),
+            expected_total: None,
+            buffer: vec![0; COPY_CHUNK],
+            last_notify: Instant::now(),
+            last_notified_bytes: 0,
+        };
+        copy_hardlink_target(&source, &target, 0o6751, &mut transfer).unwrap();
 
         assert_eq!(std::fs::read(&target).unwrap(), b"compiler");
         assert_eq!(
             std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777,
-            0o755,
+            0o751,
         );
+    }
+
+    #[test]
+    fn cancellation_interrupts_a_degraded_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        let target = dir.path().join("alias");
+        File::create(&source).unwrap().set_len(1024).unwrap();
+        let mut transfer = Transfer {
+            observe: &mut |_| {
+                if target.metadata().unwrap().len() > 0 {
+                    Err(ExtractError::Canceled)
+                } else {
+                    Ok(())
+                }
+            },
+            expected_total: None,
+            buffer: vec![0; 256],
+            last_notify: Instant::now(),
+            last_notified_bytes: 0,
+        };
+        let result = copy_hardlink_target(&source, &target, 0o644, &mut transfer);
+        assert!(matches!(
+            result,
+            Err(CopyError::Observer(ExtractError::Canceled))
+        ));
+        assert_eq!(target.metadata().unwrap().len(), 256);
+        assert_eq!(source.metadata().unwrap().len(), 1024);
     }
 }

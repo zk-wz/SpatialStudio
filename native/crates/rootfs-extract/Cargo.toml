@@ -7,8 +7,10 @@ edition = "2021"
 zstd = { workspace = true }
 tar = "0.4"
 serde = { version = "1", features = ["derive"] }
-libc = "0.2"
 flate2 = "1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 tempfile = "3"
