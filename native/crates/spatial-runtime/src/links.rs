@@ -1,7 +1,8 @@
 use core::{ffi::CStr, mem, mem::MaybeUninit, ptr, slice};
 
-pub(crate) use crate::vfs::target_store;
-use crate::vfs::{file_type, path_length, setup_unlink_store};
+use crate::vfs::{
+    file_type, mount_store, path_length, setup_unlink_store, target_store, Probe, Resolved,
+};
 use crate::{PATH_MAX, SYS_BIT};
 
 const CWD: i64 = libc::AT_FDCWD as i64;
@@ -536,36 +537,48 @@ pub(crate) struct LinkLock {
 }
 
 impl LinkLock {
-    pub(crate) fn new(store: *const LinkStore) -> Self {
+    pub(crate) fn new(target: Resolved) -> Self {
         Self {
-            store,
+            store: mount_store(target.mount),
             was_file: false,
             guard: None,
+        }
+    }
+
+    pub(crate) unsafe fn link_data(&mut self, target: Resolved, dest: *mut u8) -> Result<i64, i64> {
+        if self.store.is_null() || target.path != dest {
+            return Ok(0);
+        }
+        match target.probe {
+            Probe::Missing => Ok(0),
+            Probe::NotLink => {
+                self.was_file = true;
+                Ok(0)
+            }
+            Probe::Stored => self.lookup(dest, false),
+            Probe::Unchecked => self.lookup(dest, true),
         }
     }
 
     // path and dest can be the same buffer. Resolve completely before writing
     // through dest, and keep the guard alive through the caller's syscall.
     #[inline(never)]
-    pub(crate) unsafe fn link_data(&mut self, path: *const u8, dest: *mut u8) -> i64 {
+    pub(crate) unsafe fn lookup(&mut self, dest: *mut u8, probe: bool) -> Result<i64, i64> {
+        let path = dest.cast_const();
         let mut saved = SavedLink::new();
-        self.was_file = saved.middle.read(CWD, path) == NOT_LINK;
-        if !saved.middle.in_store(self.store) {
-            return 0;
+        if probe {
+            self.was_file = saved.middle.read(CWD, path) == NOT_LINK;
+            if !saved.middle.in_store(self.store) {
+                return Ok(0);
+            }
         }
-        let mut guard = match StoreGuard::acquire(&*self.store, true) {
-            Ok(guard) => guard,
-            Err(rc) => return rc,
-        };
-        let count = match saved.current(self.store, path, &mut guard) {
-            Ok(count) => count,
-            Err(rc) => return rc,
-        };
+        let mut guard = StoreGuard::acquire(&*self.store, true)?;
+        let count = saved.current(self.store, path, &mut guard)?;
         if count > 0 {
             ptr::copy_nonoverlapping(saved.data.as_ptr(), dest, saved.data.len + 1);
         }
         self.guard = Some(guard);
-        count
+        Ok(count)
     }
 
     pub(crate) unsafe fn invoke_link(

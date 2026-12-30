@@ -21,15 +21,11 @@ impl Drop for Program {
 
 #[inline(never)]
 unsafe fn open_program(name: Name, line: &mut Header) -> Result<Program, i64> {
-    let mut mapped = [0; PATH_MAX];
-    let target = vfs::map_name(libc::AT_FDCWD as i64, name, mapped.as_mut_ptr(), 1)?;
-    let mut lock = LinkLock::new(vfs::mount_store(target.mount));
-    if target.path == mapped.as_ptr() && !lock.store.is_null() {
-        let count = lock.link_data(target.path, mapped.as_mut_ptr());
-        if count < 0 {
-            return Err(count);
-        }
-    }
+    let mut path = mem::MaybeUninit::<[u8; PATH_MAX]>::uninit();
+    let mapped = path.as_mut_ptr().cast();
+    let target = vfs::map_name(libc::AT_FDCWD as i64, name, mapped, 1)?;
+    let mut lock = LinkLock::new(target);
+    lock.link_data(target, mapped)?;
     let rc = sys!(libc::SYS_faccessat, libc::AT_FDCWD, target.path, libc::X_OK);
     if rc < 0 {
         return Err(rc);

@@ -37,6 +37,19 @@ int main(void) {
     CHECK(fgetxattr(fd, attr, buf, sizeof buf) < 0 && errno == ENODATA);
     close(fd);
     CHECK(!unlink(link) && !unlink(path));
+    // /tmp defaults to the user: UID 0 must come from the new inode itself.
+    const char readonly[] = "/tmp/mode-readonly";
+    unlink(readonly);
+    mode_t mask = umask(0);
+    fd = open(readonly, O_WRONLY | O_CREAT | O_EXCL, 0444);
+    umask(mask);
+    CHECK(fd >= 0 && !fstat(fd, &st) && (st.st_mode & 0777) == 0444);
+    CHECK(st.st_uid == 0 && st.st_gid == 0 && !close(fd));
+    CHECK(!stat(readonly, &st) && st.st_uid == 0 && (st.st_mode & 0777) == 0444 && !unlink(readonly));
+    // Qt must choose a named temporary file before attempting to publish it.
+    CHECK(open("/fixture", O_TMPFILE | O_RDWR, 0600) == -1 && errno == EOPNOTSUPP);
+    fd = open("/fixture", O_TMPFILE | O_EXCL | O_RDWR, 0600);
+    CHECK(fd >= 0 && !fstat(fd, &st) && !st.st_nlink && !close(fd));
     puts("metadata ok");
     return 0;
 }

@@ -130,23 +130,27 @@ impl FileStatus {
         if let Some(file) = managed_inode(self.device, self.inode, sec, nsec) {
             return (FileIds::ROOT, file.setuid);
         }
-        let who = current_identity();
-        let mut ids = FileIds {
-            uid: who.user.saved,
-            gid: who.group.saved,
-        };
+        if self.host.uid != host_uid() && self.host.gid != host_gid() {
+            return (self.host, false);
+        }
         if self.host.supports_owner(self.mode) {
             let mut guest = MaybeUninit::<[u8; PATH_MAX]>::uninit();
             let name = private_name(path, guest.as_mut_ptr().cast());
             if !name.is_null() {
-                ids = file_owner(fd, path, name);
+                let mut ids = file_owner(fd, path, name);
+                if self.host.gid != host_gid() {
+                    ids.gid = self.host.gid;
+                }
+                return (ids, false);
             }
         }
-        if self.host.uid != host_uid() {
-            ids.uid = self.host.uid;
+        let who = current_identity();
+        let mut ids = self.host;
+        if ids.uid == host_uid() {
+            ids.uid = who.user.saved;
         }
-        if self.host.gid != host_gid() {
-            ids.gid = self.host.gid;
+        if ids.gid == host_gid() {
+            ids.gid = who.group.saved;
         }
         (ids, false)
     }

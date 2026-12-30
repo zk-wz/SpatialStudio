@@ -360,12 +360,23 @@ unsafe fn enters_mount(guest: *const u8, used: usize, mut tail: *const u8) -> bo
     })
 }
 
+// This describes the final component only, never a directory or symlink
+// traversed on the way. A store hit still requires a fresh read under lock.
+#[derive(Clone, Copy)]
+pub(crate) enum Probe {
+    Unchecked,
+    NotLink,
+    Missing,
+    Stored,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Resolved {
     pub(crate) path: *const u8,
     // None leaves resolution to the kernel. Some(null) is the guest root,
     // distinct from every bind even when two mounts share a host filesystem.
     pub(crate) mount: Option<*const Binding>,
+    pub(crate) probe: Probe,
 }
 
 #[inline(never)]
@@ -375,7 +386,16 @@ pub(crate) unsafe fn map_name(
     out: *mut u8,
     follow: i32,
 ) -> Result<Resolved, i64> {
-    let original = Resolved { path, mount: None };
+    let original = Resolved {
+        path,
+        mount: None,
+        probe: Probe::Unchecked,
+    };
+    let mapped = |mount, probe| Resolved {
+        path: out,
+        mount: Some(mount),
+        probe,
+    };
     if path.is_null() || *path == 0 {
         return Ok(original);
     }
@@ -401,8 +421,8 @@ pub(crate) unsafe fn map_name(
             && !enters_mount(guest, used, path)
         {
             return Ok(Resolved {
-                path,
                 mount: Some(mount),
+                ..original
             });
         }
         if used != 0
@@ -455,15 +475,20 @@ pub(crate) unsafe fn map_name(
             && !enters_mount(guest, used, p)
         {
             append(guest, &mut used, p, path_length(p))?;
-            break;
+            if host_name(out, guest, b) != 0 {
+                return Err(TOO_LONG);
+            }
+            return Ok(mapped(b, Probe::Unchecked));
         }
         if host_name(out, guest, b) != 0 {
             return Err(TOO_LONG);
         }
         let n = sys!(libc::SYS_readlinkat, libc::AT_FDCWD, out, link, PATH_MAX);
         if n == -(libc::EINVAL as i64) {
-            if *p != 0
-                && matches!(*p.add(1), b'.' | b'/' | 0)
+            if *p == 0 {
+                return Ok(mapped(b, Probe::NotLink));
+            }
+            if matches!(*p.add(1), b'.' | b'/' | 0)
                 && file_type(libc::AT_FDCWD as i64, out, 0)? != libc::S_IFDIR
             {
                 return Err(-(libc::ENOTDIR as i64));
@@ -472,7 +497,7 @@ pub(crate) unsafe fn map_name(
         }
         if n < 0 {
             if *p == 0 && n == -(libc::ENOENT as i64) {
-                break;
+                return Ok(mapped(b, Probe::Missing));
             }
             return Err(n);
         }
@@ -484,7 +509,7 @@ pub(crate) unsafe fn map_name(
                 if *p != 0 {
                     return Err(-(libc::ENOTDIR as i64));
                 }
-                break;
+                return Ok(mapped(b, Probe::Stored));
             }
         }
         if follow == KEEP_SYMLINKS {
@@ -509,8 +534,5 @@ pub(crate) unsafe fn map_name(
     if host_name(out, guest, mount) != 0 {
         return Err(TOO_LONG);
     }
-    Ok(Resolved {
-        path: out,
-        mount: Some(mount),
-    })
+    Ok(mapped(mount, Probe::Unchecked))
 }

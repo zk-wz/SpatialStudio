@@ -74,14 +74,13 @@ pub(crate) unsafe fn working_directory(dst: *mut u8, size: usize) -> i64 {
     if len < 0 && len != -i64::from(libc::ENOENT) {
         return len;
     }
-    let visible = if len < 0 {
-        host.cast_const()
+    let (visible, count) = if len < 0 {
+        (host.cast_const(), rc as usize)
     } else if len == 0 {
-        b"/\0".as_ptr()
+        (b"/\0".as_ptr(), 2)
     } else {
-        name.cast_const()
+        (name.cast_const(), len as usize + 1)
     };
-    let count = vfs::path_length(visible) + 1;
     if size < count {
         return -i64::from(libc::ERANGE);
     }
@@ -181,8 +180,11 @@ unsafe fn fd_stat(r: &Regs, mapped: *mut u8) -> Outcome {
     let st = r[1] as *mut libc::stat;
     checked(sys!(libc::SYS_fstat, fd, st))?;
     let kind = (*st).st_mode & libc::S_IFMT;
-    let named =
-        matches!(kind, libc::S_IFREG | libc::S_IFDIR) && vfs::directory_name(fd, mapped) >= 0;
+    // Private ownership metadata and link stores belong to the Android UID.
+    // A sysfs descriptor needs neither a /proc walk nor a stored link count.
+    let named = (*st).st_uid == identity::host_uid()
+        && matches!(kind, libc::S_IFREG | libc::S_IFDIR)
+        && vfs::directory_name(fd, mapped) >= 0;
     file_owner::owner(st, fd, if named { mapped } else { ptr::null() });
     if named && kind == libc::S_IFREG {
         let count = links::stored_count(mapped);
@@ -241,13 +243,8 @@ unsafe fn plain_name(nr: i64, r: &Regs, mapped: *mut u8) -> Outcome {
     );
     let target = vfs::map_name(CWD, r[0] as Name, mapped, follow as i32)?;
     let name = target.path;
-    let mut lock = LinkLock::new(vfs::mount_store(target.mount));
-    if name == mapped && !lock.store.is_null() {
-        let rc = lock.link_data(name, mapped);
-        if rc < 0 {
-            return Err(rc);
-        }
-    }
+    let mut lock = LinkLock::new(target);
+    lock.link_data(target, mapped)?;
     let attr = matches!(
         nr,
         libc::SYS_setxattr | libc::SYS_lsetxattr | libc::SYS_removexattr | libc::SYS_lremovexattr
@@ -378,23 +375,17 @@ unsafe fn at(nr: i64, r: &mut Regs, mapped: *mut u8) -> Outcome {
             libc::SYS_statx | libc::SYS_newfstatat | libc::SYS_fchownat | libc::SYS_faccessat2
         )
         && vfs::directory_name(dir, mapped) >= 0;
+    let mut lock = LinkLock::new(target);
     let mut count = if by_fd {
         links::stored_count(mapped)
-    } else {
-        0
-    };
-    let mut lock = LinkLock::new(vfs::mount_store(target.mount));
-    if path == mapped && !lock.store.is_null() {
-        if nr == libc::SYS_unlinkat && r[2] == 0 {
+    } else if parent {
+        if nr == libc::SYS_unlinkat && r[2] == 0 && path == mapped && !lock.store.is_null() {
             return Ok(links::change_names(lock.store, nr, path, ptr::null(), 0));
         }
-        if !parent {
-            count = lock.link_data(path, mapped);
-        }
-        if count < 0 {
-            return Err(count);
-        }
-    }
+        0
+    } else {
+        lock.link_data(target, mapped)?
+    };
     let (fd, name) = if by_fd {
         (dir, mapped.cast_const())
     } else {
@@ -421,10 +412,7 @@ unsafe fn at(nr: i64, r: &mut Regs, mapped: *mut u8) -> Outcome {
     // First link can replace the inode between readlinkat and open/lstat.
     // Only a confirmed alias justifies repeating the original operation.
     if lock.was_file && became_link(nr, r, rc) {
-        count = lock.link_data(path, mapped);
-        if count < 0 {
-            return Err(count);
-        }
+        count = lock.lookup(mapped, true)?;
         if count != 0 {
             rc = lock.invoke_link(nr, dir, path, flags, arg, last);
         }

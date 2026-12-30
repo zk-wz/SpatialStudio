@@ -184,6 +184,7 @@ int main(int argc, char **argv) {
     CHECK(!unlink(a));
     CHECK(pread(fd, &ch, 1, 0) == 1 && ch == 'x');
     close(fd);
+    if (argc > 1 && !strcmp(argv[1], "exercise")) CHECK(!fifo());
     puts("links ok");
     return 0;
 }

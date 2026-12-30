@@ -48,6 +48,11 @@ int main(int argc, char **argv) {
         close(fd);
         // Without a stored owner this system file stays root-owned across exec.
         CHECK(!stat("/fixture/file", &st) && st.st_uid == 0 && st.st_gid == 0);
+        CHECK(!stat("/run/sudo/ts", &st) && st.st_uid == 0 && st.st_gid == 0);
+        CHECK(!stat("/run/user/1000", &st) && st.st_uid == 1000 && st.st_gid == 1000);
+        CHECK(!stat("/run/user/10001", &st) && st.st_uid == 0 && st.st_gid == 0);
+        CHECK(open("/fixture/file", O_WRONLY) == -1 && errno == EACCES);
+        CHECK(chmod("/fixture/file", 0600) == -1 && errno == EPERM);
         CHECK(!setgroups(0, NULL) && !setresgid(0, 0, 0) && !setresuid(0, 0, 0));
         CHECK(geteuid() == 0 && getgid() == 0);
         return 0;

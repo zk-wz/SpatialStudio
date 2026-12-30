@@ -161,15 +161,17 @@ unsafe fn load(fd: i32, main_image: bool) -> Image {
 }
 
 unsafe fn executable_path(fd: i32, entry: *const u8) -> *const u8 {
-    let mut host = [0; PATH_MAX];
-    let mut guest = [0; PATH_MAX];
-    if vfs::directory_name(fd as i64, host.as_mut_ptr()) < 0
-        || !links::target_store(host.as_ptr()).is_null()
-        || vfs::guest_name(guest.as_mut_ptr(), host.as_ptr()) <= 0
+    let mut host = mem::MaybeUninit::<[u8; PATH_MAX]>::uninit();
+    let mut guest = mem::MaybeUninit::<[u8; PATH_MAX]>::uninit();
+    let host = host.as_mut_ptr().cast();
+    let guest = guest.as_mut_ptr().cast();
+    if vfs::directory_name(fd as i64, host) < 0
+        || !vfs::target_store(host).is_null()
+        || vfs::guest_name(guest, host) <= 0
     {
         return entry;
     }
-    libc::strdup(guest.as_ptr().cast()).cast()
+    libc::strdup(guest.cast()).cast()
 }
 
 unsafe fn initial_stack(
@@ -206,11 +208,11 @@ pub(crate) unsafe fn start(args: &[*const u8], envp: *const *const u8) -> i32 {
     let direct = equals(args[1], b"kernel\0".as_ptr());
     let inherited = equals(args[1], b"child\0".as_ptr());
     let session = equals(args[1], b"session\0".as_ptr());
-    let mut initial_root = [0; PATH_MAX];
+    let mut initial_root = mem::MaybeUninit::<[libc::c_char; PATH_MAX]>::uninit();
     let path = if inherited {
         args[3]
     } else {
-        libc::getcwd(initial_root.as_mut_ptr(), PATH_MAX).cast()
+        libc::getcwd(initial_root.as_mut_ptr().cast(), PATH_MAX).cast()
     };
     let root = libc::open(
         path.cast(),

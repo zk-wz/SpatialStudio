@@ -99,6 +99,11 @@ struct Program {
 }
 
 const WATCH: &[i64] = &[
+    libc::SYS_openat,
+    libc::SYS_fstat,
+    libc::SYS_newfstatat,
+    libc::SYS_statx,
+    libc::SYS_readlinkat,
     libc::SYS_execve,
     libc::SYS_clone,
     libc::SYS_clone3,
@@ -136,11 +141,6 @@ const WATCH: &[i64] = &[
     libc::SYS_fchownat,
     libc::SYS_utimensat,
     libc::SYS_rt_sigprocmask,
-    libc::SYS_openat,
-    libc::SYS_fstat,
-    libc::SYS_newfstatat,
-    libc::SYS_statx,
-    libc::SYS_readlinkat,
     libc::SYS_faccessat,
     libc::SYS_faccessat2,
     libc::SYS_openat2,
@@ -162,6 +162,7 @@ const WATCH: &[i64] = &[
     libc::SYS_getgroups,
     libc::SYS_setgroups,
 ];
+const _: () = assert!(WATCH.len() <= u8::MAX as usize);
 
 unsafe fn install_filter() {
     let headers = slice::from_raw_parts(
@@ -176,7 +177,9 @@ unsafe fn install_filter() {
             end = start + ph.p_memsz;
         }
     }
-    let head = [
+    let [get, set, wait, flush] = terminal::REQUESTS;
+    const HEAD: usize = 20;
+    let head: [Instruction; HEAD] = [
         field(PC + 4),
         equal((start >> 32) as u32, 0, 4),
         field(PC),
@@ -189,9 +192,7 @@ unsafe fn install_filter() {
         equal(libc::PR_SET_NO_NEW_PRIVS as u32, 0, 1),
         TRAP,
         PASS,
-    ];
-    let [get, set, wait, flush] = terminal::REQUESTS;
-    let tail = [
+        // Most device ioctls do not concern the guest terminal.
         equal(libc::SYS_ioctl as u32, 0, 7),
         field(ARG1),
         equal(get, 4, 0),
@@ -200,16 +201,16 @@ unsafe fn install_filter() {
         equal(flush, 1, 0),
         PASS,
         TRAP,
-        PASS,
     ];
-    let mut code = [PASS; 12 + 2 * WATCH.len() + 9];
-    let (prefix, rest) = code.split_at_mut(head.len());
+    // Each match skips the remaining comparisons and the final PASS to
+    // reach one shared TRAP. The jump distance is relative to the next PC.
+    let mut code = [PASS; HEAD + WATCH.len() + 2];
+    let (prefix, rest) = code.split_at_mut(HEAD);
     prefix.copy_from_slice(&head);
-    let (calls, suffix) = rest.split_at_mut(2 * WATCH.len());
-    for (pair, &nr) in calls.chunks_exact_mut(2).zip(WATCH) {
-        pair.copy_from_slice(&[equal(nr as u32, 0, 1), TRAP]);
+    for (i, &nr) in WATCH.iter().enumerate() {
+        rest[i] = equal(nr as u32, (WATCH.len() - i) as u8, 0);
     }
-    suffix.copy_from_slice(&tail);
+    rest[WATCH.len() + 1] = TRAP;
     let program = Program {
         len: code.len() as u16,
         filter: code.as_ptr(),

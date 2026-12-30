@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -27,6 +29,20 @@ int main(void) {
         cfgetospeed(&settings) != cfgetospeed(&actual)) return 5;
     char ch;
     if (write(slave, "x", 1) != 1 || read(master, &ch, 1) != 1 || ch != 'x') return 6;
+    if (fchown(slave, 1000, 5) || fchown(slave, (uid_t)-1, 44)) return 7;
+    pid_t child = fork();
+    if (!child) {
+        struct stat st;
+        struct statx sx;
+        if (stat(ptsname(master), &st) || st.st_uid != 1000 || st.st_gid != 44) _exit(1);
+        if (statx(slave, "", AT_EMPTY_PATH, STATX_BASIC_STATS, &sx) ||
+            sx.stx_uid != 1000 || sx.stx_gid != 44) _exit(2);
+        _exit(fchown(slave, 0, (gid_t)-1) != 0);
+    }
+    int status;
+    struct stat st;
+    if (child < 0 || waitpid(child, &status, 0) != child || status) return 8;
+    if (fstat(slave, &st) || st.st_uid != 0 || st.st_gid != 44) return 9;
     close(slave);
     close(master);
     puts("pty-ok");

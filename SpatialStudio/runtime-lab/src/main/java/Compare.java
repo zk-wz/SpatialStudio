@@ -226,7 +226,14 @@ public final class Compare extends Instrumentation {
         String file = "lib" + (name.equals("burst") ? "bash" : name) + ".so";
         boolean dynamic = !name.equals("rg");
         ProcessBuilder b = command("local", dynamic ? "libldguest.so" : file);
-        boolean session = (name.equals("peercase") || name.equals("msgcase") || name.equals("semcase") || name.equals("shmcase"));
+        // Old runtime directories predate ownership attributes.
+        if (name.equals("idcase")) {
+            new File(root, "run/sudo/ts").mkdirs();
+            new File(root, "run/user/1000").mkdirs();
+            new File(root, "run/user/10001").mkdirs();
+        }
+        boolean session = name.equals("terminal") || name.equals("peercase") || name.equals("msgcase")
+                || name.equals("semcase") || name.equals("shmcase");
         if (session) {
             b.command().set(1, "session");
             b.command().add(4, new File(getTargetContext().getCacheDir(), "peers").getPath());
