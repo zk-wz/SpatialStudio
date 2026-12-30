@@ -4,7 +4,9 @@
 
 终端提权、认证缓存和受限下载见[身份计划](GUEST-IDENTITY-PLAN.md#终端提权和受限下载)。
 
-按[运行时的所有权与交接](../../design/platform/runtime/execution.md#运行时的所有权与交接)，用 [AArch64 musl](https://doc.rust-lang.org/rustc/platform-support/aarch64-unknown-linux-musl.html)、[Rust 核心库](https://doc.rust-lang.org/core/)和[稳定裸函数](https://blog.rust-lang.org/2025/07/03/stabilizing-naked-functions/)替换 C 实现。先明确系统调用、信号帧与静态映像布局，再迁移路径与链接、身份与所有权、会话通信；最后接通装载、重执行和信号分派。产品与实验包共用静态程序，移除旧实现并迁移宿主夹具。核对加载段、依赖和模块边界，按[调度栈](../../design/platform/runtime/lifetime.md#调度栈使用)与[身份和文件系统](../../design/platform/runtime/identity.md)在隔离目录验证调用、嵌套信号、子进程和通信，再保留数据升级主包。[真机结果](../../evidence/runtime/session.md#rust-srt-真机复核)按实测范围记录，不推断性能改善。
+按[运行时的所有权与交接](../../design/platform/runtime/execution.md#运行时的所有权与交接)，以 [AArch64 musl](https://doc.rust-lang.org/rustc/platform-support/aarch64-unknown-linux-musl.html)、[Rust 核心库](https://doc.rust-lang.org/core/)和[裸函数](https://blog.rust-lang.org/2025/07/03/stabilizing-naked-functions/)替换 C。迁移装载、分派、文件、通信和宿主夹具，删除旧实现。两包对照加载段和依赖，保留数据升级，记录[真机结果](../../evidence/runtime/session.md#rust-srt-真机复核)。
+
+按[文件系统语义](../../design/platform/runtime/identity.md#文件系统语义)、[线程身份](../../design/platform/runtime/lifetime.md#线程身份)和[派生规则](../../design/platform/runtime/execution.md#子进程与加载器)合并线程索引，隔离信号与大参数，去除重复查询。对照加载段大小、同机采样与内核结果，复查链接、权限、执行、信号和通信。
 
 按[子进程与加载器](../../design/platform/runtime/execution.md#子进程与加载器)处理[WPS 主程序查找同目录库失败](../../evidence/office/wps.md#wps-启动无窗口)。将当前进程数字 PID 的 exe 链接读取与 self 共用同一客体路径及截断规则，保留其他进程行为。Debug 覆盖安装后复验已安装的 WPS。
 

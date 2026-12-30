@@ -18,6 +18,8 @@ SRT 只处理已知宿主不提供的调用，实测范围见[共享内存记录
 
 共享段删除时立即释放键，已附着的段保留编号和 SHM_DEST，允许用同一键创建另一个段。最后一个映射消失后旧编号失效。每次 shmat 对应独立的[打开文件描述锁](https://man7.org/linux/man-pages/man2/F_GETLK.2const.html)，锁随映射引用存活，显式分离、exec 和进程退出无需回调。会话只在共享内存操作时回收，禁止扫描所有进程。fork 继承映射保活相同的打开文件描述，继承副本数和独立附着数须区分。
 
+同一把会话锁内检查已删除段能否继续附着时，可以复用本次扫描的空槽。每次附着仍占用独立的打开文件描述，锁释放后重新观察，不缓存已退出进程的映射。
+
 ### 线程注册与附加过滤器
 
 ARM64 的 [set_robust_list](https://man7.org/linux/man-pages/man2/set_robust_list.2.html)（99）由内核登记线程退出时要处理的锁。宿主允许时保留真实调用和返回值；仅在会话原有过滤链上，沿用已知宿主零标记拒绝返回 ENOSYS 的约定，不伪造登记成功。客户追加过滤器后，不能仅因新线程需要初始化就把拒绝改成 ENOSYS。保留内核裁决及客户 SIGSYS 处理器，无处理器时保留信号终止。
@@ -56,6 +58,8 @@ ARM64 的 [set_robust_list](https://man7.org/linux/man-pages/man2/set_robust_lis
 
 SRT 在会话内提供 [System V 消息队列](../../../../native/crates/spatial-runtime/src/messages.rs)。按 [msgget](https://man7.org/linux/man-pages/man2/msgget.2.html)、[msgsnd 和 msgrcv](https://man7.org/linux/man-pages/man2/msgop.2.html) 及 [msgctl](https://man7.org/linux/man-pages/man2/msgctl.2.html) 维护会话私有的队列键、身份、权限、容量和收发统计。选择消息时保留顺序、类型和截断语义。空队列或容量不足时，非阻塞调用得到对应错误，阻塞调用释放锁，按[共享 futex](https://man7.org/linux/man-pages/man2/futex.2.html)等待状态变化。删除使等待者收到 EIDRM，会话结束释放私有数据。不记录消息内容。沿用共享段的宿主过滤器边界，应用附加策略不由兼容层覆盖。
 
+只复制消息不改变队列，不唤醒等待者；真正收发、改变限制和删除仍通知等待者。
+
 ### 初始信号掩码
 
 独立 Linux 会话从空信号掩码启动。Android 启动线程的内部信号屏蔽不应进入第一个 Linux 程序。按 [Linux 信号继承规则](https://man7.org/linux/man-pages/man7/signal.7.html)，会话内 fork 和 exec 继续继承调用方设置的掩码，保留同步调度信号的已有处理。
@@ -64,6 +68,8 @@ SRT 在会话内提供 [System V 消息队列](../../../../native/crates/spatial
 
 依据 [semget](https://man7.org/linux/man-pages/man2/semget.2.html)、[semop 与 semtimedop](https://man7.org/linux/man-pages/man2/semop.2.html)、[semctl](https://man7.org/linux/man-pages/man2/semctl.2.html) 实现会话私有信号量集合。复用会话身份、权限、过滤策略边界和原有后端每会话集合数、每集合元素数和批操作容量。批操作按给定顺序评估，所有条件满足才同时提交，非阻塞失败、等待中断和超时不留下部分改动。等待期间不持会话锁。删除唤醒等待者，旧编号不转授新对象。SEM_UNDO 跟随执行进程，exec 保留，fork 后不转给子进程，显式重新设置值后撤销记录失效。只在操作或等待相关集合时处理失效记录，不扫描应用进程列表。
 
+同一轮撤销处理对同一进程的连续记录使用一次存活观察，下轮和唤醒后重新判断。
+
 ### 跨挂载名称操作
 
 依据 [rename](https://man7.org/linux/man-pages/man2/rename.2.html) 和 [link](https://man7.org/linux/man-pages/man2/link.2.html)，客户挂载点各有独立的挂载身份。不同挂载点之间改名、交换名称或增加硬链接返回 EXDEV，调用者可自行选择复制。即使两个目录在宿主上使用同一文件系统，仍保留这一语义。按解析后的名称所属挂载判断，经过符号链接和目录句柄也一样。同一挂载内沿用原有文件操作。
@@ -71,6 +77,8 @@ SRT 在会话内提供 [System V 消息队列](../../../../native/crates/spatial
 ### 线程身份
 
 Linux [原始身份调用](https://man7.org/linux/man-pages/man2/setresuid.2.html)只修改调用线程，[附加组](https://man7.org/linux/man-pages/man2/getgroups.2.html)也属于线程凭据。glibc 的封装负责同步整个进程。新[线程或进程](https://man7.org/linux/man-pages/man2/clone.2.html)继承创建者当时的身份，随后独立修改。共享虚拟地址空间的 [posix_spawn](https://man7.org/linux/man-pages/man3/posix_spawn.3.html) 子进程在执行前重置身份不应污染父进程。查询、文件所有权映射、IPC 权限和 exec 传递使用调用线程的身份。保持现有宿主权限和会话账户。
+
+普通任务只引用不可变身份。短期派生子进程复用同一个线程槽，在独占的派生现场内更新当前身份，不另建全量索引。身份切换不改变现场的所有权；父线程恢复时只撤销仍属于本次派生的记录，不能覆盖已复用的线程号。
 
 ### 标准流与会话记录
 

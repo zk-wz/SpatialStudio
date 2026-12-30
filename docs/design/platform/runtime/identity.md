@@ -10,6 +10,8 @@ Spatial Runtime（SRT）是唯一产品后端。Debug 和 Release 由同一 spat
 
 按 [Linux 路径解析](https://man7.org/linux/man-pages/man7/path_resolution.7.html)逐段处理路径。绝对链接从客户根重新定位，相对链接相对所在目录，目录描述符指向实际对象，根目录的上级保持在根。按调用区分末段跟随、操作链接本身、创建和目录尾斜线，保留 [readlinkat](https://man7.org/linux/man-pages/man2/readlinkat.2.html) 的链接正文与截断语义。客户挂载表由启动者明确传入并随执行链继承。对 [openat2](https://man7.org/linux/man-pages/man2/openat2.2.html) 的解析限制单独验证。名称解析不能代替内核隔离，竞态、描述符及宿主绑定边界另验。
 
+同一次名称查询可以复用末分量的观察，不在两次调用间缓存路径、文件身份或不存在的结果。遇到受管链接仍须持锁重读，普通文件首次转换时仍按[并发规则](lifetime.md#硬链接并发)处理。直接查询宿主设备的描述符时，不依赖客户路径的身份和计数沿用内核返回值。
+
 ### 已安装的硬链接
 
 旧环境在系统根的 .l2s 保存共享数据，应用目录的多个名字指向一个中间链接，数据文件名末尾四位记录引用数。按现有布局读写，保留原文件的数据和 inode。按 [linkat](https://man7.org/linux/man-pages/man2/linkat.2.html)、[rename](https://man7.org/linux/man-pages/man2/rename.2.html)、[unlink](https://man7.org/linux/man-pages/man2/unlink.2.html) 区分新增名称、覆盖、删除及打开描述符，普通软链接保持原语义。系统根和持久 /home 分别管理本挂载的硬链接，原生宿主绑定和其他挂载不接管。操作失败时回退未提交的变更。多进程并发与中途杀进程的恢复另验。
