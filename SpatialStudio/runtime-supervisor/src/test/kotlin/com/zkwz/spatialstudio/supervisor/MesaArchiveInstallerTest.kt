@@ -16,14 +16,19 @@ class MesaArchiveInstallerTest {
         val old = "v1\nmesa-26.2.2\ngpu-rev-18-mesa-26.2.2-offline-install\n"
         val initialRevision = "gpu-rev-19-mesa-26.3.0-incremental"
         val initial = "v1\nmesa-26.3.0\n$initialRevision\n"
-        val current = "v1\nmesa-26.3.2\ngpu-rev-20-mesa-26.3.2-incremental\n"
+        val previousRevision = "gpu-rev-20-mesa-26.3.2-incremental"
+        val previous = "v1\nmesa-26.3.2\n$previousRevision\n"
+        val current = "v1\nmesa-26.3.3\ngpu-rev-21-mesa-26.3.3-incremental\n"
         assertTrue(GuestProvisioner.MESA_BASELINE.matches(old))
         assertFalse(GuestProvisioner.MESA_CURRENT.matches(old))
         assertTrue(GuestProvisioner.mesaForPayload("26.3.0", initialRevision).matches(initial))
         assertFalse(GuestProvisioner.MESA_CURRENT.matches(initial))
+        assertTrue(GuestProvisioner.mesaForPayload("26.3.2", previousRevision).matches(previous))
+        assertFalse(GuestProvisioner.MESA_CURRENT.matches(previous))
         assertTrue(GuestProvisioner.MESA_CURRENT.matches(current))
         assertFalse(GuestProvisioner.MESA_BASELINE.matches(current))
-        assertFalse(GuestProvisioner.MESA_CURRENT.matches(current.replace("26.3.2", "26.3.20")))
+        assertFalse(GuestProvisioner.MESA_CURRENT.matches(current.replace("26.3.3", "26.3.30")))
+        assertThrows(IllegalStateException::class.java) { GuestProvisioner.mesaForPayload("26.3.3", previousRevision) }
         assertThrows(IllegalStateException::class.java) { GuestProvisioner.mesaForPayload("26.3.2", initialRevision) }
     }
 

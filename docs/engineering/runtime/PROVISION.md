@@ -48,7 +48,7 @@ applyCapabilityPatch 复用既有维护准入、单 SRT 和真实 apply/verify �
 
 GPU 准备与终端供给分开。判断 GPU 是否就绪时对照已激活负载的版本和修订标记，不以 `foot` 已存在、驱动目录非空或初始化包已下载代替 GPU 供给成功。
 
-Mesa 或供给配方改变时同步维护[负载声明](../../../environment-patches/261215/gpu-provision.json)、[供给器识别的版本和修订](../../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestProvisioner.kt)及安装后的 `gpu-provision-v1` 标记。初始完整包使用 Mesa 26.3.0（rev-19），通用 261215 增量激活 26.3.2（rev-20）。驱动补丁制作见[上游约定](../../../upstream/AGENTS.md)。
+Mesa 或供给配方改变时同步维护负载声明、[供给器识别的版本和修订](../../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestProvisioner.kt)及安装后的 `gpu-provision-v1` 标记。初始完整包使用 Mesa 26.3.0（rev-19），[261215](../../../environment-patches/261215/gpu-provision.json) 激活 26.3.2（rev-20），[261230 配方](../../../environment-patches/261230/gpu-provision.json)对应 26.3.3（rev-21）。按已提交的负载识别既有环境，不因源码升级而切换公开下载或提前覆盖驱动。驱动补丁制作见[上游约定](../../../upstream/AGENTS.md)。
 
 MesaArchiveInstaller 按 mkdir → extract → cleanup 顺序，仅明确零退出且无 signal 才进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，不推断失败命令无副作用。异常和取消不得转为成功。 marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。当前完整初始化直接携带 26.3.0/rev19 负载。
 

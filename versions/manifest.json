@@ -151,9 +151,9 @@
     },
     "mesa": {
       "status": "built-cross-sbk",
-      "source": "https://archive.mesa3d.org/mesa-26.3.2.tar.xz",
-      "version": "26.3.2",
-      "sha256": "a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d",
+      "source": "https://archive.mesa3d.org/mesa-26.3.3.tar.xz",
+      "version": "26.3.3",
+      "sha256": "36d5dd6f96244ceb3ab27e93cd20da63c8c57800151d032955d4d7adc81df025",
       "license": "MIT",
       "mesonOptions": [
         "platforms=wayland",
@@ -197,24 +197,24 @@
           "note": "Allow explicitly selected Zink to initialize fd-less surfaceless Kopper; the Vulkan ICD still selects the actual GPU."
         },
         {
-          "file": "upstream/patches/mesa/0006-sync-deferred-depth-stencil-clears.patch",
+          "file": "upstream/patches/mesa/0005-sync-deferred-depth-stencil-clears.patch",
           "sha256": "116ec4158021d6d1418f0da8dcea2342b5697acbc8ac1091d5bc1a3ea585048a",
           "note": "Preserve combined READ/WRITE attachment access for deferred and final depth/stencil clears."
         },
         {
-          "file": "upstream/patches/mesa/0007-a840-use-gpu-blit-clears.patch",
+          "file": "upstream/patches/mesa/0006-a840-use-gpu-blit-clears.patch",
           "sha256": "0c56351510b8a044f48b1e8ebeb98f0d1f65ca958718f3e89791466d41408296",
           "note": "Keep the existing GPU blit clear path for the three-slice Adreno 840 (0xffff44050A31)."
         },
         {
-          "file": "upstream/patches/mesa/0008-restore-a8xx-gmem-resolve-mode.patch",
-          "sha256": "69a94e8d959cef0a0bfac57984fb37e772a3aaca9255f59d2a480f19dd938f2b",
+          "file": "upstream/patches/mesa/0007-restore-a8xx-gmem-resolve-mode.patch",
+          "sha256": "038d9834e6139866f09bc1c002a356216fd6e32a419029ded3fac7b1b086a23b",
           "note": "Restore disabled full-frame GMEM resolve mode on A8xx static and bin restore paths."
         }
       ],
       "guestPrefix": "/opt/spatial-gpu",
       "note": "glvnd build ships libEGL_mesa only (no libGLESv2_mesa in Mesa 26); guest GLESv2 routes through the glvnd libGLESv2.so.2 dispatcher to the EGL vendor; libEGL_mesa carries an $ORIGIN RUNPATH (patchelf post-install) so glvnd's dlopen resolves the co-located libgallium without LD_LIBRARY_PATH; 50_spatial.json sets BOTH the top-level and the nested ICD.library_path to the prefix-relative path (glvnd reads the nested key only)",
-      "artifactSha256": "311ff0072094516e1e46f605e71569937411a0d1fc0f13f6a8325045d23cc53e"
+      "artifactSha256": "5994cfc64e3a5d00d572eae7122401763a24f7044da671170e9622f1857af049"
     },
     "smithay": {
       "status": "vendored",

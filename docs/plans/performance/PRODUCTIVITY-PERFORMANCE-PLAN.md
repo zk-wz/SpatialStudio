@@ -71,6 +71,10 @@ Guest 与 Android 共用内核，系统 ZRAM 已用约 1.27 GiB 物理内存承�
 
 根据[五路实测](../../evidence/baseline/gpu.md#离屏合成对照)，普通窗口先沿用已有复制，将[全覆盖单层的两次绘制合并](../../design/ARCHITECTURE.md#空间图形系统spatial-graphics)。单窗对照紧凑与非紧凑布局、整图缩放、透明边缘、超出窗口的内容和子面增减；以同一工作负载核对实际 Surface、帧回执和归还。首次冻结或纯效果读取要从已认证的内容生成物理尺寸图像，确认不会重读 Guest、增加持久缓冲或提前复写。
 
+按[图像分配与交接约定](../../design/ARCHITECTURE.md#空间图形系统spatial-graphics)，先用 [Mesa 26.3.3](https://docs.mesa3d.org/relnotes/26.3.3.html) 原版逐项核对已有补丁，对比实际条件、回收语义和调用方，移除上游已完整覆盖的改动。区分仍支持的旧环境、构建工具、生产代码和历史材料，不改已发布制品。单独验证升级后的 Vulkan 与 Zink 基线，再接入独立的 Wayland 分配补丁和宿主的硬件图像持有逻辑。
+
+用同版本、相同尺寸与帧内容对照普通交换链和宿主分配，核实图像身份、可见颜色、逐帧上传和复制量、绘制时间及释放。覆盖单层、裁切、子面、弹窗、缩放重建与销毁，区分交接省下的搬运和多层仍需的合成。缺少稳定共享接口或没有收益时保留原实现，不能以离屏结果代替真实窗口证据。
+
 ### 4. Blender 先解决稳定性，再谈性能
 
 [历史候选 5.2.2-1](../../../AppCenterServer/docs/validation/blender-validation.md) 已原生运行，视口走 OpenGL → Zink → Turnip → Adreno 840。旧系统上，只有 682 个三角形的牛油果工程在三维视口交互时就曾触发 GPU 无响应，连带空间运行时退出；[无窗口重放](../../evidence/office/replay.md#无窗口重放定位到同一gpu抢占故障)也出现相同故障。另一次故障前仍有约 2.69 GiB 可用，不能按面数或内存不足解释。[Mesa 26.3.0 的基础验证](../../research/graphics/mesa-261115-upgrade.md)未覆盖该工程。

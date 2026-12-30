@@ -1,6 +1,6 @@
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
-@@ -2173,6 +2173,14 @@
+@@ -2207,6 +2207,14 @@
  {
     const struct tu_physical_device *phys_dev = dev->physical_device;
  

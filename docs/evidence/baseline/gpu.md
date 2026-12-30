@@ -5,6 +5,23 @@
 > 基线：PICO Swan B3110，PICO OS 6.1.0；Mesa 26.2.2 路径另有 OS 6.2.0 Debug 基线回归。
 > 最新应用中心 APK 的基础 smoke 不等于重新执行完整 GPU 矩阵。
 
+## Mesa 26.3.3 升级对照
+
+2026-12-30，同下 B3110 与固件，Debug 1.3.0（6），APK 摘要前缀 `7c55a665f170`。按[计划](../../plans/performance/PRODUCTIVITY-PERFORMANCE-PLAN.md#linux-图像交接)先只升级 Guest 驱动，不改变图像交接。使用[官方 26.3.3 源码](https://archive.mesa3d.org/mesa-26.3.3.tar.xz)和[发行说明](https://docs.mesa3d.org/relnotes/26.3.3.html)，保留本机仍需要的七项差异，旧编号只用于解读历史记录。
+
+对未打补丁的发布包复核：`meson.build:337` 的 KGSL 单后端仍缺 DRM 格式支持；Wayland EGL 的 `platform_wayland.c:3310,3345` 和无窗口的 `platform_surfaceless.c:392` 仍未给无渲染节点的 Zink 选择对应加载分支；`tu_knl_kgsl.cc:841` 仍把超长有限等待变成无限等待；`zink_context.c:3176-3212` 的访问集合仍未覆盖延迟深度与模板清除；`freedreno_devices.py:894,1591` 仍给实机芯片启用有问题的清屏路径；`tu_cmd_buffer.cc:2206,2423,2540` 的 A8xx 解析仍未写所需 GMEM 控制寄存器。不重复引入上游已有的时间戳轮询、截止时间和呈现信号量修复，不再保留独立 GMEM 诊断实现。
+
+两次干净重放、23 项等待边界、2 项补丁锁检查、ARM64 链接检查通过。七补丁驱动包为 8853337 字节，SHA-256 `5994cfc64e3a5d00d572eae7122401763a24f7044da671170e9622f1857af049`。在隔离目录验证 261230 配方保护非托管目录、替换旧驱动、重复应用及交换后标记恢复；未改线上下载目标。安装器 5 项、缓冲桥 5 项、真机 Android 渲染 21 项通过。
+
+普通 Guest 用户经同一 SRT 分别启动 APK 内的 Vulkan、EGL 探针，驱动仅放本轮私有临时目录。两者均报告 26.3.3、Adreno 840，EGL 为 Zink，窗口 2151×1210。各自四角内侧及中心读回均为 `(53,119,201,255)`，正常退出。仅取读回后稳定段，按合成器 `frame_presented.duration_us` 统计中位数与 P95，不是头显显示帧率。
+
+|生产者|稳定帧|合成耗时中位数 / P95|每帧 GPU 复制 / CPU 上传|
+|---|---:|---:|---:|
+|Turnip，1920×1080，FIFO，4 图|312|1498 / 2062 µs|8294400 / 7680 字节|
+|EGL / Zink|311|1696 / 2362 µs|8294400 / 7680 字节|
+
+两组均为 `L1/vulkan_buffer_copy`，缩放窗口未合并绘制，没有导入失败、栅栏超时或延帧记录。升级本身没有消除复制。已关闭自有窗口和 SRT、移除临时材料、逐轮恢复 10 秒档位并比对 15 项设置，未更改 Release。
+
 ## 同一图像的跨驱动交接
 
 2026-12-30，B3110，PICO OS 6.4.0（20261221031107），Android 16，Adreno 840，Debug 1.3.0（6），Rust 基线 `7da5a65a`。在同一应用身份内把 Android 和 Linux 生产者分成两个进程，后者经现有 SRT 使用普通 Guest 用户和 Mesa 26.3.2 Turnip。沿用头显的 Qualcomm 驱动，未替换 Mesa、改系统图形设置或引入新 APK。目标和选择依据见[图像交接计划](../../plans/performance/PRODUCTIVITY-PERFORMANCE-PLAN.md#linux-图像交接)。

@@ -1,0 +1,13 @@
+# Mesa 26.3.3 驱动增量
+
+只从通用环境 `261222` 更新受管的 `/opt/spatial-gpu` 与 `gpu-provision-v1`，不替换系统驱动、修改 Wine、安装软件或访问用户主目录。沿用原有 Vulkan、EGL、libdrm 与 Wayland 运行库。在同一文件系统上准备新目录，核对 ARM64 动态库与加载器路径后交换目录，再提交供给标记。已完成的步骤重入只验证。安装预算 128 MiB，覆盖压缩包、解包与交换前的暂存。
+
+在项目固定的 SBK 环境中，按[原版与补丁锁](../../versions/manifest.json)执行以下命令：
+
+```bash
+bash scripts/prepare-arm-sysroot-linux.sh
+bash scripts/build-mesa-linux.sh
+bash environment-patches/261230/build.sh
+```
+
+构建输入为固定的完整 ARM 编译环境、[官方 Mesa 26.3.3](https://docs.mesa3d.org/relnotes/26.3.3.html) 和[本项目补丁](../../upstream/patches/mesa/)。载荷保留 Mesa 许可说明。`workspace/final` 是本地成品，不能据此更改[公开选择](../../versions/environment-patches.json)；发布、匿名回读和登记见[补丁指南](../../docs/guides/PATCH-AND-APK-BUILD.md)。

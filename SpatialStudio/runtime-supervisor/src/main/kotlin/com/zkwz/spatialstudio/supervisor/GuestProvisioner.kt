@@ -715,12 +715,14 @@ class GuestProvisioner(
         )
         val MESA_BASELINE = MesaProvision("26.2.2", "gpu-rev-18-mesa-26.2.2-offline-install")
         private val MESA_INITIAL = MesaProvision("26.3.0", "gpu-rev-19-mesa-26.3.0-incremental")
-        val MESA_CURRENT = MesaProvision("26.3.2", "gpu-rev-20-mesa-26.3.2-incremental")
+        private val MESA_261215 = MesaProvision("26.3.2", "gpu-rev-20-mesa-26.3.2-incremental")
+        val MESA_CURRENT = MesaProvision("26.3.3", "gpu-rev-21-mesa-26.3.3-incremental")
 
         // The initial archive remains active until the update transaction commits.
         fun mesaForPayload(version: String, revision: String): MesaProvision {
             val mesa = when (version) {
                 MESA_INITIAL.version -> MESA_INITIAL
+                MESA_261215.version -> MESA_261215
                 MESA_CURRENT.version -> MESA_CURRENT
                 else -> error("Unsupported Mesa payload: $version")
             }

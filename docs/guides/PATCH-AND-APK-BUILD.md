@@ -48,7 +48,7 @@ versions/environment-patch-releases/
 
 通用环境保留 261214 完整包，261215 只包含 `/opt/spatial-gpu`、内置 yay 和宿主 XKB 数据的更新，不进入交叉编译 sysroot。Wine 是独立能力，261215 可从 260815 或 261214-1 安装，不必先下载旧 Wine。旧用户的 Wine 前缀、注册表和未托管 DLL 不能用新版模板覆盖。
 
-制作 261215 通用更新：在锁定的构建镜像内执行 `scripts/build-mesa-linux.sh`、`scripts/fetch-xkbdata-linux.sh`，将 `gpu-mesa.tar.zst`、`xkb.tar.zst`、`mesa-26.3.2.tar.xz`、`xkeyboard-config-2.49.tar.gz`、`yay_13.1.0_aarch64.tar.gz`、`yay_13.1.0_LICENSE` 放进同一个缓存目录。来源和摘要见 `versions/manifest.json`。运行 `python3 environment-patches/261215/build.py --cache <目录>`。Wine 使用[独立制作入口](../../environment-patches/wine-261229-1/README.md)。
+制作 [261230 驱动增量](../../environment-patches/261230/README.md)时先在固定镜像内恢复完整 ARM 编译输入，再从官方 26.3.3 和单独的补丁系列构建。历史 261215 的 Mesa 26.3.2、键盘映射及 yay 只按当时的生产提交追溯，不用当前锁重制。Wine 使用[独立制作入口](../../environment-patches/wine-261229-1/README.md)。
 
 先在隔离安装标识验证。正式发布可用 `AppCenterServer/scripts/publish-artifact.py`，也可在 GitCode 网页为每个补丁单独创建发行版。无论使用哪种方式，均须匿名下载完整附件、比对大小及 SHA-256 后再登记 `artifact.json`。不得填写推测的下载地址，也不要把工作区成品装入 APK。
 
@@ -185,16 +185,16 @@ Wine 使用 `versions/wine-patches.json` 独立选择版本路径，补丁目录
 
 两条链共用固定GitCode成品、完整分卷/整体校验、私有资源缓存、单Host传输队列和既有SRT本地执行入口。Wine首次确认后才向版本文件追加wine=260815未安装基线并建立自己的Host记录，不能据此视为Wine已安装；每包后置检查成功才提交自己的目标日期。公共声明和其它版本行原样保留，已有Wine记录缺失或异常时不重新初始化。
 
-制作新Wine补丁仍从共享local-script-v1模板生成，例如：
+制作新 Wine 补丁仍从共享 local-script-v1 模板生成。`NEW` 为尚未使用的新版本，`SOURCE` 为实际支持的起点；不要复用已发布的版本或标签。
 
 ```bash
-python3 scripts/new-environment-patch.py --capability wine --version 261214-1 --source 260815 --step wine-runtime --title-zh 更新Wine运行能力 --title-en 'Update Wine runtime' --installation-bytes 2147483648
+python3 scripts/new-environment-patch.py --capability wine --version "$NEW" --source "$SOURCE" --step wine-runtime --title-zh 更新Wine运行能力 --title-en 'Update Wine runtime' --installation-bytes 2147483648
 ```
 
 完成真实apply/verify和成品制作后，按固定wine前缀发布最终包；普通APK编译不运行这些制作步骤：
 
 ```bash
-python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/wine-261214-1/workspace/final/wine-environment-patch-261214-1.tar --tag patches-wine-261214-1 --descriptor environment-patches/wine-261214-1/artifact.json --patch-version wine-261214-1
+python3 AppCenterServer/scripts/publish-artifact.py --file "environment-patches/wine-$NEW/workspace/final/wine-environment-patch-$NEW.tar" --tag "patches-wine-$NEW" --descriptor "environment-patches/wine-$NEW/artifact.json" --patch-version "wine-$NEW"
 ```
 
 Wine成品不包含游戏、用户prefix、存档、凭据或诊断观察器。应用通过APK本地prerequisites声明前置能力，成功安装能力后关闭对话框，按应用中心的前置能力流程继续原应用安装。能力及游戏安装的全新环境、升级、中断和实际运行结果独立验收。

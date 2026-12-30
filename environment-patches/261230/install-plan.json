@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "261230",
+  "version": "261230",
+  "executor": "local-script-v1",
+  "operations": [{"component": "gpu-mesa", "action": "apply-and-verify-local-change"}],
+  "preserve": ["user-home", "user-configuration", "user-application-data", "unmanaged-packages"],
+  "networkAtRuntime": false,
+  "existingEnvironmentMigration": true
+}
