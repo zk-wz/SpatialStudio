@@ -1,7 +1,5 @@
-//! `EglBackend`: the host EGL render backend. Phase 5 renders the smithay
-//! surface tree (toplevel + subsurfaces + popups) into a per-window FBO via
-//! the L1 wrapper ([`crate::tree::L1ImportRenderer`]) and blits the FBO to
-//! the window surface (the proven Phase 4 `Flipped180` whole-window path).
+//! The host EGL backend. A single full-window L1 transfer can be sampled
+//! directly in the final blit. Other trees are composed into a window FBO.
 
 use std::collections::{HashMap, HashSet};
 
@@ -157,7 +155,58 @@ pub trait RenderBackend {
 /// An attachment has no publishable pixels until a complete content frame swaps successfully.
 struct ContentFbo {
     texture: GlesTexture,
-    certified: Option<(Rectangle<i32, Physical>, i32, BufferPath)>,
+    certified: Option<PublishedContent>,
+}
+
+struct PublishedContent {
+    layout: (Rectangle<i32, Physical>, i32),
+    path: BufferPath,
+    /// When present, this immutable transfer is the content, not the scratch FBO.
+    copy: Option<tree::CopiedLayer>,
+}
+
+impl ContentFbo {
+    /// Effects and snapshots consume the original physical-size FBO. Populate
+    /// it once, on demand, without re-importing a possibly newer client tree.
+    fn materialize(
+        &mut self,
+        renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
+        cache: &mut L1TextureCache,
+        attachment: &mut AttachmentUse,
+    ) -> Result<(), RenderError> {
+        let Some(content) = self.certified.as_mut() else {
+            return Ok(());
+        };
+        let Some(copy) = &content.copy else {
+            return Ok(());
+        };
+        let extent = self.texture.size();
+        let size = Size::from((extent.w, extent.h));
+        let full = Rectangle::from_size(size);
+        let mut bound = renderer.bind(&mut self.texture)?;
+        let mut frame = renderer
+            .render(&mut bound, size, Transform::Normal)
+            .map_err(RenderError::Render)?;
+        let drawn = frame.clear(Color32F::TRANSPARENT, &[full]).and_then(|()| {
+            frame.render_texture_from_to(
+                &copy.texture,
+                Rectangle::from_size(copy.texture.size()).to_f64(),
+                full,
+                &[full],
+                &[],
+                Transform::Normal,
+                1.0,
+                None,
+                &[],
+            )
+        });
+        let finished = frame.finish();
+        copy.read_by(cache, finished.as_ref().ok());
+        attachment.finish(finished).map_err(RenderError::Render)?;
+        drawn.map_err(RenderError::Render)?;
+        content.copy = None;
+        Ok(())
+    }
 }
 
 struct FeatherMask {
@@ -233,8 +282,7 @@ pub struct EglBackend {
     /// Last submitted draw and in-flight transfer leases of each active
     /// attachment. A deferred import is not a new submission.
     last_sync: HashMap<WindowId, AttachmentUse>,
-    /// per-window render target FBO (the tree pass draws here; the blit pass
-    /// copies it to the window surface with the proven Flipped180 transform)
+    /// Per-window composition storage and the last successfully swapped content.
     fbo: HashMap<WindowId, ContentFbo>,
     /// Shared antialiased content mask, applied once during the final GPU blit.
     rounded_blit: GlesTexProgram,
@@ -262,13 +310,25 @@ impl EglBackend {
     pub fn freeze_frame(&mut self, env: &Env, id: &WindowId, width: i32, height: i32,
         full: Global<JObject<'static>>, thumbnail: Global<JObject<'static>>, tw: i32, th: i32,
         reply: std::sync::mpsc::SyncSender<bool>) -> Result<(), RenderError> {
-        let (texture, rect, radius) = self.fbo.get(id)
-            .and_then(|fbo| fbo.certified.map(|(rect, radius, _)| (&fbo.texture, rect, radius)))
+        let pixel_format = self.pixel_format();
+        let fbo = self
+            .fbo
+            .get_mut(id)
             .ok_or(RenderError::FrameDeferred("no certified snapshot content"))?;
-        if texture.size() != Size::from((width, height)) {
+        let (rect, radius) = fbo
+            .certified
+            .as_ref()
+            .map(|content| content.layout)
+            .ok_or(RenderError::FrameDeferred("no certified snapshot content"))?;
+        if fbo.texture.size() != Size::from((width, height)) {
             return Err(RenderError::FrameDeferred("snapshot size changed"));
         }
-        let pixel_format = self.pixel_format();
+        let attachment = self
+            .last_sync
+            .get_mut(id)
+            .ok_or_else(|| RenderError::NoSurface(id.0.clone()))?;
+        fbo.materialize(&mut self.egl.renderer, &mut self.l1_cache, attachment)?;
+        let texture = &fbo.texture;
         let mut copy = |surface: Global<JObject<'static>>, w: i32, h: i32| -> Result<FrozenTarget, RenderError> {
             let mut target = unsafe { WindowTarget::attach(env, &self.egl.display, pixel_format,
                 self.egl.config, &surface, w, h, SurfaceHandle(0))? };
@@ -655,9 +715,14 @@ impl RenderBackend for EglBackend {
         let layout = (request.content_rect, request.content_corner_radius);
         let cached = self.fbo.get(request.window_id);
         let cached_size = cached.map(|fbo| fbo.texture.size());
-        let certified = cached.and_then(|fbo| fbo.certified);
-        if !request.repaint_content && (cached_size != Some(texture_size)
-            || certified.map(|(rect, radius, _)| (rect, radius)) != Some(layout)) {
+        let certified = cached.and_then(|fbo| fbo.certified.as_ref());
+        let cached_path = certified
+            .filter(|_| !request.repaint_content)
+            .map(|content| content.path);
+        if !request.repaint_content
+            && (cached_size != Some(texture_size)
+                || certified.map(|content| content.layout) != Some(layout))
+        {
             return Err(RenderError::FrameDeferred(
                 "no matching certified content FBO",
             ));
@@ -720,19 +785,18 @@ impl RenderBackend for EglBackend {
             .get_mut(request.window_id)
             .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
 
-        // FBO pass: assemble the surface-tree elements (imports run through
-        // the L1 wrapper) and draw them into the per-window FBO.
+        let fbo = self
+            .fbo
+            .get_mut(request.window_id)
+            .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
+        let mut direct = None;
         if request.repaint_content {
             #[cfg(target_os = "android")]
             {
                 self.reap_textures |= self.l1_cache.reap();
             }
             let should_log_geometry = !self.l1_geometry_logged.contains(request.window_id);
-            let fbo = self
-                .fbo
-                .get_mut(request.window_id)
-                .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
-            let mut fbo_target = self.egl.renderer.bind(&mut fbo.texture).map_err(RenderError::Import)?;
+            self.egl.ensure_current()?;
             let egl_display = self.egl.display.get_display_handle().handle;
             let native_fence_sync = self.egl.supports_native_fence_sync();
             let mut wrapper = L1ImportRenderer::new(
@@ -787,31 +851,32 @@ impl RenderBackend for EglBackend {
                 Vec::new()
             };
             let t_draw = std::time::Instant::now();
-            let mut frame = wrapper
-                .render(&mut fbo_target, output_size, Transform::Normal)
-                .map_err(RenderError::Render)?;
-            // From the first write through the final swap, no failure may expose the prior certificate.
-            fbo.certified = None;
-            // Explicitly finish even after a partial draw. Smithay's drop
-            // path otherwise waits for the GPU on the compositor thread.
-            let drawn = frame
-                .clear(Color32F::TRANSPARENT, &damage_phys)
-                .and_then(|()| {
-                    smithay::backend::renderer::utils::draw_render_elements(
-                        &mut frame,
-                        request.scale,
-                        &elements,
-                        &damage_phys,
-                    )
-                    .map(|_| ())
-                });
-            let finished = frame.finish();
-            #[cfg(target_os = "android")]
-            wrapper.set_reads(&elements, finished.as_ref().ok());
-            drop(elements);
-            drop(wrapper);
-            attachment.finish(finished).map_err(RenderError::Render)?;
-            drawn.map_err(RenderError::Render)?;
+            direct = wrapper.single_copy(&elements, request.scale, damage_phys[0]);
+            if direct.is_none() {
+                let mut target = wrapper.bind(&mut fbo.texture)?;
+                let mut frame = wrapper
+                    .render(&mut target, output_size, Transform::Normal)
+                    .map_err(RenderError::Render)?;
+                // Revoke before the first write. A deferred import above keeps the old content.
+                fbo.certified = None;
+                let drawn = frame
+                    .clear(Color32F::TRANSPARENT, &damage_phys)
+                    .and_then(|()| {
+                        smithay::backend::renderer::utils::draw_render_elements(
+                            &mut frame,
+                            request.scale,
+                            &elements,
+                            &damage_phys,
+                        )
+                        .map(|_| ())
+                    });
+                // Never let Smithay's frame drop wait for a partial draw on this thread.
+                let finished = frame.finish();
+                #[cfg(target_os = "android")]
+                wrapper.set_reads(&elements, finished.as_ref().ok());
+                attachment.finish(finished).map_err(RenderError::Render)?;
+                drawn.map_err(RenderError::Render)?;
+            }
             draw_ms += t_draw.elapsed().as_millis() as u64;
             if should_log_geometry && self.l1_geometry_logged.insert(request.window_id.clone()) {
                 for (index, buffer_w, buffer_h, src_x, src_y, src_w, src_h, dst_w, dst_h) in
@@ -832,19 +897,20 @@ impl RenderBackend for EglBackend {
                     );
                 }
             }
+        } else {
+            fbo.materialize(&mut self.egl.renderer, &mut self.l1_cache, attachment)?;
         }
 
-        // Blit pass: FBO -> window surface. The FBO holds the upright image
-        // in logical space; this device presents the GL framebuffer with a
-        // VERTICAL FLIP (headset-verified 2026-08-16: foot text reads upside
-        // down with a Normal blit). The blit must therefore flip once.
+        // Both sources use Smithay's upright texture coordinates. Flip exactly
+        // once on the way to the Android window, including scaled copies.
+        let texture = direct.as_ref().map_or(&fbo.texture, |copy| &copy.texture);
+        let direct_content = direct.is_some();
         let occlusion = self
             .occlusion
             .get(request.window_id)
             .filter(|m| m.width == request.width && m.height == request.height);
 
-        let fbo = self.fbo.get_mut(request.window_id)
-            .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
+        // The final clear, corner coverage and occlusion always apply to the whole target.
         let target = self
             .targets
             .get_mut(request.window_id)
@@ -914,8 +980,8 @@ impl RenderBackend for EglBackend {
                     })
                     .map_err(RenderError::Import)?;
                 let drawn = frame.render_texture_from_to(
-                    &fbo.texture,
-                    Rectangle::from_size(texture_size).to_f64(),
+                    texture,
+                    Rectangle::from_size(texture.size()).to_f64(),
                     Rectangle::from_size(output_size),
                     &damage_phys,
                     &[],
@@ -947,9 +1013,11 @@ impl RenderBackend for EglBackend {
                 }
                 drawn.map_err(RenderError::Render)
             })();
-            attachment
-                .finish(frame.finish())
-                .map_err(RenderError::Render)?;
+            let finished = frame.finish();
+            if let Some(copy) = &direct {
+                copy.read_by(&mut self.l1_cache, finished.as_ref().ok());
+            }
+            attachment.finish(finished).map_err(RenderError::Render)?;
             blit?;
             // GlesFrame::finish has already drained Smithay's deferred GL deletion queue.
             if std::mem::take(&mut self.reap_textures) {
@@ -1001,8 +1069,9 @@ impl RenderBackend for EglBackend {
         let swap_us = t_swap.elapsed().as_micros() as u64;
         let swap_ms = swap_us / 1000;
 
-        let path = stats.path
-            .or_else(|| if request.repaint_content { None } else { certified.map(|(_, _, path)| path) })
+        let path = stats
+            .path
+            .or(cached_path)
             .or_else(|| {
                 request
                     .trees
@@ -1011,7 +1080,11 @@ impl RenderBackend for EglBackend {
             })
             .unwrap_or(BufferPath::L0);
         if request.repaint_content {
-            fbo.certified = Some((layout.0, layout.1, path));
+            fbo.certified = Some(PublishedContent {
+                layout,
+                path,
+                copy: direct,
+            });
         }
         let uploaded_bytes = if !request.repaint_content {
             0
@@ -1031,6 +1104,7 @@ impl RenderBackend for EglBackend {
             duration_us = render_us,
             previous_sync_us,
             effect_only = !request.repaint_content,
+            direct_content,
             upload_ms = stats.upload_ms,
             draw_ms = draw_ms,
             uploaded_bytes,
@@ -1118,6 +1192,49 @@ impl RenderBackend for EglBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "android")]
+    #[test]
+    fn scaled_snapshot_after_slot_eviction_preserves_alpha_and_orientation() {
+        use smithay::backend::renderer::{ExportMem, ImportMem};
+        use smithay::reexports::wayland_server::backend::ObjectId;
+
+        let mut egl = crate::egl::init().unwrap();
+        let renderer = &mut egl.renderer;
+        let pixels = [0, 0, 0, 0, 25, 43, 92, 128, 5, 71, 201, 255, 95, 0, 24, 192];
+        let texture = renderer
+            .import_memory(&pixels, Fourcc::Abgr8888, (2, 2).into(), false)
+            .unwrap();
+        // The old content must not leak through transparent areas. The
+        // client's slot has already gone away before the first cold reader.
+        let mut fbo = ContentFbo {
+            texture: renderer
+                .import_memory(&[255; 6 * 6 * 4], Fourcc::Abgr8888, (6, 6).into(), false)
+                .unwrap(),
+            certified: Some(PublishedContent {
+                layout: (Rectangle::from_size((6, 6).into()), 0),
+                path: BufferPath::L1,
+                copy: Some(tree::CopiedLayer {
+                    texture,
+                    key: ObjectId::null(),
+                }),
+            }),
+        };
+        let mut cache = L1TextureCache::default();
+        let mut attachment = AttachmentUse::default();
+        fbo.materialize(renderer, &mut cache, &mut attachment)
+            .unwrap();
+        let region = Rectangle::from_size(fbo.texture.size());
+        let mapped = renderer
+            .copy_texture(&fbo.texture, region, Fourcc::Abgr8888)
+            .unwrap();
+        let data = renderer.map_texture(&mapped).unwrap();
+        for (index, (x, y)) in [(1, 1), (4, 1), (1, 4), (4, 4)].into_iter().enumerate() {
+            let offset = (y * 6 + x) * 4;
+            assert_eq!(&data[offset..offset + 4], &pixels[4 * index..4 * index + 4]);
+        }
+        assert!(attachment.drained(SyncPoint::is_reached));
+    }
 
     #[test]
     fn unmasked_blit_resets_all_enables_and_assigns_distinct_sampler_units() {

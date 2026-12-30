@@ -53,6 +53,8 @@ Linux 侧的 Vulkan 使用 Mesa Turnip / KGSL，OpenGL 经 Zink 转到 Vulkan。
 
 不能直接把 dma-buf 当作图像时，持续整帧变化的大缓冲可经 Android Vulkan 作为线性缓冲读取，复制到 GLES 采样的硬件图像。只复制可见像素，不把行尾当成图像；驱动预留空间超过真实分配时，按实际内存需求拆分，由同步后的 CPU 仅提供末尾不足的行。源缓冲持有到复制完成，硬件图像等上次采样结束才能重写。不能导入时继续走既有上传路径，未完成的帧不能替代已显示内容。
 
+若窗口只有一张完整、正向且恰好铺满目标的 GPU 复制图，最后绘制可直接采样这张图，同时处理显示倍率和边缘效果。裁切、偏移和多层仍按表面树合成。只有实际交换成功后的内容可供后续效果和冻结使用；需要独立内容图时，在原队列由保留的不可变图像生成，不能回头读取可能已改变的客户缓冲。
+
 源码顺序：[wayland-core](../../native/crates/wayland-core/src) 与 [window-model](../../native/crates/window-model/src) → [buffer-bridge](../../native/crates/buffer-bridge/src) → [host-renderer](../../native/crates/host-renderer/src)。Android 侧的[合成器宿主](../../SpatialStudio/compositor-host)负责对接空间窗口宿主。
 
 ### 空间交互系统（Spatial Interaction）

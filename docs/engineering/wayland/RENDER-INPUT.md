@@ -8,7 +8,11 @@
 
 `gpu_capability` 启动事件 + `files/linux/runtime/gpu-capability.json` 是能力矩阵的单一证据面；`buffer_path`/`dmabuf_acquire` 为 1Hz 聚合 DEBUG 事件。
 
-每帧全窗绘制由 host-renderer 负责；L1 在具备每个缓冲的损伤历史前完整刷新，不把 surface 级 damage 用于旧 buffer-slot 纹理。
+每帧由 host-renderer 透明清除并绘制整个目标。L1 的局部上传依赖该分配自上次成功写入以来的完整损伤历史，不能用本帧的 surface 伤区更新更旧的槽。GPU 整帧复制仍是 L1；`frame_presented` 中 `uploaded_bytes` 与 `gpu_copy_bytes` 分别记录主机提交和 GPU 复制，不能直接相加算原图大小。
+
+`direct_content` 表示本次最终绘制直接采样新复制的图像，不表示客户缓冲被直接导入。只有唯一元素使用本次复制的纹理、源图完整、方向正常、元素不额外降低透明度且目标像素矩形完全一致时，才可省去中间绘制。缩放沿用原纹理过滤，透明、圆角与遮挡仍按最终目标计算；裁切、留边、弹窗和子面按原顺序合成。
+
+交换成功才发布内容。单层路径保留的是独立图像引用，不延长客户缓冲租约；最后一次读栅栏和纹理引用都允许后才可复写。首次纯效果或冻结请求在同一 GLES 队列把已认证图像画入物理尺寸内容 FBO，此后直接复用，不导入较新的客户帧。重新附着、改尺寸和关闭都撤销旧内容资格。
 
 **READBACK 控制**：`ControlMsg::Readback` → `backend.request_readback` + `render_current`（读回在 render() 内预 swap 执行，见 host-renderer 约定）；控制路径自己不得读像素（读空排队缓冲 = 全零假阴性）。
 

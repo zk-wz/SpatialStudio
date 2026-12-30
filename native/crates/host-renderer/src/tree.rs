@@ -22,14 +22,13 @@ use smithay::backend::allocator::Format;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::ffi::egl::types::EGLDisplay;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
-#[cfg(target_os = "android")]
 use smithay::backend::renderer::element::surface::WaylandSurfaceTexture;
-use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::element::{Element, Kind};
 use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture};
 use smithay::backend::renderer::sync::SyncPoint;
 use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
 use smithay::backend::renderer::{
-    buffer_type, DebugFlags, ImportDma, ImportDmaWl, ImportMem, ImportMemWl, Renderer,
+    buffer_type, Bind, DebugFlags, ImportDma, ImportDmaWl, ImportMem, ImportMemWl, Renderer,
     RendererSuper, Texture as TextureTrait, TextureFilter,
 };
 use smithay::reexports::wayland_server::backend::ObjectId;
@@ -93,6 +92,19 @@ impl UploadHistory {
     }
 }
 
+/// A whole-window copy, not a lease on the client's mutable wl_buffer. The
+/// strong texture reference prevents re-use by Image::can_write even after swap.
+pub(crate) struct CopiedLayer {
+    pub texture: GlesTexture,
+    pub(crate) key: ObjectId,
+}
+
+impl CopiedLayer {
+    pub(crate) fn read_by(&self, cache: &mut L1TextureCache, fence: Option<&SyncPoint>) {
+        cache.set_read(&self.key, &self.texture, fence);
+    }
+}
+
 /// A live wl_buffer owns at most one upload texture or GPU transfer image.
 pub struct L1TextureCache {
     map: HashMap<ObjectId, L1CacheEntry>,
@@ -134,6 +146,13 @@ impl L1CacheEntry {
 }
 
 impl L1TextureCache {
+    fn set_read(&mut self, key: &ObjectId, texture: &GlesTexture, fence: Option<&SyncPoint>) {
+        #[cfg(target_os = "android")]
+        if let Some(image) = self.map.get_mut(key).and_then(|entry| entry.gpu.as_mut()) {
+            image.set_read(texture.tex_id(), fence);
+        }
+    }
+
     /// Cache ceiling: 32 textures (static popups/subsurfaces); beyond that the
     /// oldest entry is evicted and re-uploaded on demand.
     pub const CAPACITY: usize = 32;
@@ -264,11 +283,38 @@ pub struct L1ImportRenderer<'a> {
     attachment: &'a std::sync::Arc<()>,
     #[cfg(target_os = "android")]
     source: Option<smithay::backend::renderer::utils::Buffer>,
+    /// Only a copy made by this import pass can replace a tree draw.
+    copied_texture: Option<u32>,
 }
 
 impl<'a> L1ImportRenderer<'a> {
     pub fn deferred(&self) -> Option<&'static str> {
         self.stats.deferred
+    }
+
+    pub(crate) fn single_copy(
+        &self,
+        elements: &[WaylandSurfaceRenderElement<Self>],
+        scale: f64,
+        output: Rectangle<i32, Physical>,
+    ) -> Option<CopiedLayer> {
+        let id = self.copied_texture?;
+        let [element] = elements else { return None };
+        let WaylandSurfaceTexture::Texture(texture) = element.texture() else {
+            return None;
+        };
+        if texture.tex_id() != id
+            || element.transform() != Transform::Normal
+            || element.alpha() != 1.0
+            || element.geometry(scale.into()) != output
+            || element.src() != Rectangle::from_size(texture.size()).to_f64()
+        {
+            return None;
+        }
+        Some(CopiedLayer {
+            texture: texture.clone(),
+            key: element.buffer().id(),
+        })
     }
 
     #[cfg(target_os = "android")]
@@ -291,14 +337,7 @@ impl<'a> L1ImportRenderer<'a> {
     ) {
         for element in elements {
             if let WaylandSurfaceTexture::Texture(texture) = element.texture() {
-                if let Some(image) = self
-                    .cache
-                    .map
-                    .get_mut(&element.buffer().id())
-                    .and_then(|e| e.gpu.as_mut())
-                {
-                    image.set_read(texture.tex_id(), fence);
-                }
+                self.cache.set_read(&element.buffer().id(), texture, fence);
             }
         }
     }
@@ -366,6 +405,7 @@ impl<'a> L1ImportRenderer<'a> {
         self.stats.uploaded_bytes += u64::from(tail);
         self.stats.gpu_copy_bytes += u64::from(layout.width) * u64::from(layout.height) * 4;
         self.stats.acquire_mode = Some("vulkan_buffer_copy");
+        self.copied_texture = Some(texture.tex_id());
         tracing::debug!(name: "dmabuf_l1_texture_refresh", window_id = context.window_id,
             buffer_id = context.buffer_id, width = layout.width, height = layout.height,
             uploaded_bytes = tail, mode = "gpu_copy");
@@ -394,6 +434,7 @@ impl<'a> L1ImportRenderer<'a> {
             attachment,
             #[cfg(target_os = "android")]
             source: None,
+            copied_texture: None,
         }
     }
 }
@@ -407,6 +448,15 @@ impl RendererSuper for L1ImportRenderer<'_> {
     where
         'buffer: 'frame,
         Self: 'frame;
+}
+
+impl Bind<GlesTexture> for L1ImportRenderer<'_> {
+    fn bind<'a>(
+        &mut self,
+        texture: &'a mut GlesTexture,
+    ) -> Result<Self::Framebuffer<'a>, GlesError> {
+        self.inner.bind(texture)
+    }
 }
 
 impl Renderer for L1ImportRenderer<'_> {

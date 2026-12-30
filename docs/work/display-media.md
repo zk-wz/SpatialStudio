@@ -14,8 +14,8 @@
   - 优先级：P1
   - 依赖：P6-007
   - 验收：定位 Guest submit/fence 和 Host wait/upload/swap；相同场景比较，办公共存 1440p60 不靠临时播放器参数通过；GPU故障隔离必须以实际应用故障后系统空间栈保持为证，进程提前退出或短时DropBox不变不能单独通过。
-  - 进展：2026-12-30｜受控分配可让 Turnip 与 Android 共享图像，普通客户端仍受交换链接口限制，手工缩放代价较高。2026-10-18 Blender 实测用户态早停不能阻止 GMU 抢占故障与平台全局恢复，实验改动已撤销，不再设计按推断关窗的看门狗。共存帧率和平台故障隔离仍独立开放。
-  - 证据：[跨驱动交接实测](../evidence/baseline/gpu.md#同一图像的跨驱动交接)；[应用中心下架与普通路径恢复](../evidence/office/replay.md#blender应用中心下架与普通运行路径恢复)；[构建与故障记录](../../AppCenterServer/docs/validation/blender-validation.md)
+  - 进展：2026-12-30｜受控分配可让 Turnip 与 Android 共享图像，普通客户端仍受交换链接口限制，手工缩放代价较高。已合并完整覆盖的单层窗口绘制，局部主机耗时改善，未测得独立 App FPS。2026-10-18 Blender 实测用户态早停不能阻止 GMU 抢占故障与平台全局恢复，实验改动已撤销，不再设计按推断关窗的看门狗。共存帧率和平台故障隔离仍独立开放。
+  - 证据：[跨驱动交接实测](../evidence/baseline/gpu.md#同一图像的跨驱动交接)；[单层窗口对照](../evidence/baseline/gpu.md#单层窗口合并绘制)；[应用中心下架与普通路径恢复](../evidence/office/replay.md#blender应用中心下架与普通运行路径恢复)；[构建与故障记录](../../AppCenterServer/docs/validation/blender-validation.md)
 
 ## 音频、播放与实际画面
 

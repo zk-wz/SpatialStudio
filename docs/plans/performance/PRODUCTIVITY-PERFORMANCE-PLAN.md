@@ -69,6 +69,8 @@ Guest 与 Android 共用内核，系统 ZRAM 已用约 1.27 GiB 物理内存承�
 2. 对照[线性 dma-buf](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_external_memory_dma_buf.html)在合成着色器直接取样。实测存储缓冲兼容、有效末行、缩放过滤与透明通道。写回独立的中间图像再按原路径绘制仍算一次复制。
 3. 在相同尺寸、内容和输出下交替测量。区分 GPU 完成、CPU 提交、实际窗口回执与帧间隔，单列额外分配、同步和失败。只交付像素、复用和关闭正确且总成本有收益的实现；无法满足的路线记录限制，不保留实验开关、试验包或临时文件。
 
+根据[五路实测](../../evidence/baseline/gpu.md#离屏合成对照)，普通窗口先沿用已有复制，将[全覆盖单层的两次绘制合并](../../design/ARCHITECTURE.md#空间图形系统spatial-graphics)。单窗对照紧凑与非紧凑布局、整图缩放、透明边缘、超出窗口的内容和子面增减；以同一工作负载核对实际 Surface、帧回执和归还。首次冻结或纯效果读取要从已认证的内容生成物理尺寸图像，确认不会重读 Guest、增加持久缓冲或提前复写。
+
 ### 4. Blender 先解决稳定性，再谈性能
 
 [历史候选 5.2.2-1](../../../AppCenterServer/docs/validation/blender-validation.md) 已原生运行，视口走 OpenGL → Zink → Turnip → Adreno 840。旧系统上，只有 682 个三角形的牛油果工程在三维视口交互时就曾触发 GPU 无响应，连带空间运行时退出；[无窗口重放](../../evidence/office/replay.md#无窗口重放定位到同一gpu抢占故障)也出现相同故障。另一次故障前仍有约 2.69 GiB 可用，不能按面数或内存不足解释。[Mesa 26.3.0 的基础验证](../../research/graphics/mesa-261115-upgrade.md)未覆盖该工程。
