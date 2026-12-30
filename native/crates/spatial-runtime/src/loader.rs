@@ -30,7 +30,7 @@ unsafe fn reserve(size: u64, prot: i32, flags: i32) -> u64 {
 }
 
 unsafe fn read_at(fd: i32, dst: *mut u8, bytes: u64, offset: u64, stage: &[u8]) {
-    if libc::pread(fd, dst.cast(), bytes as usize, offset as i64) != bytes as isize {
+    if unsafe { crate::segments::read_at(fd, dst, bytes, offset) }.is_err() {
         fail(stage.as_ptr());
     }
 }
@@ -72,22 +72,12 @@ unsafe fn map_segment(fd: i32, p: &Elf64_Phdr, address: u64, mask: u64, mode: i3
     {
         fail(b"data\0".as_ptr());
     }
-    read_at(fd, address as _, p.p_filesz, p.p_offset, b"init\0");
-    let first = (address + mask) & !mask;
-    let end = (address + p.p_filesz.min(p.p_memsz)) & !mask;
-    if first < end && (address ^ p.p_offset) & mask == 0 {
-        let offset = p.p_offset + (first - address);
-        if libc::mmap(
-            first as _,
-            (end - first) as usize,
-            rw,
-            MAP_PRIVATE | MAP_FIXED,
-            fd,
-            offset as i64,
-        ) == libc::MAP_FAILED
-        {
-            fail(b"data\0".as_ptr());
-        }
+    // The anonymous reservation above owns the entire segment, including
+    // any pages populate replaces with private, file-backed mappings.
+    if let Err(stage) =
+        unsafe { crate::segments::populate(fd, address, p.p_offset, p.p_filesz, p.p_memsz, mask) }
+    {
+        fail(stage.as_ptr());
     }
 }
 

@@ -24,11 +24,35 @@ static int receive_value(int id, long type, int flags, int expected) {
 static volatile sig_atomic_t caught;
 static void note(int sig) { caught = sig; }
 
+static int mixed_queue(int id) {
+    // Advance the head, delete from either side, compact the live window,
+    // then append into a stale suffix. MSG_COPY indexes the live stream.
+    for (int i = 1; i <= 8; ++i) CHECK(!send_value(id, i, i * 10, 0));
+    CHECK(receive_value(id, 0, IPC_NOWAIT, 10));
+    CHECK(receive_value(id, 3, IPC_NOWAIT, 30));
+    CHECK(receive_value(id, 7, IPC_NOWAIT, 70));
+    CHECK(receive_value(id, 2, MSG_COPY | IPC_NOWAIT, 50));
+    CHECK(receive_value(id, 2, MSG_EXCEPT | IPC_NOWAIT, 40));
+    CHECK(!send_value(id, 1, 90, 0));
+    CHECK(receive_value(id, -8, IPC_NOWAIT, 90));
+    CHECK(receive_value(id, -8, IPC_NOWAIT, 20));
+    CHECK(receive_value(id, 0, IPC_NOWAIT, 50));
+    CHECK(receive_value(id, 0, IPC_NOWAIT, 60));
+    CHECK(receive_value(id, 0, IPC_NOWAIT, 80));
+    struct packet empty = {9, 0};
+    CHECK(!msgsnd(id, &empty, 0, 0));
+    CHECK(!send_value(id, 5, 123, 0));
+    CHECK(msgrcv(id, &empty, 0, 0, IPC_NOWAIT) == 0 && empty.type == 9);
+    CHECK(receive_value(id, 0, IPC_NOWAIT, 123));
+    return 0;
+}
+
 static int exercise(int id, key_t key, char *program, int session) {
     CHECK(msgget(key, IPC_CREAT | IPC_EXCL | 0600) == -1 && errno == EEXIST);
     CHECK(msgget(key, 0600) == id);
     struct packet p;
     CHECK(msgrcv(id, &p, 4, 0, IPC_NOWAIT) == -1 && errno == ENOMSG);
+    CHECK(!mixed_queue(id));
     CHECK(!send_value(id, 5, 11, 0) && !send_value(id, 3, 22, 0) && !send_value(id, 5, 33, 0));
     struct msqid_ds data;
     CHECK(!msgctl(id, IPC_STAT, &data) && data.msg_qnum == 3 && data.msg_cbytes == 12);

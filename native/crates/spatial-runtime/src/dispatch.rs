@@ -1,5 +1,6 @@
 //! A trap tagged by our own filter and a trap raised by Android or a guest
 //! sandbox have distinct owners. Never silently consume a guest's SIGSYS.
+#![deny(unsafe_op_in_unsafe_fn)]
 use crate::{
     exec, files, filter, identity, ipc, peers,
     signals::{self, Context, Info, SpawnArea},
@@ -26,7 +27,10 @@ unsafe fn external(nr: i64, regs: &[u64; 31], spawn: Option<&SpawnArea>) -> Opti
             | libc::SYS_shmctl
             | libc::SYS_shmdt
     ) {
-        return (ipc::available() && filter::session_only(false)).then(|| ipc::call(nr, regs));
+        // Only the session filter authorizes IPC emulation. A guest
+        // sandbox's trap must reach its own handler instead.
+        return (ipc::available() && unsafe { filter::session_only(false) })
+            .then(|| unsafe { ipc::call(nr, regs) });
     }
     // libc can fall back for unavailable host calls. Linux reserves 295..402
     // on generic architectures, with the same semantics as sys_ni_syscall.
@@ -46,7 +50,7 @@ unsafe fn external(nr: i64, regs: &[u64; 31], spawn: Option<&SpawnArea>) -> Opti
                     | libc::SYS_futex_waitv
                     | 295..=402
             );
-    (fallback && filter::session_only(unhandled && registration)).then_some(UNSUPPORTED)
+    (fallback && unsafe { filter::session_only(unhandled && registration) }).then_some(UNSUPPORTED)
 }
 
 pub(crate) unsafe fn handle(
@@ -55,36 +59,44 @@ pub(crate) unsafe fn handle(
     ctx: *mut Context,
     spawn: Option<&SpawnArea>,
 ) {
-    let nr = (*info).syscall as i64;
-    let local = (*info).code == signals::SYS_SECCOMP && (*info).errno == filter::LOCAL_EVENT;
-    if !local {
-        if (*info).code == signals::SYS_SECCOMP && (*info).errno == 0 {
-            if let Some(rc) = external(nr, &(*ctx).machine.regs, spawn) {
-                (*ctx).machine.regs[0] = rc as u64;
+    // Only the seccomp variant defines si_syscall. The signal frame must
+    // not stay borrowed while a guest handler edits its return context.
+    let event = unsafe { &*info };
+    if event.code != signals::SYS_SECCOMP {
+        unsafe { signals::forward(sig, info, ctx, spawn) };
+        return;
+    }
+    let nr = event.syscall as i64;
+    if event.errno != filter::LOCAL_EVENT {
+        if event.errno == 0 {
+            if let Some(rc) = unsafe { external(nr, &(*ctx).machine.regs, spawn) } {
+                unsafe { (*ctx).machine.regs[0] = rc as u64 };
                 return;
             }
         }
-        signals::forward(sig, info, ctx, spawn);
+        unsafe { signals::forward(sig, info, ctx, spawn) };
         return;
     }
     if matches!(nr, libc::SYS_clone | libc::SYS_clone3) {
-        signals::prepare_clone(&mut (*ctx).machine, nr, spawn);
+        unsafe { signals::prepare_clone(&mut (*ctx).machine, nr, spawn) };
         return;
     }
     let rc = match nr {
-        libc::SYS_rt_sigaction => signals::change_action(&(*ctx).machine.regs, spawn),
-        libc::SYS_rt_sigprocmask => signals::change_mask(ctx),
-        _ => local_call(nr, &mut (*ctx).machine.regs, spawn),
+        libc::SYS_rt_sigaction => unsafe { signals::change_action(&(*ctx).machine.regs, spawn) },
+        libc::SYS_rt_sigprocmask => unsafe { signals::change_mask(ctx) },
+        _ => unsafe { local_call(nr, &mut (*ctx).machine.regs, spawn) },
     };
-    (*ctx).machine.regs[0] = rc as u64;
+    unsafe { (*ctx).machine.regs[0] = rc as u64 };
 }
 
 #[inline(never)]
+// Each arm interprets only registers defined by the corresponding Linux
+// syscall ABI. Pointers are guest storage, never borrowed past the trap.
 unsafe fn local_call(nr: i64, regs: &mut [u64; 31], spawn: Option<&SpawnArea>) -> i64 {
     let (a, b, c) = (regs[0] as i64, regs[1] as i64, regs[2] as i64);
     match nr {
         libc::SYS_prctl => {
-            let rc = sys!(nr, a, b, c, regs[3], regs[4]);
+            let rc = unsafe { sys!(nr, a, b, c, regs[3], regs[4]) };
             if rc != 0 || a != i64::from(libc::PR_SET_NO_NEW_PRIVS) {
                 return rc;
             }
@@ -94,18 +106,22 @@ unsafe fn local_call(nr: i64, regs: &mut [u64; 31], spawn: Option<&SpawnArea>) -
         }
         libc::SYS_socket => socket::create(a as i32, b, c as i32),
         libc::SYS_connect | libc::SYS_bind => {
-            socket::named(nr, a, b, c as usize).unwrap_or_else(|e| e)
+            unsafe { socket::named(nr, a, b, c as usize) }.unwrap_or_else(|e| e)
         }
-        libc::SYS_sendmsg => peers::send_message(a, b as _, c),
-        libc::SYS_getsockopt => peers::peer_option(a, b, c, regs[3] as i64, regs[4] as i64),
-        libc::SYS_accept => sys!(libc::SYS_accept4, a, b, c, 0),
-        libc::SYS_ioctl => terminal::ioctl(a, b as u32, c),
-        libc::SYS_execve => exec::execute(a as _, b as _, c, spawn).unwrap_or_else(|e| e),
-        libc::SYS_getcwd => files::working_directory(a as _, b as usize),
+        libc::SYS_sendmsg => unsafe { peers::send_message(a, b as _, c) },
+        libc::SYS_getsockopt => unsafe {
+            peers::peer_option(a, b, c, regs[3] as i64, regs[4] as i64)
+        },
+        libc::SYS_accept => unsafe { sys!(libc::SYS_accept4, a, b, c, 0) },
+        libc::SYS_ioctl => unsafe { terminal::ioctl(a, b as u32, c) },
+        libc::SYS_execve => {
+            unsafe { exec::execute(a as _, b as _, c, spawn) }.unwrap_or_else(|e| e)
+        }
+        libc::SYS_getcwd => unsafe { files::working_directory(a as _, b as usize) },
         _ => {
-            let rc = identity::credential(nr, a, b, c);
+            let rc = unsafe { identity::credential(nr, a, b, c) };
             if rc == UNSUPPORTED {
-                return files::call(nr, regs).unwrap_or_else(|e| e);
+                return unsafe { files::call(nr, regs) }.unwrap_or_else(|e| e);
             }
             if rc == 0
                 && matches!(
@@ -118,7 +134,7 @@ unsafe fn local_call(nr: i64, regs: &mut [u64; 31], spawn: Option<&SpawnArea>) -
                         | libc::SYS_setregid
                 )
             {
-                peers::publish_identity();
+                unsafe { peers::publish_identity() };
             }
             rc
         }

@@ -30,6 +30,23 @@ fn only_type_two_and_the_first_long_option_select_the_runtime() {
 }
 
 #[test]
+fn unaligned_argument_vector_still_skips_the_alias() {
+    let mut storage = [0usize; 4];
+    let argv = storage
+        .as_mut_ptr()
+        .cast::<u8>()
+        .wrapping_add(1)
+        .cast::<*const u8>();
+    unsafe {
+        argv.write_unaligned(c"alias".as_ptr().cast());
+        argv.add(1)
+            .write_unaligned(c"--appimage-offset".as_ptr().cast());
+        argv.add(2).write_unaligned(ptr::null());
+        assert!(appimage::command(argv));
+    }
+}
+
+#[test]
 fn pin_keeps_the_inode_until_exec_without_claiming_stdin() {
     unsafe {
         libc::close(libc::STDIN_FILENO);

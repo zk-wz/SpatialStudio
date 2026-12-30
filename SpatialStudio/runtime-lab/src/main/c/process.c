@@ -6,6 +6,7 @@
 #include <sched.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -156,6 +157,130 @@ static int short_clone(void) {
     return munmap(base, page * 2) ? 51 : 0;
 }
 
+// clone3 may return on a different stack. Branch to a fresh ABI call rather
+// than accessing the parent's C locals or returning through its frame.
+__attribute__((used, noinline)) static int inspect_clear(long ignored) {
+    struct sigaction old, next = { .sa_handler = caught };
+    if (sigaction(SIGSYS, NULL, &old) ||
+        old.sa_handler != (ignored ? SIG_IGN : SIG_DFL) ||
+        (old.sa_flags & SA_ONSTACK) || sigismember(&old.sa_mask, SIGUSR1)) return 62;
+    // Raw clones do not update the parent's cached glibc thread identity.
+    if (ignored && syscall(SYS_kill, syscall(SYS_getpid), SIGSYS)) return 63;
+    return sigaction(SIGSYS, &next, NULL) ? 64 : 0;
+}
+
+static long clear_child(unsigned long flags, long ignored) {
+    static _Alignas(16) unsigned char stack[65536];
+    uint64_t args[11] = {
+        [0] = flags | (1ULL << 32), // CLONE_CLEAR_SIGHAND
+        [4] = SIGCHLD, [5] = (uintptr_t)stack, [6] = sizeof stack
+    };
+    _Alignas(8) unsigned char unaligned[sizeof args + 1];
+    memcpy(unaligned + 1, args, sizeof args);
+    register long result asm("x0") = (long)(unaligned + 1);
+    register long size asm("x1") = sizeof args;
+    register long mode asm("x2") = ignored;
+    register long nr asm("x8") = SYS_clone3;
+    asm volatile("svc #0\n\tcbnz x0, 1f\n\tmov x0, x2\n\tbl inspect_clear\n\t"
+                 "mov x8, %4\n\tsvc #0\n\t1:"
+                 : "+r"(result) : "r"(size), "r"(mode), "r"(nr), "i"(SYS_exit)
+                 : "x16", "x17", "cc", "memory");
+    return result;
+}
+
+static int clear_handlers(void) {
+    const unsigned long modes[] = {0, CLONE_VM, CLONE_VM | CLONE_VFORK};
+    struct sigaction saved, after, action = { .sa_flags = SA_ONSTACK };
+    sigaddset(&action.sa_mask, SIGUSR1);
+    if (sigaction(SIGSYS, NULL, &saved)) return 65;
+    for (int ignored = 0; ignored < 2; ++ignored) {
+        action.sa_handler = ignored ? SIG_IGN : caught;
+        if (sigaction(SIGSYS, &action, NULL)) return 66;
+        for (int i = 0; i < 3; ++i) {
+            long child = clear_child(modes[i], ignored);
+            int status = -1;
+            if (child <= 0 || waitpid(child, &status, 0) != child || status) {
+                fprintf(stderr, "clear mode=%d ignored=%d result=%ld status=%d\n",
+                        i, ignored, child, status);
+                return 67;
+            }
+            if (sigaction(SIGSYS, NULL, &after) || after.sa_handler != action.sa_handler ||
+                !(after.sa_flags & SA_ONSTACK) || !sigismember(&after.sa_mask, SIGUSR1)) return 68;
+        }
+    }
+    return sigaction(SIGSYS, &saved, NULL) ? 69 : 0;
+}
+
+// A mixed handler/flags/mask observation is an ABI bug, not merely a stale
+// read. Neither writer nor reader assumes an order between complete actions.
+static pthread_barrier_t registrations;
+static volatile sig_atomic_t callback_ok;
+
+static int mask_matches(int expected) {
+    sigset_t mask;
+    return !sigprocmask(SIG_SETMASK, NULL, &mask) && sigismember(&mask, expected) &&
+           !sigismember(&mask, expected == SIGUSR1 ? SIGUSR2 : SIGUSR1);
+}
+
+static void simple(int sig) {
+    callback_ok = sig == SIGSYS && mask_matches(SIGUSR1);
+}
+
+static void detailed(int sig, siginfo_t *info, void *context) {
+    callback_ok = sig == SIGSYS && context && info && info->si_signo == sig &&
+                  mask_matches(SIGUSR2);
+}
+
+static int coherent(const struct sigaction *a) {
+    int info = (a->sa_flags & SA_SIGINFO) != 0;
+    return (info ? a->sa_sigaction == detailed : a->sa_handler == simple) &&
+           sigismember(&a->sa_mask, SIGUSR1) == !info &&
+           sigismember(&a->sa_mask, SIGUSR2) == info;
+}
+
+static void *register_actions(void *arg) {
+    struct sigaction old;
+    pthread_barrier_wait(&registrations);
+    for (int i = 0; i < 128; ++i)
+        if (sigaction(SIGSYS, arg, &old) || !coherent(&old)) return NULL;
+    return arg;
+}
+
+static int concurrent_handlers(void) {
+    struct sigaction choices[] = {
+        { .sa_handler = simple },
+        { .sa_sigaction = detailed, .sa_flags = SA_SIGINFO }
+    };
+    sigaddset(&choices[0].sa_mask, SIGUSR1);
+    sigaddset(&choices[1].sa_mask, SIGUSR2);
+    sigset_t callbacks, previous;
+    sigemptyset(&callbacks);
+    sigaddset(&callbacks, SIGUSR1);
+    sigaddset(&callbacks, SIGUSR2);
+    if (pthread_sigmask(SIG_UNBLOCK, &callbacks, &previous)) return 75;
+    struct sigaction saved, current;
+    pthread_t thread[2];
+    if (sigaction(SIGSYS, choices, &saved) || pthread_barrier_init(&registrations, NULL, 3)) return 70;
+    long before = virtual_pages();
+    for (int i = 0; i < 128; ++i)
+        if (sigaction(SIGSYS, choices + (i & 1), NULL)) return 76;
+    if (before <= 0 || virtual_pages() != before) return 77;
+    for (int i = 0; i < 2; ++i)
+        if (pthread_create(thread + i, NULL, register_actions, choices + i)) return 71;
+    pthread_barrier_wait(&registrations);
+    for (int i = 0; i < 128; ++i) {
+        callback_ok = 0;
+        if (raise(SIGSYS) || !callback_ok || sigaction(SIGSYS, NULL, &current) ||
+            !coherent(&current)) return 72;
+    }
+    for (int i = 0; i < 2; ++i) {
+        void *result;
+        if (pthread_join(thread[i], &result) || result != choices + i) return 73;
+    }
+    pthread_barrier_destroy(&registrations);
+    return sigaction(SIGSYS, &saved, NULL) || pthread_sigmask(SIG_SETMASK, &previous, NULL) ? 74 : 0;
+}
+
 static void *thread_main(void *arg) {
     sigset_t set, old, current;
     sigemptyset(&set);
@@ -237,6 +362,10 @@ int main(int argc, char **argv) {
     int boundary = spawn_boundary(argv[0]);
     if (boundary) return boundary;
     boundary = image_boundary();
+    if (boundary) return boundary;
+    boundary = clear_handlers();
+    if (boundary) return boundary;
+    boundary = concurrent_handlers();
     if (boundary) return boundary;
     const char *path = "/fixture/exec-test";
     unlink(path);

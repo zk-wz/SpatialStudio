@@ -179,17 +179,19 @@ unsafe fn fd_stat(r: &Regs, mapped: *mut u8) -> Outcome {
     let fd = r[0] as i64;
     let st = r[1] as *mut libc::stat;
     checked(sys!(libc::SYS_fstat, fd, st))?;
-    let kind = (*st).st_mode & libc::S_IFMT;
+    // Linux accepts an unaligned result buffer. Never form a reference to
+    // it, even when we only inspect a single field after a successful call.
+    let kind = (&raw const (*st).st_mode).read_unaligned() & libc::S_IFMT;
     // Private ownership metadata and link stores belong to the Android UID.
     // A sysfs descriptor needs neither a /proc walk nor a stored link count.
-    let named = (*st).st_uid == identity::host_uid()
+    let named = (&raw const (*st).st_uid).read_unaligned() == identity::host_uid()
         && matches!(kind, libc::S_IFREG | libc::S_IFDIR)
         && vfs::directory_name(fd, mapped) >= 0;
     file_owner::owner(st, fd, if named { mapped } else { ptr::null() });
     if named && kind == libc::S_IFREG {
         let count = links::stored_count(mapped);
         if count != 0 {
-            (*st).st_nlink = count as _;
+            (&raw mut (*st).st_nlink).write_unaligned(count as _);
         }
     }
     Ok(0)
@@ -313,10 +315,12 @@ unsafe fn became_link(nr: i64, r: &Regs, rc: i64) -> bool {
             rc == -i64::from(libc::ELOOP) || rc == -i64::from(libc::ENOENT)
         }
         libc::SYS_newfstatat if rc == 0 => {
-            (*(r[2] as *const libc::stat)).st_mode & libc::S_IFMT == libc::S_IFLNK
+            let st = r[2] as *const libc::stat;
+            (&raw const (*st).st_mode).read_unaligned() & libc::S_IFMT == libc::S_IFLNK
         }
         libc::SYS_statx if rc == 0 => {
-            u32::from((*(r[4] as *const Statx)).stx_mode) & libc::S_IFMT == libc::S_IFLNK
+            let st = r[4] as *const Statx;
+            u32::from((&raw const (*st).stx_mode).read_unaligned()) & libc::S_IFMT == libc::S_IFLNK
         }
         _ => false,
     }
@@ -426,14 +430,14 @@ unsafe fn at(nr: i64, r: &mut Regs, mapped: *mut u8) -> Outcome {
             let st = r[2] as *mut libc::stat;
             file_owner::owner(st, fd, name);
             if count != 0 {
-                (*st).st_nlink = count as _;
+                (&raw mut (*st).st_nlink).write_unaligned(count as _);
             }
         }
         libc::SYS_statx => {
             let st = r[4] as *mut Statx;
             file_owner::owner_x(st, fd, name);
             if count != 0 {
-                (*st).stx_nlink = count as _;
+                (&raw mut (*st).stx_nlink).write_unaligned(count as _);
             }
         }
         libc::SYS_mkdirat if private(name) => return Ok(file_owner::record_creation(-1, name)),

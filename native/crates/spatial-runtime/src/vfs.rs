@@ -10,23 +10,27 @@ pub(crate) struct Binding {
     guest: &'static [u8],
     host: &'static CStr,
     native: bool,
+    nested: bool,
+    next: Option<usize>,
 }
 
 struct Paths {
     root: &'static CStr,
     args: &'static [*const u8],
     mounts: &'static [Binding],
+    by_initial: [Option<usize>; 256],
     home: *const Binding,
     root_links: Option<LinkStore>,
     home_links: Option<LinkStore>,
 }
 
-// The loader's argv and stack live for the entire image. One of the two startup
-// paths writes this table before dispatch starts; even a signal sees only readers.
+// Both setup paths finish before any dispatch. The loader owns the options
+// on its original stack and duplicates the cwd before abandoning its frame.
 static mut PATHS: Paths = Paths {
     root: c"",
     args: &[],
     mounts: &[],
+    by_initial: [None; 256],
     home: ptr::null(),
     root_links: None,
     home_links: None,
@@ -34,6 +38,16 @@ static mut PATHS: Paths = Paths {
 
 fn paths() -> &'static Paths {
     unsafe { &*(&raw const PATHS) }
+}
+
+// Host paths produced in loader scratch buffers have to outlive the stack
+// that prepared them. All setup allocations are owned by this image.
+unsafe fn permanent_path(path: *const u8) -> &'static CStr {
+    let name = unsafe { libc::strdup(path.cast()) };
+    if name.is_null() {
+        unsafe { crate::fail(b"path\0".as_ptr()) };
+    }
+    unsafe { CStr::from_ptr(name) }
 }
 
 unsafe fn backing_directory(host: &'static CStr) -> &'static CStr {
@@ -47,7 +61,7 @@ unsafe fn backing_directory(host: &'static CStr) -> &'static CStr {
     let n = directory_name(fd, name);
     sys!(libc::SYS_close, fd);
     if n > 0 {
-        CStr::from_ptr(libc::strdup(name.cast()))
+        permanent_path(name)
     } else {
         host
     }
@@ -59,6 +73,9 @@ unsafe fn home_storage(host: &CStr) -> LinkStore {
     let base = host.to_bytes();
     let size = base.len() + suffix.len();
     let storage = libc::malloc(size).cast::<u8>();
+    if storage.is_null() {
+        crate::fail(b"links\0".as_ptr());
+    }
     ptr::copy_nonoverlapping(base.as_ptr(), storage, base.len());
     ptr::copy_nonoverlapping(suffix.as_ptr(), storage.add(base.len()), suffix.len());
     LinkStore {
@@ -73,8 +90,12 @@ pub(crate) unsafe fn setup_paths(root: *const u8, args: *const *const u8, count:
         path: CStr::from_ptr(args[0].add(b"--links=".len()).cast()),
         create: false,
     };
-    let mounts = libc::calloc(count, mem::size_of::<Binding>()).cast::<Binding>();
-    let mut home: *const Binding = ptr::null();
+    // Each entry is fully initialized below, including its chain link.
+    let mounts = libc::malloc(count * mem::size_of::<Binding>()).cast::<Binding>();
+    if mounts.is_null() {
+        crate::fail(b"mounts\0".as_ptr());
+    }
+    let mut home = None;
     for (i, &arg) in args[1..].iter().enumerate() {
         let option = CStr::from_ptr(arg.cast()).to_bytes();
         let native = option.starts_with(b"--bind=");
@@ -91,19 +112,39 @@ pub(crate) unsafe fn setup_paths(root: *const u8, args: *const *const u8, count:
         binding.write(Binding {
             guest,
             host,
+            nested: false,
+            next: None,
             native,
         });
         if !native && guest == b"/home" {
-            home = binding;
+            home = Some(i);
         }
     }
+    // A native leaf (/sys, /proc, ...) need never look for nested mounts.
+    // Build immutable chains backwards so equal-length ties keep argv order.
+    let mounts = slice::from_raw_parts_mut(mounts, count - 1);
+    for i in 0..mounts.len() {
+        let name = mounts[i].guest;
+        mounts[i].nested = mounts[i].native
+            && mounts
+                .iter()
+                .any(|b| b.guest.len() > name.len() && beneath(b.guest, name));
+    }
+    let mut by_initial = [None; 256];
+    for (i, binding) in mounts.iter_mut().enumerate().rev() {
+        let chain = &mut by_initial[initial(binding.guest)];
+        binding.next = *chain;
+        *chain = Some(i);
+    }
+    let home = home.map(|i| &mounts[i]);
     PATHS = Paths {
-        root: CStr::from_ptr(root.cast()),
+        root: permanent_path(root),
         args,
-        mounts: slice::from_raw_parts(mounts, count - 1),
-        home,
+        mounts,
+        by_initial,
+        home: home.map_or(ptr::null(), ptr::from_ref),
         root_links: Some(root_links),
-        home_links: home.as_ref().map(|b| home_storage(b.host)),
+        home_links: home.map(|b| home_storage(b.host)),
     };
 }
 
@@ -156,29 +197,43 @@ unsafe fn append(out: *mut u8, used: &mut usize, src: *const u8, len: usize) -> 
     Ok(())
 }
 
-pub(crate) unsafe fn binding_at(guest: *const u8) -> *const Binding {
+fn initial(path: &[u8]) -> usize {
+    path.get(1).copied().unwrap_or(0) as usize
+}
+
+fn beneath(path: &[u8], prefix: &[u8]) -> bool {
+    path.starts_with(prefix) && matches!(path.get(prefix.len()), None | Some(b'/'))
+}
+
+pub(crate) fn binding_at(guest: &[u8]) -> *const Binding {
     let mut best: Option<&Binding> = None;
-    for b in paths().mounts {
-        if best.is_none_or(|prev| prev.guest.len() < b.guest.len())
-            && prefix_at(guest, b.guest.as_ptr(), b.guest.len())
-        {
+    let mut next = paths().by_initial[initial(guest)];
+    while let Some(index) = next {
+        let b = &paths().mounts[index];
+        next = b.next;
+        if best.is_none_or(|prev| prev.guest.len() < b.guest.len()) && beneath(guest, b.guest) {
+            if b.guest.len() == guest.len() {
+                return ptr::from_ref(b);
+            }
             best = Some(b);
         }
     }
     best.map_or(ptr::null(), ptr::from_ref)
 }
 
-pub(crate) unsafe fn host_name(dst: *mut u8, guest: *const u8, b: *const Binding) -> i64 {
+pub(crate) unsafe fn host_name(dst: *mut u8, guest: &[u8], b: *const Binding) -> i64 {
+    // Both lengths are already known. In particular, don't rescan the
+    // growing path from its first byte on each component lookup.
     let (base, mut tail) = match b.as_ref() {
-        Some(binding) => (binding.host, guest.add(binding.guest.len())),
+        Some(binding) => (binding.host, &guest[binding.guest.len()..]),
         None => (paths().root, guest),
     };
-    if *tail == b'/' && base.to_bytes() == b"/" {
-        tail = tail.add(1);
+    if tail.first() == Some(&b'/') && base.to_bytes() == b"/" {
+        tail = &tail[1..];
     }
     let mut used = 0;
     if append(dst, &mut used, base.as_ptr().cast(), base.to_bytes().len()).is_err()
-        || append(dst, &mut used, tail, path_length(tail)).is_err()
+        || append(dst, &mut used, tail.as_ptr(), tail.len()).is_err()
     {
         return TOO_LONG;
     }
@@ -219,8 +274,9 @@ pub(crate) unsafe fn directory_name(dir: i64, out: *mut u8) -> i64 {
 
 // The longest backing directory wins, including nested shared-memory mounts.
 pub(crate) unsafe fn guest_name(out: *mut u8, host: *const u8) -> i64 {
+    let host = slice::from_raw_parts(host, path_length(host));
     let root = paths().root;
-    let mut prefix = if under(host, root) {
+    let mut prefix = if beneath(host, root.to_bytes()) {
         root.to_bytes().len()
     } else {
         0
@@ -228,7 +284,7 @@ pub(crate) unsafe fn guest_name(out: *mut u8, host: *const u8) -> i64 {
     let mut best = None;
     for b in paths().mounts {
         let len = b.host.to_bytes().len();
-        if len > prefix && under(host, b.host) {
+        if len > prefix && beneath(host, b.host.to_bytes()) {
             best = Some(b);
             prefix = len;
         }
@@ -242,8 +298,8 @@ pub(crate) unsafe fn guest_name(out: *mut u8, host: *const u8) -> i64 {
             return TOO_LONG;
         }
     }
-    let tail = host.add(prefix);
-    if append(out, &mut used, tail, path_length(tail)).is_err() {
+    let tail = &host[prefix..];
+    if append(out, &mut used, tail.as_ptr(), tail.len()).is_err() {
         return TOO_LONG;
     }
     used as i64
@@ -290,10 +346,11 @@ pub(crate) unsafe fn private_name(path: *const u8, guest: *mut u8) -> *const u8 
             return b"/home\0".as_ptr();
         }
     }
-    if guest_name(guest, path) < 0 {
+    let len = guest_name(guest, path);
+    if len < 0 {
         return ptr::null();
     }
-    let Some(b) = binding_at(guest).as_ref() else {
+    let Some(b) = binding_at(slice::from_raw_parts(guest, len as usize)).as_ref() else {
         return ptr::null();
     };
     if b.native || prefix_at(guest, b"/run/spatialdesktop".as_ptr(), 19) {
@@ -339,7 +396,7 @@ unsafe fn parents(mut p: *const u8) -> bool {
 
 // A native directory can contain a guest mount. Stop delegating to the kernel
 // only if the next component can enter such a subtree.
-unsafe fn enters_mount(guest: *const u8, used: usize, mut tail: *const u8) -> bool {
+unsafe fn enters_mount(guest: &[u8], mut tail: *const u8) -> bool {
     loop {
         tail = skip_slashes(tail);
         if *tail != b'.' || *tail.add(1) != b'/' {
@@ -351,13 +408,19 @@ unsafe fn enters_mount(guest: *const u8, used: usize, mut tail: *const u8) -> bo
     if len == 0 {
         return false;
     }
-    let end = used + 1 + len;
-    paths().mounts.iter().any(|b| {
-        b.guest.len() >= end
-            && prefix_at(b.guest.as_ptr(), guest, used)
-            && (b.guest.len() == end || b.guest[end] == b'/')
-            && (0..len).all(|i| b.guest[used + 1 + i] == *tail.add(i))
-    })
+    let component = slice::from_raw_parts(tail, len);
+    let mut next = paths().by_initial[initial(guest)];
+    while let Some(index) = next {
+        let b = &paths().mounts[index];
+        if b.guest.len() > guest.len()
+            && beneath(b.guest, guest)
+            && beneath(&b.guest[guest.len() + 1..], component)
+        {
+            return true;
+        }
+        next = b.next;
+    }
+    false
 }
 
 // This describes the final component only, never a directory or symlink
@@ -415,10 +478,11 @@ pub(crate) unsafe fn map_name(
             return Err(base);
         }
         used = base as usize;
-        let mount = binding_at(guest);
-        if mount.as_ref().is_some_and(|b| b.native)
-            && !parents(path)
-            && !enters_mount(guest, used, path)
+        let base = slice::from_raw_parts(guest, used);
+        let mount = binding_at(base);
+        if mount
+            .as_ref()
+            .is_some_and(|b| b.native && !parents(path) && (!b.nested || !enters_mount(base, path)))
         {
             return Ok(Resolved {
                 mount: Some(mount),
@@ -468,19 +532,21 @@ pub(crate) unsafe fn map_name(
         if (follow < 0 && *skip_slashes(p) == 0) || (follow == 0 && *p == 0) {
             break;
         }
-        let b = binding_at(guest);
-        if b.as_ref()
-            .is_some_and(|b| b.native && b.guest.len() == used)
-            && !parents(p)
-            && !enters_mount(guest, used, p)
-        {
+        let current = slice::from_raw_parts(guest, used);
+        let b = binding_at(current);
+        if b.as_ref().is_some_and(|b| {
+            b.native
+                && b.guest.len() == used
+                && !parents(p)
+                && (!b.nested || !enters_mount(current, p))
+        }) {
             append(guest, &mut used, p, path_length(p))?;
-            if host_name(out, guest, b) != 0 {
+            if host_name(out, slice::from_raw_parts(guest, used), b) != 0 {
                 return Err(TOO_LONG);
             }
             return Ok(mapped(b, Probe::Unchecked));
         }
-        if host_name(out, guest, b) != 0 {
+        if host_name(out, current, b) != 0 {
             return Err(TOO_LONG);
         }
         let n = sys!(libc::SYS_readlinkat, libc::AT_FDCWD, out, link, PATH_MAX);
@@ -530,8 +596,9 @@ pub(crate) unsafe fn map_name(
         p = link;
         mem::swap(&mut link, &mut spare);
     }
-    let mount = binding_at(guest);
-    if host_name(out, guest, mount) != 0 {
+    let current = slice::from_raw_parts(guest, used);
+    let mount = binding_at(current);
+    if host_name(out, current, mount) != 0 {
         return Err(TOO_LONG);
     }
     Ok(mapped(mount, Probe::Unchecked))

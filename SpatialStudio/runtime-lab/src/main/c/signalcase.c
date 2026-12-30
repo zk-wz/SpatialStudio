@@ -33,6 +33,41 @@ static void stack_handler(int sig) {
     on_alternate = sig == SIGSYS && (uintptr_t)&local - (uintptr_t)alternate < sizeof alternate;
 }
 
+struct kernel_action {
+    uintptr_t handler, flags, restorer, mask;
+};
+
+static int action_buffers(void) {
+    _Alignas(8) unsigned char storage[sizeof(struct kernel_action) + 2];
+    const int signals[] = {SIGUSR1, SIGSYS};
+    for (int i = 0; i < 2; ++i) {
+        struct kernel_action saved, readback;
+        struct kernel_action next = {
+            (uintptr_t)stack_handler, SA_ONSTACK, 0,
+            (1UL << (SIGSYS - 1)) | (1UL << (SIGUSR1 - 1))
+        };
+        memset(storage, 0xa5, sizeof storage);
+        memcpy(storage + 1, &next, sizeof next);
+        if (syscall(SYS_rt_sigaction, signals[i], storage + 1, storage + 1, 8)) return 16;
+        memcpy(&saved, storage + 1, sizeof saved);
+        if (syscall(SYS_rt_sigaction, signals[i], &saved, storage + 1, 8)) return 17;
+        memcpy(&readback, storage + 1, sizeof readback);
+        if (memcmp(&readback, &next, sizeof next) || storage[0] != 0xa5 ||
+            storage[sizeof storage - 1] != 0xa5) return 18;
+    }
+    return 0;
+}
+
+static void once(int sig, siginfo_t *info, void *context) {
+    struct sigaction current, next = { .sa_handler = stack_handler };
+    unsigned char local;
+    if (sig != SIGSYS || !context || !info || info->si_signo != sig ||
+        (uintptr_t)&local - (uintptr_t)alternate >= sizeof alternate ||
+        sigaction(SIGSYS, NULL, &current) || current.sa_handler != SIG_DFL ||
+        sigaction(SIGSYS, &next, NULL)) _exit(19);
+    on_alternate = 1;
+}
+
 static int small_stack(size_t bytes) {
     stack_t stack = { .ss_sp = alternate, .ss_size = bytes };
     struct sigaction action = { .sa_handler = stack_handler, .sa_flags = SA_ONSTACK };
@@ -57,6 +92,10 @@ static int small_stack(size_t bytes) {
     if (raise(SIGSYS) || !on_alternate) return 11;
     action.sa_flags = 0;
     if (sigaction(SIGSYS, &action, NULL) || raise(SIGSYS) || on_alternate) return 12;
+    action.sa_sigaction = once;
+    action.sa_flags = SA_ONSTACK | SA_SIGINFO | SA_RESETHAND;
+    if (sigaction(SIGSYS, &action, NULL) || raise(SIGSYS) || !on_alternate ||
+        raise(SIGSYS) || on_alternate) return 20;
     return 0;
 }
 
@@ -98,6 +137,8 @@ int main(void) {
         pid_t child = fork();
         if (child == 0) {
             if (which != 3) _exit(exercise(which));
+            int buffers = action_buffers();
+            if (buffers) _exit(buffers);
             int rc = small_stack(sizeof alternate);
             _exit(rc ? rc : small_stack(16 * 1024));
         }

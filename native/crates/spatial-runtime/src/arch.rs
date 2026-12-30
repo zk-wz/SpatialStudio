@@ -2,7 +2,7 @@
 //! continuations. There must be no compiler prologue, stack spill or TLS use.
 use crate::{
     identity::TASK_IDS,
-    signals::{self, Context, Info, SpawnArea, RUNTIME_ACTION},
+    signals::{self, Context, Info, SpawnArea},
 };
 use core::{arch::naked_asm, mem::offset_of};
 
@@ -53,33 +53,73 @@ pub(crate) unsafe extern "C" fn clone_entry() -> ! {
     naked_asm!("svc #0", "cbz x0, {}", "ret x16", sym inherit_identity);
 }
 
+// A raw syscall continuation, not a normal call site. Save the guest's
+// argument and scratch registers (including clone3's x11/x12) and SIMD state
+// across the child-only Rust handoff. x16/x17 are already SRT temporaries.
 #[unsafe(naked)]
-pub(crate) unsafe extern "C" fn clone_clear_entry() -> ! {
+pub(crate) unsafe extern "C" fn private_entry() -> ! {
     naked_asm!(
         "svc #0",
         "cbnz x0, 2f",
-        "stp x1, x2, [sp, #-32]!",
-        "stp x3, x8, [sp, #16]",
-        "mov x0, #{sig}",
-        "adrp x1, {action}",
-        "add x1, x1, :lo12:{action}",
-        "mov x2, xzr",
-        "mov x3, #8",
-        "mov x8, #{set}",
-        "svc #0",
-        "cbnz x0, 3f",
-        "ldp x3, x8, [sp, #16]",
-        "ldp x1, x2, [sp], #32",
+        "sub sp, sp, #656",
+        "stp x1, x2, [sp]",
+        "stp x3, x4, [sp, #16]",
+        "stp x5, x6, [sp, #32]",
+        "stp x7, x8, [sp, #48]",
+        "stp x9, x10, [sp, #64]",
+        "stp x11, x12, [sp, #80]",
+        "stp x13, x14, [sp, #96]",
+        "stp x15, x16, [sp, #112]",
+        "stp x18, x30, [sp, #128]",
+        "stp q0, q1, [sp, #144]",
+        "stp q2, q3, [sp, #176]",
+        "stp q4, q5, [sp, #208]",
+        "stp q6, q7, [sp, #240]",
+        "stp q8, q9, [sp, #272]",
+        "stp q10, q11, [sp, #304]",
+        "stp q12, q13, [sp, #336]",
+        "stp q14, q15, [sp, #368]",
+        "stp q16, q17, [sp, #400]",
+        "stp q18, q19, [sp, #432]",
+        "stp q20, q21, [sp, #464]",
+        "stp q22, q23, [sp, #496]",
+        "stp q24, q25, [sp, #528]",
+        "stp q26, q27, [sp, #560]",
+        "stp q28, q29, [sp, #592]",
+        "stp q30, q31, [sp, #624]",
+        "mov x0, x17",
+        "bl {child}",
+        "mov x17, x0",
+        "ldp q0, q1, [sp, #144]",
+        "ldp q2, q3, [sp, #176]",
+        "ldp q4, q5, [sp, #208]",
+        "ldp q6, q7, [sp, #240]",
+        "ldp q8, q9, [sp, #272]",
+        "ldp q10, q11, [sp, #304]",
+        "ldp q12, q13, [sp, #336]",
+        "ldp q14, q15, [sp, #368]",
+        "ldp q16, q17, [sp, #400]",
+        "ldp q18, q19, [sp, #432]",
+        "ldp q20, q21, [sp, #464]",
+        "ldp q22, q23, [sp, #496]",
+        "ldp q24, q25, [sp, #528]",
+        "ldp q26, q27, [sp, #560]",
+        "ldp q28, q29, [sp, #592]",
+        "ldp q30, q31, [sp, #624]",
+        "ldp x1, x2, [sp]",
+        "ldp x3, x4, [sp, #16]",
+        "ldp x5, x6, [sp, #32]",
+        "ldp x7, x8, [sp, #48]",
+        "ldp x9, x10, [sp, #64]",
+        "ldp x11, x12, [sp, #80]",
+        "ldp x13, x14, [sp, #96]",
+        "ldp x15, x16, [sp, #112]",
+        "ldp x18, x30, [sp, #128]",
+        "add sp, sp, #656",
         "b {inherit}",
         "2: ret x16",
-        "3: mov x0, #127",
-        "mov x8, #{exit}",
-        "svc #0",
-        sig = const libc::SIGSYS,
-        action = sym RUNTIME_ACTION,
-        set = const libc::SYS_rt_sigaction,
+        child = sym signals::private_child,
         inherit = sym inherit_identity,
-        exit = const libc::SYS_exit,
     );
 }
 

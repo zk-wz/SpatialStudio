@@ -1,9 +1,9 @@
-use core::{ffi::CStr, mem, mem::MaybeUninit, ptr, slice};
+use core::{ffi::CStr, mem::MaybeUninit, ptr, slice};
 
 use crate::vfs::{
     file_type, mount_store, path_length, setup_unlink_store, target_store, Probe, Resolved,
 };
-use crate::{PATH_MAX, SYS_BIT};
+use crate::{DirectoryLock as StoreGuard, PATH_MAX};
 
 const CWD: i64 = libc::AT_FDCWD as i64;
 const NO_ENTRY: i64 = -(libc::ENOENT as i64);
@@ -120,14 +120,6 @@ fn remove_file(dir: i64, name: *const u8) -> Result<(), i64> {
     status(unsafe { sys!(libc::SYS_unlinkat, dir, name, 0) })
 }
 
-// A guest signal handler can itself enter the filesystem dispatcher. Block
-// guest signals before flock, and restore the previous mask only after close.
-struct StoreGuard {
-    fd: i64,
-    mask: u64,
-    shared: bool,
-}
-
 impl StoreGuard {
     fn acquire(store: &LinkStore, shared: bool) -> Result<Self, i64> {
         let path = store.path.as_ptr();
@@ -140,44 +132,7 @@ impl StoreGuard {
             }
             fd = unsafe { sys!(libc::SYS_openat, CWD, path, flags, 0) };
         }
-        if fd < 0 {
-            return Err(fd);
-        }
-        let block = !SYS_BIT;
-        let mut mask = 0u64;
-        let rc = unsafe {
-            sys!(
-                libc::SYS_rt_sigprocmask,
-                libc::SIG_BLOCK,
-                &raw const block,
-                &raw mut mask,
-                mem::size_of::<u64>()
-            )
-        };
-        if rc != 0 {
-            unsafe { sys!(libc::SYS_close, fd) };
-            return Err(rc);
-        }
-        let guard = Self { fd, mask, shared };
-        let mode = if shared { libc::LOCK_SH } else { libc::LOCK_EX };
-        status(unsafe { sys!(libc::SYS_flock, fd, mode) })?;
-        Ok(guard)
-    }
-}
-
-impl Drop for StoreGuard {
-    fn drop(&mut self) {
-        unsafe {
-            sys!(libc::SYS_flock, self.fd, libc::LOCK_UN);
-            sys!(libc::SYS_close, self.fd);
-            sys!(
-                libc::SYS_rt_sigprocmask,
-                libc::SIG_SETMASK,
-                &raw const self.mask,
-                0,
-                mem::size_of::<u64>()
-            );
-        }
+        Self::lock(fd, shared)
     }
 }
 

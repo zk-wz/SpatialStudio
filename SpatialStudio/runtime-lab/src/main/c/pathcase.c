@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 static int errors;
@@ -18,11 +19,42 @@ static int reads_fixture(int dir, const char *name) {
     return ok;
 }
 
+static void unaligned_status(int dir) {
+    unlinkat(dir, "first", 0);
+    unlinkat(dir, "second", 0);
+    int fd = openat(dir, "first", O_CREAT | O_EXCL | O_RDWR, 0600);
+    EXPECT(fd >= 0);
+    if (fd < 0) return;
+    EXPECT(!linkat(dir, "first", dir, "second", 0));
+    struct stat st, local;
+    struct statx extended;
+    _Alignas(8) unsigned char bytes[sizeof extended + 2];
+    EXPECT(!fstat(fd, &st) && st.st_nlink == 2);
+    memset(bytes, 0xa5, sizeof bytes);
+    EXPECT(!syscall(SYS_fstat, fd, bytes + 1));
+    memcpy(&local, bytes + 1, sizeof local);
+    EXPECT(local.st_nlink == 2 && local.st_ino == st.st_ino && local.st_uid == st.st_uid &&
+           local.st_gid == st.st_gid && bytes[0] == 0xa5 && bytes[sizeof local + 1] == 0xa5);
+    memset(bytes, 0xa5, sizeof bytes);
+    EXPECT(!syscall(SYS_newfstatat, dir, "second", bytes + 1, AT_SYMLINK_NOFOLLOW));
+    memcpy(&local, bytes + 1, sizeof local);
+    EXPECT(local.st_ino == st.st_ino && local.st_nlink == 2 && S_ISREG(local.st_mode));
+    EXPECT(!syscall(SYS_statx, dir, "second", 0, STATX_BASIC_STATS, bytes + 1));
+    memcpy(&extended, bytes + 1, sizeof extended);
+    EXPECT(extended.stx_ino == st.st_ino && extended.stx_nlink == 2 &&
+           extended.stx_uid == st.st_uid && extended.stx_gid == st.st_gid &&
+           bytes[0] == 0xa5 && bytes[sizeof extended + 1] == 0xa5);
+    EXPECT(!unlinkat(dir, "second", 0));
+    EXPECT(!unlinkat(dir, "first", 0));
+    close(fd);
+}
+
 int main(void) {
     int dir = open("/fixture", O_DIRECTORY | O_RDONLY);
     EXPECT(mkdir("/fixture/package/", 0700) == 0);
     EXPECT(rmdir("/fixture/package") == 0);
     if (dir < 0) return 1;
+    unaligned_status(dir);
     const char *names[] = {"absolute", "relative", "directory", "loop", "renamed"};
     for (int i = 0; i < 5; i++) unlinkat(dir, names[i], 0);
     EXPECT(symlinkat("/fixture/file", dir, "absolute") == 0);

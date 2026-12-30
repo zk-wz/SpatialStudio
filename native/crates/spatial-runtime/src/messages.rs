@@ -1,5 +1,6 @@
 //! Queue metadata and generations live in the session mapping. Only live
-//! queues need a data file; its used prefix is a stream of packed records.
+//! queues need a data file; a sliding window contains its packed records.
+#![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::identity::current_identity;
 use crate::ipc::{next_id, seconds_now, Generation, Lock, Permissions};
@@ -23,14 +24,22 @@ struct QueueInfo {
     qbytes: usize,
     lspid: i32,
     lrpid: i32,
+}
+
+#[repr(C)]
+struct QueueStatus {
+    info: QueueInfo,
     reserved: [u64; 2],
 }
 
-const _: () = assert!(size_of::<QueueInfo>() == 120);
+const _: () = assert!(size_of::<QueueStatus>() == 120);
 
 #[repr(C)]
 struct Queue {
     info: QueueInfo,
+    // Never expose the internal window offset in IPC_STAT's reserved words.
+    head: usize,
+    reserved: usize,
     id: i32,
     change: Generation,
 }
@@ -51,15 +60,16 @@ struct Header {
 
 const HEADER: usize = size_of::<Header>();
 
-unsafe fn name(id: i32) -> [u8; 16] {
+fn name(id: i32) -> [u8; 16] {
     let mut bytes = [0; 16];
     bytes[0] = b'q';
-    *write_id(bytes.as_mut_ptr().add(1), id as u32).sub(1) = 0;
+    // One prefix byte, at most ten decimal digits and the terminator.
+    unsafe { *write_id(bytes.as_mut_ptr().add(1), id as u32).sub(1) = 0 };
     bytes
 }
 
 impl Queues {
-    unsafe fn create(&mut self, dir: i64, key: i32, flags: i32) -> i64 {
+    fn create(&mut self, dir: i64, key: i32, flags: i32) -> i64 {
         if key != libc::IPC_PRIVATE {
             for slot in &self.slots[..self.used as usize] {
                 if slot.id != 0 && slot.info.perm.key == key {
@@ -78,17 +88,19 @@ impl Queues {
                 continue;
             }
             let file = name(id);
-            let fd = sys!(
-                libc::SYS_openat,
-                dir,
-                file.as_ptr(),
-                libc::O_CREAT | libc::O_EXCL | libc::O_RDWR | libc::O_CLOEXEC,
-                0o600
-            );
+            let fd = unsafe {
+                sys!(
+                    libc::SYS_openat,
+                    dir,
+                    file.as_ptr(),
+                    libc::O_CREAT | libc::O_EXCL | libc::O_RDWR | libc::O_CLOEXEC,
+                    0o600
+                )
+            };
             if fd < 0 {
                 return fd;
             }
-            sys!(libc::SYS_close, fd);
+            unsafe { sys!(libc::SYS_close, fd) };
             self.used = self.used.max(index as u32 + 1);
             slot.info = QueueInfo {
                 perm: Permissions::owner(key, flags),
@@ -96,6 +108,7 @@ impl Queues {
                 ctime: seconds_now(),
                 ..QueueInfo::default()
             };
+            slot.head = 0;
             slot.id = id;
             return id.into();
         }
@@ -104,7 +117,7 @@ impl Queues {
 }
 
 impl Queue {
-    unsafe fn control(&mut self, dir: i64, op: i32, arg: *mut QueueInfo) -> i64 {
+    unsafe fn control(&mut self, dir: i64, op: i32, arg: *mut QueueStatus) -> i64 {
         let q = &mut self.info;
         if op == libc::IPC_STAT {
             if !q.perm.permits(4) {
@@ -113,7 +126,13 @@ impl Queue {
             if arg.is_null() {
                 return -i64::from(libc::EFAULT);
             }
-            arg.write_unaligned(*q);
+            // The kernel IPC ABI permits unaligned guest status records.
+            unsafe {
+                arg.write_unaligned(QueueStatus {
+                    info: *q,
+                    reserved: [0; 2],
+                });
+            }
             return 0;
         }
         if op != libc::IPC_RMID && op != libc::IPC_SET {
@@ -126,21 +145,28 @@ impl Queue {
             if arg.is_null() {
                 return -i64::from(libc::EFAULT);
             }
-            let limit = (&raw const (*arg).qbytes).read_unaligned();
+            let limit = unsafe { (&raw const (*arg).info.qbytes).read_unaligned() };
             if current_identity().user.effective != 0 && limit > QUEUE_BYTES {
                 return -i64::from(libc::EPERM);
             }
-            q.perm.update(&raw const (*arg).perm, 0);
+            unsafe { q.perm.update(&raw const (*arg).info.perm, 0) };
             q.qbytes = limit;
             q.ctime = seconds_now();
             return 0;
         }
         let file = name(self.id);
-        let rc = sys!(libc::SYS_unlinkat, dir, file.as_ptr(), 0);
+        let rc = unsafe { sys!(libc::SYS_unlinkat, dir, file.as_ptr(), 0) };
         if rc == 0 {
             self.id = 0;
         }
         rc
+    }
+
+    fn received(&mut self, len: usize) {
+        self.info.cbytes -= len;
+        self.info.qnum -= 1;
+        self.info.lrpid = unsafe { sys!(libc::SYS_getpid) } as i32;
+        self.info.rtime = seconds_now();
     }
 }
 
@@ -155,12 +181,15 @@ struct Transfer {
 impl Transfer {
     // Negative selectors choose the oldest record of the lowest eligible
     // type. MSG_COPY instead indexes the record stream, starting at zero.
-    unsafe fn select(&self, data: *const u8, used: usize) -> Option<(usize, Header)> {
+    fn select(&self, data: &[u8]) -> Option<(usize, Header)> {
         let mut best: Option<(usize, Header)> = None;
         let mut index = 0;
         let mut pos = 0;
-        while pos < used {
-            let record = data.add(pos).cast::<Header>().read_unaligned();
+        while pos < data.len() {
+            // Each record is a packed header and exactly length payload
+            // bytes. The directory lock excludes changes to the window.
+            let bytes = &data[pos..pos + HEADER];
+            let record = unsafe { bytes.as_ptr().cast::<Header>().read_unaligned() };
             if self.flags & MSG_COPY != 0 {
                 if index == self.selector {
                     return Some((pos, record));
@@ -175,6 +204,9 @@ impl Transfer {
                 && record.kind as u64 <= self.selector.unsigned_abs()
                 && best.is_none_or(|(_, old)| record.kind < old.kind)
             {
+                if record.kind == 1 {
+                    return Some((pos, record));
+                }
                 best = Some((pos, record));
             }
             pos += HEADER + record.length as usize;
@@ -182,8 +214,10 @@ impl Transfer {
         best
     }
 
-    unsafe fn receive(&self, q: &mut QueueInfo, data: *mut u8, used: usize) -> i64 {
-        let Some((pos, record)) = self.select(data, used) else {
+    unsafe fn receive(&self, slot: &mut Queue, window: &mut [u8]) -> i64 {
+        let data = &window[slot.head..];
+        let used = data.len();
+        let Some((pos, record)) = self.select(data) else {
             return -i64::from(libc::ENOMSG);
         };
         let len = record.length as usize;
@@ -191,21 +225,75 @@ impl Transfer {
             return -i64::from(libc::E2BIG);
         }
         let copied = len.min(self.size);
-        self.message.cast::<i64>().write_unaligned(record.kind);
-        ptr::copy(
-            data.add(pos + HEADER),
-            self.message.add(size_of::<i64>()),
-            copied,
-        );
+        // Only the output belongs to the guest. Its type word can be
+        // unaligned and the payload may be truncated by MSG_NOERROR.
+        let payload = &data[pos + HEADER..pos + HEADER + copied];
+        unsafe {
+            self.message.cast::<i64>().write_unaligned(record.kind);
+            ptr::copy_nonoverlapping(payload.as_ptr(), self.message.add(size_of::<i64>()), copied);
+        }
         if self.flags & MSG_COPY == 0 {
-            q.cbytes -= len;
-            q.qnum -= 1;
-            q.lrpid = sys!(libc::SYS_getpid) as i32;
-            q.rtime = seconds_now();
-            let next = pos + HEADER + len;
-            ptr::copy(data.add(next), data.add(pos), used - next);
+            slot.received(len);
+            let bytes = HEADER + len;
+            let tail = used - pos - bytes;
+            let start = slot.head;
+            let end = start + pos + bytes;
+            // Remove from the nearer end. FIFO consumes no following bytes
+            // until the hole can pay for compacting the entire live window.
+            if slot.info.qnum == 0 {
+                slot.head = 0;
+            } else if pos <= tail {
+                if slot.head + bytes >= used - bytes {
+                    window.copy_within(start..start + pos, 0);
+                    window.copy_within(end.., pos);
+                    slot.head = 0;
+                } else {
+                    window.copy_within(start..start + pos, start + bytes);
+                    slot.head += bytes;
+                }
+            } else {
+                window.copy_within(end.., start + pos);
+            }
         }
         copied as i64
+    }
+
+    // Appends and sole-record FIFO receives have known offsets and sizes.
+    // Use one vector I/O without a mapping. An explicit append offset
+    // overwrites any stale suffix; publish metadata only on a full write.
+    unsafe fn stream(&self, fd: i64, offset: usize, kind: i64, size: usize) -> i64 {
+        let mut header = Header {
+            kind,
+            length: self.size as u32,
+        };
+        let parts = [
+            libc::iovec {
+                iov_base: (&raw mut header).cast(),
+                iov_len: HEADER,
+            },
+            libc::iovec {
+                iov_base: self.message.wrapping_add(size_of::<i64>()).cast(),
+                iov_len: size,
+            },
+        ];
+        let op = if self.send {
+            libc::SYS_pwritev
+        } else {
+            libc::SYS_preadv
+        };
+        // Linux arm64 passes the full file offset in the first word. Both
+        // iovecs remain live through the syscall, including empty messages.
+        let rc = unsafe { sys!(op, fd, parts.as_ptr(), parts.len(), offset, 0) };
+        if rc < 0 {
+            return rc;
+        }
+        if rc as usize != HEADER + size {
+            return -i64::from(libc::EIO);
+        }
+        if !self.send {
+            unsafe { self.message.cast::<i64>().write_unaligned(header.kind) };
+        }
+        0
     }
 
     unsafe fn transfer(&self, dir: i64, slot: &mut Queue) -> i64 {
@@ -216,13 +304,18 @@ impl Transfer {
         if self.message.is_null() {
             return -i64::from(libc::EFAULT);
         }
-        if self.send {
-            if self.size > MESSAGE_BYTES || self.message.cast::<i64>().read_unaligned() <= 0 {
+        let kind = if self.send {
+            if self.size > MESSAGE_BYTES {
+                return -i64::from(libc::EINVAL);
+            }
+            let kind = unsafe { self.message.cast::<i64>().read_unaligned() };
+            if kind <= 0 {
                 return -i64::from(libc::EINVAL);
             }
             if q.qnum >= q.qbytes || q.cbytes + self.size > q.qbytes {
                 return -i64::from(libc::EAGAIN);
             }
+            kind
         } else {
             if (self.size as i64) < 0
                 || (self.flags & MSG_COPY != 0
@@ -233,59 +326,72 @@ impl Transfer {
             if q.qnum == 0 {
                 return -i64::from(libc::ENOMSG);
             }
-        }
+            0
+        };
         let file = name(slot.id);
-        let fd = sys!(
-            libc::SYS_openat,
-            dir,
-            file.as_ptr(),
-            libc::O_RDWR | libc::O_CLOEXEC
-        );
+        let fd = unsafe {
+            sys!(
+                libc::SYS_openat,
+                dir,
+                file.as_ptr(),
+                libc::O_RDWR | libc::O_CLOEXEC
+            )
+        };
         if fd < 0 {
             return fd;
         }
         let used = q.cbytes + q.qnum * HEADER;
-        let length = used + if self.send { HEADER + self.size } else { 0 };
+        let length = slot.head + used;
         if self.send {
-            let rc = sys!(libc::SYS_ftruncate, fd, length);
-            if rc != 0 {
-                sys!(libc::SYS_close, fd);
+            let rc = unsafe { self.stream(fd, length, kind, self.size) };
+            unsafe { sys!(libc::SYS_close, fd) };
+            if rc == 0 {
+                q.cbytes += self.size;
+                q.qnum += 1;
+                q.lspid = unsafe { sys!(libc::SYS_getpid) } as i32;
+                q.stime = seconds_now();
+            }
+            return rc;
+        }
+        if q.qnum == 1 && self.selector == 0 {
+            let len = q.cbytes;
+            let copied = len.min(self.size);
+            let rc = if copied != len && self.flags & libc::MSG_NOERROR == 0 {
+                -i64::from(libc::E2BIG)
+            } else {
+                unsafe { self.stream(fd, slot.head, 0, copied) }
+            };
+            unsafe { sys!(libc::SYS_close, fd) };
+            if rc < 0 {
                 return rc;
             }
+            if self.flags & MSG_COPY == 0 {
+                slot.received(len);
+                slot.head = 0;
+            }
+            return copied as i64;
         }
-        let addr = sys!(
-            libc::SYS_mmap,
-            0,
-            length,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_SHARED,
-            fd
-        );
-        sys!(libc::SYS_close, fd);
+        let addr = unsafe {
+            sys!(
+                libc::SYS_mmap,
+                0,
+                length,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                fd
+            )
+        };
+        unsafe { sys!(libc::SYS_close, fd) };
         if addr < 0 {
             return addr;
         }
-        let data = addr as *mut u8;
-        let rc = if self.send {
-            let header = Header {
-                kind: self.message.cast::<i64>().read_unaligned(),
-                length: self.size as u32,
-            };
-            data.add(used).cast::<Header>().write_unaligned(header);
-            ptr::copy(
-                self.message.add(size_of::<i64>()),
-                data.add(used + HEADER),
-                self.size,
-            );
-            q.cbytes += self.size;
-            q.qnum += 1;
-            q.lspid = sys!(libc::SYS_getpid) as i32;
-            q.stime = seconds_now();
-            0
-        } else {
-            self.receive(q, data, used)
+        // The live window is fully initialized by stream. No reference
+        // escapes the exclusive transaction or survives the unmap.
+        let rc = unsafe {
+            let window = core::slice::from_raw_parts_mut(addr as *mut u8, length);
+            self.receive(slot, window)
         };
-        sys!(libc::SYS_munmap, addr, length);
+        unsafe { sys!(libc::SYS_munmap, addr, length) };
         rc
     }
 }
@@ -317,13 +423,13 @@ pub(crate) unsafe fn call(nr: i64, args: &[u64; 31]) -> i64 {
             return -i64::from(if waited { libc::EIDRM } else { libc::EINVAL });
         }
         if nr == libc::SYS_msgctl {
-            let rc = slot.control(dir, args[1] as i32, args[2] as *mut QueueInfo);
+            let rc = unsafe { slot.control(dir, args[1] as i32, args[2] as *mut QueueStatus) };
             if rc >= 0 && args[1] != libc::IPC_STAT as u64 {
                 slot.change.changed();
             }
             return rc;
         }
-        let rc = transfer.transfer(dir, slot);
+        let rc = unsafe { transfer.transfer(dir, slot) };
         if rc >= 0 {
             if send || transfer.flags & MSG_COPY == 0 {
                 slot.change.changed();
@@ -337,7 +443,7 @@ pub(crate) unsafe fn call(nr: i64, args: &[u64; 31]) -> i64 {
         let wait = slot.change.observe();
         drop(lock);
         waited = true;
-        let rc = wait.sleep(ptr::null());
+        let rc = unsafe { wait.sleep(ptr::null()) };
         if rc != 0 && rc != -i64::from(libc::EAGAIN) {
             return rc;
         }

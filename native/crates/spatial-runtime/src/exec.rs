@@ -137,7 +137,7 @@ pub(crate) unsafe fn execute(
     let mut line = [0; 257];
     let mut program = open_program(name, &mut line)?;
     let empty = [b"\0".as_ptr(), ptr::null()];
-    if argv.is_null() || (*argv).is_null() {
+    if argv.is_null() || argv.read_unaligned().is_null() {
         argv = empty.as_ptr();
     }
     let mut input = ptr::null();
@@ -161,14 +161,14 @@ pub(crate) unsafe fn execute(
         }
     }
     let mut argc = 0;
-    while !(*argv.add(argc)).is_null() {
+    while !argv.add(argc).read_unaligned().is_null() {
         argc += 1;
     }
     let mut next = *identity::current_identity();
     // Eight leading fields, mount arguments, up to three interpreter fields
     // and a trailing null. Group IDs and argv need not fit the work stack.
     let vector_bytes = (argc + 12 + vfs::mount_args().len()) * mem::size_of::<Name>();
-    let bytes = vector_bytes + (9 + next.count as usize) * 11;
+    let bytes = vector_bytes + (9 + next.groups.len()) * 11;
     // Keep the common case local and bounded. Never subtract an untrusted
     // argument count from SP, in particular on the dedicated spawn stack.
     let mut local = mem::MaybeUninit::<[usize; 256]>::uninit();
@@ -218,7 +218,12 @@ pub(crate) unsafe fn execute(
         }
         push(input);
     }
-    ptr::copy_nonoverlapping(argv, pos, argc + 1);
+    // Only the destination is guaranteed pointer alignment.
+    ptr::copy_nonoverlapping(
+        argv.cast::<u8>(),
+        pos.cast(),
+        (argc + 1) * mem::size_of::<Name>(),
+    );
     let rc = sys!(libc::SYS_execve, b"/proc/self/exe\0".as_ptr(), child, env);
     if !spill.is_null() {
         if let Some(area) = spawn {
