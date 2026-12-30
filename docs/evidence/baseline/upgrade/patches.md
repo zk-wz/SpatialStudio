@@ -2,6 +2,16 @@
 
 [环境安装、补丁与升级恢复](README.md)
 
+## 261230 驱动增量发布与 Debug 安装
+
+2026-12-30，B3110，PICO OS 6.4.0，普通 Debug 1.3.0（6）。[GitCode 正式附件](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-261230/environment-patch-261230.tar)由 `938e8120194` 对应的配方制作。按公开直链匿名分段读取完整 8,878,080 字节，SHA-256 `41086f6c6eee67561e86be181ae2fe4a9b73cbe22f141d648a9661791c3bd2a7` 与本地成品和远端记录一致，登记为[单卷增量](../../../../environment-patches/261230/artifact.json)。
+
+SBK `debug checkModuleBoundaries`、`prepare.py --require-verified-coverage` 和 `verify-apk-environment.py` 通过。实际导出的 APK 摘要前缀 `28d8873c418e`，通用与 Wine 下载及进度清单和源码一致，不含补丁负载。与前一版 APK 比较，rootfs、前三包元数据及 Wine 清单不变。从 260815、261214、261215、261222、261230 到新目标依次需要 4、3、2、1、0 个补丁。仅核对路径和下载量，未在设备逐个安装。
+
+`scripts/test_initial_software.py` 通过 7 项，`test_pending_device_coverage_does_not_block_debug_or_claim_release_acceptance` 预期严格模式拒绝待验覆盖包，实际未抛出异常。用上一版 APK 的 261222 选择清单独立复现相同断言；两版都没有声明替代旧版本的覆盖包。
+
+保留数据覆盖安装后，设备 Debug 摘要与导出物一致，Release 不变。安装前后 Host 和 Guest 均为 261222，无未完成事务，受管驱动为 26.3.2（rev-20），原有 Wine 261229-1 保持。未启动工作台，未确认更新。15 项设备设置无差异，休眠仍为 10 秒。[共享图像实测](../gpu.md#mesa-2633-共享窗口实测)使用同一驱动的临时加载，不代表此 APK 的提示、下载、实际安装、记版和更新后出图已验收。
+
 ## 公共执行入口、补丁模板及稍后继续使用静态交付
 
 2026-11-05，P8-002。针对下述两个用户问题完成代码修订：初始应用、GPU及本地脚本补丁共用ensureProvisionSession，在actor gate内核对RUNNING、真实PRoot存活及控制输出连接后复用唯一会话；保留维护租约、真实退出与逐包提交，不以重启或改版本号绕过。脚本补丁对维护准入、会话、事务开始、暂存、apply和verify分别记录固定阶段及结果，异常诊断不写命令或文件正文，工作流不再将普通准备异常一律归因为默认应用未装完。

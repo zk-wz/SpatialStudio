@@ -5,6 +5,8 @@
 > 基线：PICO Swan B3110，PICO OS 6.1.0；Mesa 26.2.2 路径另有 OS 6.2.0 Debug 基线回归。
 > 最新应用中心 APK 的基础 smoke 不等于重新执行完整 GPU 矩阵。
 
+后续 [261230 正式增量的发布与安装记录](upgrade/patches.md#261230-驱动增量发布与-debug-安装)单独核对公开成品和 APK 选择。下文驱动实验记录保留当时的发布状态。
+
 ## Mesa 26.3.3 共享窗口实测
 
 2026-12-30，B3110，PICO OS 6.4.0（20261221031107），Android 16，Adreno 840。普通 Debug 1.3.0（6），安装后 APK 摘要前缀 `fe9c9371df78`。同一 SRT、Smithay 和目标 Surface，普通 Guest 用户使用标准 Wayland 交换链。按[交接计划](../../plans/performance/PRODUCTIVITY-PERFORMANCE-PLAN.md#linux-图像交接)先验证驱动升级，再比较七补丁原分配与增加 [0008](../../../upstream/patches/mesa/0008-wayland-host-allocated-images.patch) 的宿主分配。两份驱动均来自同一 26.3.3 源码，只为测试进程临时选择，未覆盖设备受管驱动。
