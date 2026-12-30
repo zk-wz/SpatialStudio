@@ -3,7 +3,7 @@
 use crate::{arch, dispatch, filter, identity, SYS_BIT};
 use core::mem::{self, offset_of, size_of};
 use core::ptr;
-use core::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI64, AtomicPtr, AtomicU64, Ordering};
 
 pub(crate) const SYS_SECCOMP: i32 = 1;
 const RESTORER: u64 = 0x04000000;
@@ -98,8 +98,12 @@ pub(crate) static mut RUNTIME_ACTION: Action = Action {
     mask: 0,
 };
 
-pub(crate) fn has_handler() -> bool {
-    GUEST.handler.load(Ordering::Acquire) != 0
+fn guest(spawn: Option<&SpawnArea>) -> &GuestAction {
+    spawn.map_or(&GUEST, |area| &area.guest)
+}
+
+pub(crate) fn has_handler(spawn: Option<&SpawnArea>) -> bool {
+    guest(spawn).handler.load(Ordering::Acquire) != 0
 }
 
 pub(crate) unsafe fn install() {
@@ -162,7 +166,7 @@ unsafe fn set_action(sig: u64, mut next: *const Action, old: *mut Action, size: 
     rc
 }
 
-pub(crate) unsafe fn change_action(regs: &[u64; 31]) -> i64 {
+pub(crate) unsafe fn change_action(regs: &[u64; 31], spawn: Option<&SpawnArea>) -> i64 {
     let next = regs[1] as *const Action;
     let old = regs[2] as *mut Action;
     if regs[0] != libc::SIGSYS as u64 {
@@ -170,10 +174,13 @@ pub(crate) unsafe fn change_action(regs: &[u64; 31]) -> i64 {
     }
     // The kernel must still deliver SIGSYS to SRT. Mirror only the guest's
     // alternate-stack policy so small Go stacks never receive a full frame.
-    let saved = GUEST.load();
+    let disposition = guest(spawn);
+    let saved = disposition.load();
     let mut replacement = ptr::null();
     let mut adjusted = RUNTIME_ACTION;
-    if !next.is_null() && regs[3] == MASK_SIZE as u64 {
+    // A vfork child always needs its own dispatch entry and alternate stack,
+    // even while libc resets dispositions before executing the new program.
+    if spawn.is_none() && !next.is_null() && regs[3] == MASK_SIZE as u64 {
         let policy = |a: Action| if a.handler > 1 { a.flags & ON_STACK } else { 0 };
         let requested = policy(next.read());
         if policy(saved) != requested {
@@ -190,7 +197,7 @@ pub(crate) unsafe fn change_action(regs: &[u64; 31]) -> i64 {
     );
     if rc == 0 {
         if !next.is_null() {
-            GUEST.store(next.read());
+            disposition.store(next.read());
         }
         if !old.is_null() {
             old.write(saved);
@@ -221,14 +228,20 @@ pub(crate) unsafe fn change_mask(ctx: *mut Context) -> i64 {
     rc
 }
 
-pub(crate) unsafe fn forward(sig: i32, info: *mut Info, ctx: *mut Context) {
-    let action = GUEST.load();
+pub(crate) unsafe fn forward(
+    sig: i32,
+    info: *mut Info,
+    ctx: *mut Context,
+    spawn: Option<&SpawnArea>,
+) {
+    let disposition = guest(spawn);
+    let action = disposition.load();
     if action.handler == 1 && (*info).code != SYS_SECCOMP {
         return;
     }
     if action.handler > 1 {
         if action.flags & libc::SA_RESETHAND as u32 as u64 != 0 {
-            GUEST.handler.store(0, Ordering::Release);
+            disposition.handler.store(0, Ordering::Release);
         }
         let mask = action.mask & !SYS_BIT;
         let mut old = 0u64;
@@ -282,21 +295,34 @@ pub(crate) struct SpawnArea {
     saved_x15: u64,
     pub stack: libc::stack_t,
     pub action: Action,
+    guest: GuestAction,
+    pub(crate) buffers: AtomicPtr<crate::exec::Buffer>,
+    pub(crate) identity: AtomicPtr<identity::Identity>,
+    pub(crate) slot: *mut AtomicPtr<identity::Identity>,
 }
 
-pub(crate) unsafe fn prepare_clone(mc: &mut Machine, nr: i64) {
+pub(crate) unsafe fn prepare_clone(mc: &mut Machine, nr: i64, parent: Option<&SpawnArea>) {
     // clone3 uapi fields: flags, pidfd, child_tid, parent_tid, exit_signal, stack.
     let args = mc.regs[0] as *const u64;
-    let (flags, stack) = if nr == libc::SYS_clone {
-        (mc.regs[0], mc.regs[1])
-    } else if args.is_null() {
-        (0, 0)
+    // Short clone3 records go straight to the kernel. Do not read a stack
+    // field outside the caller's record (possibly the last word of a page).
+    let flags = if nr == libc::SYS_clone {
+        mc.regs[0]
+    } else if args.is_null() || mc.regs[1] < 64 {
+        0
     } else {
-        (args.read(), args.add(5).read())
+        args.read_unaligned()
     };
     let shared = (libc::CLONE_VM | libc::CLONE_VFORK) as u64;
-    let spawn = flags & (shared | libc::CLONE_SIGHAND as u64) == shared && stack != 0;
-    if spawn {
+    let spawn = flags & (shared | libc::CLONE_SIGHAND as u64) == shared
+        && if nr == libc::SYS_clone {
+            mc.regs[1] != 0
+        } else {
+            args.add(5).read_unaligned() != 0
+        };
+    const CLEAR_SIGHAND: u64 = 1 << 32;
+    let clear = nr == libc::SYS_clone3 && flags & CLEAR_SIGHAND != 0;
+    mc.regs[17] = if spawn {
         let addr = map_stack(SPAWN_BYTES);
         if addr < 0 {
             mc.regs[0] = addr as u64;
@@ -309,16 +335,22 @@ pub(crate) unsafe fn prepare_clone(mc: &mut Machine, nr: i64) {
         (*area).action = RUNTIME_ACTION;
         (*area).action.handler = spawn_dispatch as *const () as u64;
         (*area).action.flags |= ON_STACK;
+        let mut inherited = guest(parent).load();
+        if clear && inherited.handler > 1 {
+            inherited = Action::default();
+        }
+        (*area).guest.store(inherited);
         mc.regs[15] = addr as u64;
-    }
+        identity::inherit(Some(&*area))
+    } else {
+        identity::inherit(None)
+    };
     // Clone only after returning from this signal. No parent-local pointer
     // or Rust stack frame may outlive the suspended invocation.
-    mc.regs[17] = ptr::from_ref(identity::current_identity()) as u64;
     mc.regs[16] = mc.pc;
-    const CLEAR_SIGHAND: u64 = 1 << 32;
     mc.pc = if spawn {
         arch::spawn_entry as *const () as u64
-    } else if nr == libc::SYS_clone3 && flags & CLEAR_SIGHAND != 0 {
+    } else if clear {
         arch::clone_clear_entry as *const () as u64
     } else {
         arch::clone_entry as *const () as u64
@@ -326,7 +358,9 @@ pub(crate) unsafe fn prepare_clone(mc: &mut Machine, nr: i64) {
 }
 
 unsafe extern "C" fn spawn_dispatch(sig: i32, info: *mut Info, ctx: *mut Context) {
-    dispatch::handle(sig, info, ctx, true);
+    // The guest can replace its alternate stack, so uc_stack is not an
+    // ownership token. Only the child reads its live task slot.
+    dispatch::handle(sig, info, ctx, identity::current_spawn().as_ref());
 }
 
 // Idle stacks are a cache, never a limit on concurrent/nested traps.
@@ -403,7 +437,7 @@ pub(crate) unsafe extern "C" fn work_dispatch(
             return;
         }
     }
-    dispatch::handle(sig, info, ctx, false);
+    dispatch::handle(sig, info, ctx, None);
 }
 
 unsafe extern "C" fn signal_entry(sig: i32, info: *mut Info, ctx: *mut Context) {
@@ -415,7 +449,7 @@ unsafe extern "C" fn signal_entry(sig: i32, info: *mut Info, ctx: *mut Context) 
             libc::SYS_rt_sigaction | libc::SYS_rt_sigprocmask | libc::SYS_clone | libc::SYS_clone3
         )
     {
-        dispatch::handle(sig, info, ctx, false);
+        dispatch::handle(sig, info, ctx, None);
         return;
     }
     let stack = match WorkStack::acquire() {

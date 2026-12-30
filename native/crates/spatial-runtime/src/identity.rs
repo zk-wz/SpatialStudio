@@ -4,7 +4,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use crate::write_id;
+use crate::{signals::SpawnArea, write_id};
 
 const NGROUPS_MAX: usize = 65_536;
 const UNCHANGED: u32 = u32::MAX;
@@ -194,12 +194,40 @@ struct Snapshot {
 }
 
 static SNAPSHOTS: AtomicPtr<Snapshot> = AtomicPtr::new(ptr::null_mut());
-pub(crate) static TASK_IDS: [AtomicPtr<Identity>; 1 << 22] =
-    [const { AtomicPtr::new(ptr::null_mut()) }; 1 << 22];
+
+// One word per Linux TID. Aligned snapshot pointers have bit 0 clear. Only
+// a suspended-parent spawn has an indirect slot: changing its credentials
+// must not disconnect its signal state or the parent's buffer cleanup.
+const SPAWN_TAG: usize = 1;
+const TASK_SLOTS: usize = 1 << 22;
+pub(crate) static TASK_IDS: [AtomicPtr<Identity>; TASK_SLOTS] =
+    [const { AtomicPtr::new(ptr::null_mut()) }; TASK_SLOTS];
+
+pub(crate) unsafe fn inherit(area: Option<&SpawnArea>) -> u64 {
+    let snapshot = ptr::from_ref(current_identity()).cast_mut();
+    if let Some(area) = area {
+        area.identity.store(snapshot, Ordering::Relaxed);
+        (ptr::from_ref(area) as usize | SPAWN_TAG) as u64
+    } else {
+        snapshot as u64
+    }
+}
+
+fn spawn_area(task: *mut Identity) -> *mut SpawnArea {
+    if task.addr() & SPAWN_TAG == 0 {
+        ptr::null_mut()
+    } else {
+        task.map_addr(|addr| addr & !SPAWN_TAG).cast()
+    }
+}
 
 unsafe fn task_slot() -> &'static AtomicPtr<Identity> {
     // Linux arm64 TIDs fit in 22 bits, including in the clone trampoline.
     TASK_IDS.get_unchecked(sys!(libc::SYS_gettid) as usize)
+}
+
+pub(crate) unsafe fn current_spawn() -> *mut SpawnArea {
+    spawn_area(task_slot().load(Ordering::Acquire))
 }
 
 pub(crate) unsafe fn current_identity() -> &'static Identity {
@@ -207,10 +235,12 @@ pub(crate) unsafe fn current_identity() -> &'static Identity {
     if SNAPSHOTS.load(Ordering::Acquire).is_null() {
         return initial;
     }
-    task_slot()
-        .load(Ordering::Acquire)
-        .as_ref()
-        .unwrap_or(initial)
+    let task = task_slot().load(Ordering::Acquire);
+    let snapshot = match spawn_area(task).as_ref() {
+        Some(area) => area.identity.load(Ordering::Acquire),
+        None => task,
+    };
+    snapshot.as_ref().unwrap_or(initial)
 }
 
 unsafe fn copy_groups(src: *const u32, dst: *mut u32, count: u32) {
@@ -278,7 +308,12 @@ pub(crate) unsafe fn set_identity(next: &Identity) -> i64 {
         Ok(id) => id,
         Err(rc) => return rc,
     };
-    task_slot().store(ptr::from_ref(chosen).cast_mut(), Ordering::Release);
+    let task = task_slot();
+    let slot = match spawn_area(task.load(Ordering::Acquire)).as_ref() {
+        Some(area) => &area.identity,
+        None => task,
+    };
+    slot.store(ptr::from_ref(chosen).cast_mut(), Ordering::Release);
     0
 }
 

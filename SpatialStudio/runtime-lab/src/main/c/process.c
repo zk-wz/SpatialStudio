@@ -1,15 +1,160 @@
 #define _GNU_SOURCE
+#include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/auxv.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+enum { MANY = 33000 };
+static char alias[] = "/fixture/process-alias";
+static const char image[] = "/native/libprocesscase.so";
+static volatile sig_atomic_t delivered;
+
+static void caught(int sig) { delivered = sig; }
+
+static int executable_links(void) {
+    char path[64], buf[64];
+    snprintf(path, sizeof path, "/proc/%d/exe", getpid());
+    const char *names[] = {"/proc/self/exe", path};
+    for (int i = 0; i < 2; i++) {
+        if (readlink(names[i], buf, sizeof buf) != sizeof image - 1 ||
+            memcmp(buf, image, sizeof image - 1)) return 31;
+        memset(buf, '!', sizeof buf);
+        if (readlink(names[i], buf, 7) != 7 || memcmp(buf, image, 7) || buf[7] != '!') return 32;
+    }
+    return 0;
+}
+
+// An initialized writable page must fault back from the image, not from BSS.
+static _Alignas(65536) volatile unsigned char resource[65536] = { [0] = 17, [65535] = 43 };
+static volatile unsigned char zeroes[65536];
+
+static int check_image(char **argv) {
+    if (strcmp(argv[0], alias) || strcmp((const char *)getauxval(AT_EXECFN), alias)) return 33;
+    for (int i = 1; i < MANY; ++i) if (strcmp(argv[i], "v")) return 34;
+    struct sigaction action;
+    if (sigaction(SIGSYS, NULL, &action) || action.sa_handler != SIG_DFL) return 35;
+    if (resource[0] != 17 || resource[65535] != 43 || zeroes[0] || zeroes[65535]) return 36;
+    resource[0] = resource[65535] = 0;
+    if (madvise((void *)resource, sizeof resource, MADV_DONTNEED) ||
+        resource[0] != 17 || resource[65535] != 43) return 37;
+    int rc = executable_links();
+    if (rc) return rc;
+    pid_t child = fork();
+    if (!child) _exit(executable_links());
+    int status;
+    return child < 0 || waitpid(child, &status, 0) != child || status ? 38 : 0;
+}
+
+// Check the suspended parent's mappings on both paths: successful exec
+// never returns to the child cleanup, a rejected exec does.
+static long virtual_pages(void) {
+    char buf[64];
+    int fd = open("/proc/self/statm", O_RDONLY);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    if (close(fd) || n <= 0) return -1;
+    buf[n] = 0;
+    return strtol(buf, NULL, 10);
+}
+
+static int spawn_boundary(char *program) {
+    static char *args[MANY + 1];
+    char *env[] = {NULL};
+    args[0] = alias;
+    for (int i = 1; i < MANY; i++) args[i] = "v";
+    unlink(alias);
+    if (symlink(program, alias)) return 39;
+    struct sigaction action = { .sa_handler = caught, .sa_flags = SA_ONSTACK }, saved, after;
+    if (sigaction(SIGSYS, &action, &saved)) return 40;
+    sigset_t defaults;
+    sigemptyset(&defaults);
+    sigaddset(&defaults, SIGSYS);
+    posix_spawnattr_t attr;
+    if (posix_spawnattr_init(&attr) || posix_spawnattr_setsigdefault(&attr, &defaults) ||
+        posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_RESETIDS)) return 41;
+    long before = virtual_pages();
+    if (before <= 0) return 58;
+    for (int spawn = 0; spawn < 2; ++spawn) {
+        pid_t child;
+        if (spawn) {
+            if (posix_spawn(&child, alias, NULL, &attr, args, env)) return 42;
+        } else {
+            child = fork();
+            if (!child) { execve(alias, args, env); _exit(errno); }
+        }
+        int status;
+        if (child < 0 || waitpid(child, &status, 0) != child) return 43;
+        if (status) { fprintf(stderr, "large exec mode=%d status=%d\n", spawn, status); return 44; }
+    }
+    if (virtual_pages() != before) return 59;
+    size_t limit = 32 * (size_t)getpagesize();
+    char *long_arg = mmap(NULL, limit + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (long_arg == MAP_FAILED) return 60;
+    args[MANY - 1] = memset(long_arg, 'x', limit);
+    pid_t rejected;
+    int error = posix_spawn(&rejected, alias, NULL, &attr, args, env);
+    if (!error) waitpid(rejected, NULL, 0);
+    if (error != E2BIG || munmap(long_arg, limit + 1) || virtual_pages() != before) return 61;
+    if (posix_spawnattr_destroy(&attr) || unlink(alias)) return 45;
+    if (sigaction(SIGSYS, NULL, &after) || after.sa_handler != caught ||
+        !(after.sa_flags & SA_ONSTACK) || raise(SIGSYS) || delivered != SIGSYS) return 46;
+    return sigaction(SIGSYS, &saved, NULL) ? 47 : 0;
+}
+
+static int image_boundary(void) {
+    // Change only a private copy of the bundled static sample. PT_NULL is
+    // ignored by Linux; AT_PHDR must be inferred from the first PT_LOAD.
+    int fd = open("/native/libimagecase.so", O_RDONLY);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st)) return 53;
+    Elf64_Ehdr *elf = mmap(NULL, st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    if (elf == MAP_FAILED || close(fd)) return 54;
+    Elf64_Phdr *phdr = (void *)((char *)elf + elf->e_phoff);
+    for (int i = 0; i < elf->e_phnum; ++i)
+        if (phdr[i].p_type == PT_PHDR) phdr[i].p_type = PT_NULL;
+    memcpy(elf->e_ident + 8, "AI\002", 3);
+    const char entry[] = "/fixture/image";
+    unlink(entry);
+    fd = open(entry, O_WRONLY | O_CREAT | O_EXCL, 0700);
+    if (fd < 0 || write(fd, elf, st.st_size) != st.st_size || close(fd) || munmap(elf, st.st_size)) return 55;
+    pid_t pid = fork();
+    if (!pid) {
+        close(STDIN_FILENO);
+        execl(entry, "alias", "--appimage-offset", NULL);
+        _exit(errno);
+    }
+    int status;
+    if (pid < 0 || waitpid(pid, &status, 0) != pid || unlink(entry)) return 56;
+    if (status) { fprintf(stderr, "image status=%d\n", status); return 57; }
+    return 0;
+}
+
+static int short_clone(void) {
+    size_t page = getpagesize();
+    char *base = mmap(NULL, page * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (base == MAP_FAILED || mprotect(base + page, page, PROT_NONE)) return 48;
+    unsigned long *flags = (void *)(base + page - sizeof *flags);
+    for (int spawn = 0; spawn < 2; ++spawn) {
+        *flags = spawn ? CLONE_VM | CLONE_VFORK : 0;
+        if (syscall(SYS_clone3, flags, sizeof *flags) != -1 || errno != EINVAL) {
+            fprintf(stderr, "short clone mode=%d errno=%d\n", spawn, errno);
+            return 49;
+        }
+    }
+    return munmap(base, page * 2) ? 51 : 0;
+}
 
 static void *thread_main(void *arg) {
     sigset_t set, old, current;
@@ -72,6 +217,9 @@ static void *parallel_launch(void *arg) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == MANY) return check_image(argv);
+    if (argc == 3 && !strcmp(argv[1], "closed"))
+        return !(fcntl(atoi(argv[2]), F_GETFD) == -1 && errno == EBADF);
     if (argc == 2) {
         char ch;
         int fd = open("/fixture/file", O_RDONLY);
@@ -79,6 +227,17 @@ int main(int argc, char **argv) {
         ch = *getenv("LAB_CHILD");
         return write(STDOUT_FILENO, &ch, 1) != 1;
     }
+    pid_t probe = fork();
+    if (!probe) _exit(short_clone());
+    int status = -1;
+    if (probe < 0 || waitpid(probe, &status, 0) != probe || status) {
+        fprintf(stderr, "short clone status=%d\n", probe > 0 ? status : -1);
+        return 52;
+    }
+    int boundary = spawn_boundary(argv[0]);
+    if (boundary) return boundary;
+    boundary = image_boundary();
+    if (boundary) return boundary;
     const char *path = "/fixture/exec-test";
     unlink(path);
     int fd = open(path, O_CREAT | O_WRONLY | O_EXCL, 0600);

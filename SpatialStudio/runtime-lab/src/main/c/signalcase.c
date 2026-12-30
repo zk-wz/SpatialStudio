@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -75,7 +76,22 @@ static int exercise(int which) {
     return 0;
 }
 
+static int host_policy(void) {
+    // ARM64: the extension verifier queries NUMA, Wine probes futex_waitv
+    // and one of its builds uses unassigned syscall 374. On this host each
+    // probe must report absence with the original session policy.
+    const long calls[] = {SYS_get_mempolicy, SYS_futex_waitv, 374};
+    for (size_t i = 0; i < sizeof calls / sizeof *calls; ++i) {
+        if (syscall(calls[i], 0, 0, 0, 0, 0, 0) != -1 || errno != ENOSYS) {
+            fprintf(stderr, "policy call=%ld errno=%d\n", calls[i], errno);
+            return 15;
+        }
+    }
+    return 0;
+}
+
 int main(void) {
+    if (host_policy()) return 15;
     int failed = 0;
     const char *labels[] = { "handler-ok", "return-ok", "small-stack-ok" };
     for (int which = 1; which <= 3; ++which) {

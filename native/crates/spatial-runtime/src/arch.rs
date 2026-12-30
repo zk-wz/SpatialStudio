@@ -28,7 +28,7 @@ pub(crate) unsafe extern "C" fn signal_return_masked() -> ! {
     naked_asm!("b {}", sym signal_return);
 }
 
-// x16 carries the continuation and x17 the immutable identity. In particular
+// x16 carries the continuation and x17 the inherited task slot value.
 // glibc's clone3 wrapper still needs its original x11 and x12 on return.
 #[unsafe(naked)]
 unsafe extern "C" fn inherit_identity() -> ! {
@@ -98,6 +98,13 @@ pub(crate) unsafe extern "C" fn spawn_entry() -> ! {
         "mov x8, #{altstack}",
         "svc #0",
         "cbnz x0, 3f",
+        "mov x8, #{gettid}",
+        "svc #0",
+        "adrp x1, {tasks}",
+        "add x1, x1, :lo12:{tasks}",
+        "add x1, x1, x0, lsl #3",
+        "str x1, [x15, #{slot}]",
+        "stlr x17, [x1]",
         "mov x0, #{sig}",
         "add x1, x15, #{action}",
         "mov x2, xzr",
@@ -108,9 +115,31 @@ pub(crate) unsafe extern "C" fn spawn_entry() -> ! {
         "ldr x15, [x15]",
         "ldp x3, x8, [sp, #16]",
         "ldp x1, x2, [sp], #32",
-        "b {inherit}",
+        "mov x0, xzr",
+        "ret x16",
         "2: stp x0, x1, [sp, #-16]!",
         "stp x8, xzr, [sp, #-16]!",
+        // A dead child's TID can already have been reused. Clear only the
+        // entry that still points at this parent's allocation.
+        "ldr x1, [x15, #{slot}]",
+        "cbz x1, 4f",
+        "6: ldaxr x8, [x1]",
+        "cmp x8, x17",
+        "b.ne 7f",
+        "stlxr w8, xzr, [x1]",
+        "cbnz w8, 6b",
+        "b 4f",
+        "7: clrex",
+        // Successful exec does not return through Rust. Reclaim any spilled
+        // argument vectors in the shared VM before releasing the child stack.
+        "4: ldr x0, [x15, #{buffers}]",
+        "cbz x0, 5f",
+        "ldp x8, x1, [x0]",
+        "str x8, [x15, #{buffers}]",
+        "mov x8, #{unmap}",
+        "svc #0",
+        "b 4b",
+        "5:",
         "mov x0, x15",
         "ldr x15, [x15]",
         "mov x1, #{bytes}",
@@ -124,10 +153,13 @@ pub(crate) unsafe extern "C" fn spawn_entry() -> ! {
         "svc #0",
         stack = const offset_of!(SpawnArea, stack),
         action = const offset_of!(SpawnArea, action),
+        buffers = const offset_of!(SpawnArea, buffers),
+        slot = const offset_of!(SpawnArea, slot),
+        gettid = const libc::SYS_gettid,
         altstack = const libc::SYS_sigaltstack,
         sig = const libc::SIGSYS,
         set = const libc::SYS_rt_sigaction,
-        inherit = sym inherit_identity,
+        tasks = sym TASK_IDS,
         bytes = const signals::SPAWN_BYTES,
         unmap = const libc::SYS_munmap,
         exit = const libc::SYS_exit,
@@ -153,27 +185,5 @@ pub(crate) unsafe extern "C" fn call_on_stack(
         "ldp x19, x30, [sp], #16",
         "ret",
         sym signals::work_dispatch,
-    );
-}
-
-// Only for exec inside the parent-owned posix_spawn area. A new anonymous
-// mapping would leak in the parent after a successful child exec.
-#[unsafe(naked)]
-pub(crate) unsafe extern "C" fn spawn_exec(
-    args: *const crate::exec::Arguments,
-    bytes: usize,
-) -> i64 {
-    naked_asm!(
-        "stp x29, x30, [sp, #-16]!",
-        "mov x29, sp",
-        "add x1, x1, #15",
-        "and x1, x1, #-16",
-        "sub sp, sp, x1",
-        "mov x1, sp",
-        "bl {}",
-        "mov sp, x29",
-        "ldp x29, x30, [sp], #16",
-        "ret",
-        sym crate::exec::exec_with_buffer,
     );
 }

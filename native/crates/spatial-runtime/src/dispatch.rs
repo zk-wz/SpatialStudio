@@ -2,7 +2,7 @@
 //! sandbox have distinct owners. Never silently consume a guest's SIGSYS.
 use crate::{
     exec, files, filter, identity, ipc, peers,
-    signals::{self, Context, Info},
+    signals::{self, Context, Info, SpawnArea},
     socket, terminal,
 };
 
@@ -10,7 +10,7 @@ const UNSUPPORTED: i64 = -(libc::ENOSYS as i64);
 // Linux generic syscall table; libc 0.2.191 omits this on AArch64 musl.
 const FCHMODAT2: i64 = 452;
 
-unsafe fn external(nr: i64, regs: &[u64; 31]) -> Option<i64> {
+unsafe fn external(nr: i64, regs: &[u64; 31], spawn: Option<&SpawnArea>) -> Option<i64> {
     if matches!(
         nr,
         libc::SYS_semget
@@ -30,7 +30,7 @@ unsafe fn external(nr: i64, regs: &[u64; 31]) -> Option<i64> {
     }
     // libc can fall back for unavailable host calls. Linux reserves 295..402
     // on generic architectures, with the same semantics as sys_ni_syscall.
-    let unhandled = !signals::has_handler();
+    let unhandled = !signals::has_handler(spawn);
     let registration = matches!(nr, libc::SYS_set_robust_list | libc::SYS_rseq);
     let fallback = registration
         || matches!(
@@ -49,25 +49,30 @@ unsafe fn external(nr: i64, regs: &[u64; 31]) -> Option<i64> {
     (fallback && filter::session_only(unhandled && registration)).then_some(UNSUPPORTED)
 }
 
-pub(crate) unsafe fn handle(sig: i32, info: *mut Info, ctx: *mut Context, spawn: bool) {
+pub(crate) unsafe fn handle(
+    sig: i32,
+    info: *mut Info,
+    ctx: *mut Context,
+    spawn: Option<&SpawnArea>,
+) {
     let nr = (*info).syscall as i64;
     let local = (*info).code == signals::SYS_SECCOMP && (*info).errno == filter::LOCAL_EVENT;
     if !local {
         if (*info).code == signals::SYS_SECCOMP && (*info).errno == 0 {
-            if let Some(rc) = external(nr, &(*ctx).machine.regs) {
+            if let Some(rc) = external(nr, &(*ctx).machine.regs, spawn) {
                 (*ctx).machine.regs[0] = rc as u64;
                 return;
             }
         }
-        signals::forward(sig, info, ctx);
+        signals::forward(sig, info, ctx, spawn);
         return;
     }
     if matches!(nr, libc::SYS_clone | libc::SYS_clone3) {
-        signals::prepare_clone(&mut (*ctx).machine, nr);
+        signals::prepare_clone(&mut (*ctx).machine, nr, spawn);
         return;
     }
     let rc = match nr {
-        libc::SYS_rt_sigaction => signals::change_action(&(*ctx).machine.regs),
+        libc::SYS_rt_sigaction => signals::change_action(&(*ctx).machine.regs, spawn),
         libc::SYS_rt_sigprocmask => signals::change_mask(ctx),
         _ => local_call(nr, &mut (*ctx).machine.regs, spawn),
     };
@@ -75,7 +80,7 @@ pub(crate) unsafe fn handle(sig: i32, info: *mut Info, ctx: *mut Context, spawn:
 }
 
 #[inline(never)]
-unsafe fn local_call(nr: i64, regs: &mut [u64; 31], spawn: bool) -> i64 {
+unsafe fn local_call(nr: i64, regs: &mut [u64; 31], spawn: Option<&SpawnArea>) -> i64 {
     let (a, b, c) = (regs[0] as i64, regs[1] as i64, regs[2] as i64);
     match nr {
         libc::SYS_prctl => {

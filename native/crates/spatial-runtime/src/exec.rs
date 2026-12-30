@@ -1,10 +1,10 @@
 //! Preserve kernel exec semantics (PID, signals, open files and CLOEXEC).
 //! Pass the already opened ELF across exec, not a name that can be replaced.
 use crate::{
-    appimage, arch, equals, identity, links::LinkLock, managed_files, peers, vfs, write_id,
-    PATH_MAX,
+    appimage, equals, identity, links::LinkLock, managed_files, peers, signals::SpawnArea, vfs,
+    write_id, PATH_MAX,
 };
-use core::{mem, ptr};
+use core::{mem, ptr, sync::atomic::Ordering};
 
 type Name = *const u8;
 type Header = [u8; 257];
@@ -94,71 +94,34 @@ fn interpreter(line: &mut Header) -> (Name, Name) {
     (line[start..].as_ptr(), option)
 }
 
-// Borrowed only across the synchronous call to exec_with_buffer. The assembly
-// trampoline passes the pointer through without interpreting any field.
+// The parent continuation reads this header after successful shared-VM exec.
+// Nested signals can be preparing more than one argument vector.
 #[repr(C)]
-pub(crate) struct Arguments {
-    name: Name,
-    input: Name,
-    option: Name,
-    fd: i64,
-    argv: *const Name,
-    argc: usize,
-    env: i64,
-    vector_bytes: usize,
-    who: *const identity::Identity,
+pub(crate) struct Buffer {
+    previous: *mut Buffer,
+    bytes: usize,
 }
 
-pub(crate) unsafe extern "C" fn exec_with_buffer(args: *const Arguments, buffer: *mut u8) -> i64 {
-    let args = &*args;
-    let mut number = [0; 11];
-    *write_id(number.as_mut_ptr(), args.fd as u32).sub(1) = 0;
-    let state = buffer.add(args.vector_bytes);
-    let mut next = *args.who;
-    if managed_files::has_managed_files() && next.keep != 0 && next.no_new_privs == 0 {
-        let mut st = mem::MaybeUninit::<libc::stat>::uninit();
-        if sys!(libc::SYS_fstat, args.fd, st.as_mut_ptr()) == 0
-            && managed_files::managed_stat(st.assume_init_ref())
-                .is_some_and(|file| file.setuid as u32 != 0)
-        {
-            next.user.effective = 0;
-        }
+unsafe fn allocate(bytes: usize, spawn: Option<&SpawnArea>) -> Result<*mut Buffer, i64> {
+    let bytes = bytes + mem::size_of::<Buffer>();
+    let addr = sys!(
+        libc::SYS_mmap,
+        0,
+        bytes,
+        libc::PROT_READ | libc::PROT_WRITE,
+        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+        -1
+    );
+    if addr < 0 {
+        return Err(addr);
     }
-    identity::export_identity(state, &next);
-    let child = buffer.cast::<Name>();
-    let mut pos = child;
-    let mut push = |value: Name| {
-        pos.write(value);
-        pos = pos.add(1);
-    };
-    push(args.name);
-    push(b"child\0".as_ptr());
-    push(number.as_ptr());
-    push(vfs::root_path());
-    push(args.name);
-    push(state);
-    push(peers::peer_file());
-    let managed = managed_files::managed_arg();
-    if !managed.is_null() {
-        push(managed);
+    let header = addr as *mut Buffer;
+    let previous = spawn.map_or(ptr::null_mut(), |area| area.buffers.load(Ordering::Relaxed));
+    header.write(Buffer { previous, bytes });
+    if let Some(area) = spawn {
+        area.buffers.store(header, Ordering::Release);
     }
-    for &arg in vfs::mount_args() {
-        push(arg);
-    }
-    if !args.input.is_null() {
-        push(args.name);
-        if !args.option.is_null() {
-            push(args.option);
-        }
-        push(args.input);
-    }
-    ptr::copy_nonoverlapping(args.argv, pos, args.argc + 1);
-    sys!(
-        libc::SYS_execve,
-        b"/proc/self/exe\0".as_ptr(),
-        child,
-        args.env
-    )
+    Ok(header)
 }
 
 #[inline(never)]
@@ -166,7 +129,7 @@ pub(crate) unsafe fn execute(
     mut name: Name,
     mut argv: *const Name,
     env: i64,
-    spawn: bool,
+    spawn: Option<&SpawnArea>,
 ) -> Result<i64, i64> {
     if equals(name, b"/proc/self/exe\0".as_ptr()) {
         name = super::files::executable();
@@ -201,37 +164,67 @@ pub(crate) unsafe fn execute(
     while !(*argv.add(argc)).is_null() {
         argc += 1;
     }
-    let who = identity::current_identity();
+    let mut next = *identity::current_identity();
     // Eight leading fields, mount arguments, up to three interpreter fields
     // and a trailing null. Group IDs and argv need not fit the work stack.
     let vector_bytes = (argc + 12 + vfs::mount_args().len()) * mem::size_of::<Name>();
-    let bytes = vector_bytes + (9 + who.count as usize) * 11;
-    let args = Arguments {
-        name,
-        input,
-        option,
-        fd: program.0,
-        argv,
-        argc,
-        env,
-        vector_bytes,
-        who,
+    let bytes = vector_bytes + (9 + next.count as usize) * 11;
+    // Keep the common case local and bounded. Never subtract an untrusted
+    // argument count from SP, in particular on the dedicated spawn stack.
+    let mut local = mem::MaybeUninit::<[usize; 256]>::uninit();
+    let mut spill = ptr::null_mut();
+    let buffer = if bytes <= mem::size_of_val(&local) {
+        local.as_mut_ptr().cast::<u8>()
+    } else {
+        spill = allocate(bytes, spawn)?;
+        spill.add(1).cast::<u8>()
     };
-    if spawn {
-        return Ok(arch::spawn_exec(&args, bytes));
+    let mut number = [0; 11];
+    *write_id(number.as_mut_ptr(), program.0 as u32).sub(1) = 0;
+    let state = buffer.add(vector_bytes);
+    if managed_files::has_managed_files() && next.keep != 0 && next.no_new_privs == 0 {
+        let mut st = mem::MaybeUninit::<libc::stat>::uninit();
+        if sys!(libc::SYS_fstat, program.0, st.as_mut_ptr()) == 0
+            && managed_files::managed_stat(st.assume_init_ref()).is_some_and(|file| file.setuid)
+        {
+            next.user.effective = 0;
+        }
     }
-    let addr = sys!(
-        libc::SYS_mmap,
-        0,
-        bytes,
-        libc::PROT_READ | libc::PROT_WRITE,
-        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-        -1
-    );
-    if addr < 0 {
-        return Err(addr);
+    identity::export_identity(state, &next);
+    let child = buffer.cast::<Name>();
+    let mut pos = child;
+    let mut push = |value: Name| {
+        pos.write(value);
+        pos = pos.add(1);
+    };
+    push(name);
+    push(b"child\0".as_ptr());
+    push(number.as_ptr());
+    push(vfs::root_path());
+    push(name);
+    push(state);
+    push(peers::peer_file());
+    let managed = managed_files::managed_arg();
+    if !managed.is_null() {
+        push(managed);
     }
-    let rc = exec_with_buffer(&args, addr as _);
-    sys!(libc::SYS_munmap, addr, bytes);
+    for &arg in vfs::mount_args() {
+        push(arg);
+    }
+    if !input.is_null() {
+        push(name);
+        if !option.is_null() {
+            push(option);
+        }
+        push(input);
+    }
+    ptr::copy_nonoverlapping(argv, pos, argc + 1);
+    let rc = sys!(libc::SYS_execve, b"/proc/self/exe\0".as_ptr(), child, env);
+    if !spill.is_null() {
+        if let Some(area) = spawn {
+            area.buffers.store((*spill).previous, Ordering::Release);
+        }
+        sys!(libc::SYS_munmap, spill, (*spill).bytes);
+    }
     Ok(rc)
 }
