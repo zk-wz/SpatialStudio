@@ -82,8 +82,12 @@ class FileRepositoryTest {
         assertTrue(Files.isSymbolicLink(home.resolve("renamed.txt").toPath()))
     }
     @Test fun `deleting SRT home names updates the count and releases the last backing file`() {
-        val runtime = temp.root.resolve("home_links")
-        val compile = ProcessBuilder("cc", "../spatial-runtime/tests/home_links.c", "-o", runtime.path)
+        val target = temp.root.resolve("target")
+        val runtime = target.resolve("debug/examples/home_links")
+        val compile = ProcessBuilder(
+            "cargo", "build", "--locked", "--manifest-path", "../../native/crates/spatial-runtime/Cargo.toml",
+            "--features", "linux-fixture", "--example", "home_links", "--target-dir", target.path,
+        )
         assertEquals(0, compile.inheritIO().start().waitFor())
         assertEquals(0, ProcessBuilder(runtime.path).directory(temp.root).inheritIO().start().waitFor())
         val home = temp.root.resolve("home")
