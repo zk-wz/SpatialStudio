@@ -16,6 +16,12 @@
 | 新增 Guest 编译用的头文件或链接库 | 对照[锁定的 ARM sysroot](PATCH-AND-APK-BUILD.md#arm-编译输入)检查精简归档。CI 重建的是组件，不是编译输入；本机已有完整 sysroot 可能掩盖缺项。 |
 | 升级 SBK 本身 | 同时更新 `spatial-build.toml` 的 `kit` 和工作流 `jobs.android.uses` 的完整提交 SHA。普通应用改动不必改这两处。 |
 
+### 维护启动画像
+
+日常发布不需要连接头显或重新采样。工作台的 [Startup Profile](../../SpatialStudio/app/src/release/baselineProfiles/startup-prof.txt) 只列首帧经过的稳定类，供 R8 整理 DEX；[Baseline Profile](../../SpatialStudio/app/src/release/baselineProfiles/baseline-prof.txt) 按完整方法签名补充 ART 提示，与依赖画像合并。两者随 `app/src/release` 进入独立工程，不属于原生组件，不需要新增保留规则。
+
+启动流程、PICO SDK 或 Compose 变化后，按[同机采样与验包记录](../evidence/distribution/build.md#release-启动画像与-arm64-像素转换)复核。只选实机经过、用本次 R8 映射能定位到方法体的路径；排除调试代码、合成名及混淆短名。分别核对主 DEX 类、最终 `baseline.prof` 的方法标记与 APK 增量。删除失效条目，不用整包通配符补齐。发布包在设备上的实际编译状态要另验。
+
 ### 推送后怎么看结果
 
 在 [Actions → Android](https://github.com/zk-wz/SpatialStudio/actions/workflows/android.yml) 按**本次提交号**打开对应运行，先看失败的是哪一步：

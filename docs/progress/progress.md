@@ -12,6 +12,7 @@
 - [应用中心 OTA](../design/platform/APP-CENTER-OTA.md) 的 1.2.0 目录来自 1.1.2，服务目标为 1.2。已回读 23 个入口、21 个归档，条件请求返回 304。1.1.2 原目录未变。默认、1.0、1.1、1.1.1 目录不提供微信，已安装数据不因目录更新而移除。
 - 会话和图形链见[四层架构](../design/ARCHITECTURE.md)。Rust SRT 沿用既有 Linux 环境和主目录。[真机复查](../evidence/runtime/session.md#rust-srt-历史故障复查)覆盖派生、信号、文件身份、会话通信与 Debug 原位升级后的无窗会话；[同机对照](../evidence/runtime/session.md#rust-srt-路径性能对照)显示部分路径操作耗时降低，不代表图形应用或长期稳定性验收。早期 PRoot 数据只用于历史对照。
 - 2026-12-30，[原生服务迁移后的本地 Debug](../evidence/runtime/native-handoff.md)已保留数据安装。头显验证了受限下载与关停并发、输入法、图像恢复、共享空间交互和同一客户端逐窗关闭；同机首次编辑就绪中位数从 402 ms 降至 139 ms。暂无有效 App FPS 样本，不代表正式版性能。
+- 2026-12-30，[Release 画像与图标转换对照](../evidence/distribution/build.md#release-启动画像与-arm64-像素转换)已完成本地未签名验包和 Debug 实机图片专项。首帧样本指令分布从 377 页收拢到 262 页，APK 增加 0.49%；平台签名包的实际 ART 编译与启动耗时未验。
 
 ## 最近结果与下一步
 

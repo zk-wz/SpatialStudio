@@ -73,3 +73,4 @@
 - [测试集上传验证](build.md#测试集上传验证)
 - [PICO Emulator 6.1 管理页窗口化导航](build.md#pico-emulator-61-管理页窗口化导航)
 - [常规回归取消批量图形窗口](build.md#常规回归取消批量图形窗口)
+- [Release 启动画像与 ARM64 像素转换](build.md#release-启动画像与-arm64-像素转换)
