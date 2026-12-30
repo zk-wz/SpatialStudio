@@ -93,6 +93,7 @@ endian = 'little'
 
 [properties]
 needs_exe_wrapper = true
+spatial_image_allocator = '$REPO/native/crates/wayland-core/spatial-image-allocator-v1.xml'
 
 [built-in options]
 buildtype = 'release'

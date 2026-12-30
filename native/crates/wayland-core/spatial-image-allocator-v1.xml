@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="spatial_image_allocator_v1">
+  <interface name="spatial_image_allocator_v1" version="1">
+    <description summary="allocate a linear rendering image in the compositor">
+      For each allocate request the compositor sends exactly one ready or
+      unavailable event, in request order. The new wl_buffer and the dma-buf
+      refer to the same pixels, starting at offset zero. The returned byte
+      stride describes the complete row including padding. The producer
+      publishes a write sync_file to the dma-buf before commit and waits
+      for wl_buffer.release before reuse.
+      Destroying the allocator does not destroy its buffers.
+    </description>
+    <request name="destroy" type="destructor"/>
+    <request name="allocate">
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+      <arg name="format" type="uint" summary="DRM fourcc"/>
+    </request>
+    <event name="ready">
+      <arg name="buffer" type="new_id" interface="wl_buffer"/>
+      <arg name="pixels" type="fd"/>
+      <arg name="stride" type="uint" summary="linear row pitch in bytes"/>
+    </event>
+    <event name="unavailable"/>
+  </interface>
+</protocol>

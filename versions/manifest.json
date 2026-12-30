@@ -210,11 +210,16 @@
           "file": "upstream/patches/mesa/0007-restore-a8xx-gmem-resolve-mode.patch",
           "sha256": "038d9834e6139866f09bc1c002a356216fd6e32a419029ded3fac7b1b086a23b",
           "note": "Restore disabled full-frame GMEM resolve mode on A8xx static and bin restore paths."
+        },
+        {
+          "file": "upstream/patches/mesa/0008-wayland-host-allocated-images.patch",
+          "sha256": "29b6b15643a2b853d61d6d749a1933d7cbd99a64a161ba8d8637d2fbdbe21968",
+          "note": "Use compositor-owned linear images and an explicit common pitch for Wayland swapchain images and their aliases, preserving dma-buf semaphore handoff."
         }
       ],
       "guestPrefix": "/opt/spatial-gpu",
       "note": "glvnd build ships libEGL_mesa only (no libGLESv2_mesa in Mesa 26); guest GLESv2 routes through the glvnd libGLESv2.so.2 dispatcher to the EGL vendor; libEGL_mesa carries an $ORIGIN RUNPATH (patchelf post-install) so glvnd's dlopen resolves the co-located libgallium without LD_LIBRARY_PATH; 50_spatial.json sets BOTH the top-level and the nested ICD.library_path to the prefix-relative path (glvnd reads the nested key only)",
-      "artifactSha256": "5994cfc64e3a5d00d572eae7122401763a24f7044da671170e9622f1857af049"
+      "artifactSha256": "8dd46213f0895ff734037c04898c6409ee241be38da92890c092fcce26f7ce1b"
     },
     "smithay": {
       "status": "vendored",

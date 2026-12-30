@@ -1,0 +1,268 @@
+--- a/src/vulkan/wsi/meson.build
++++ b/src/vulkan/wsi/meson.build
+@@ -20,6 +20,7 @@
+   files_vulkan_wsi += wp_files['fifo-v1']
+   files_vulkan_wsi += wp_files['commit-timing-v1']
+   files_vulkan_wsi += wp_files['linux-dmabuf-v1']
++  files_vulkan_wsi += mod_wl.scan_xml(meson.get_external_property('spatial_image_allocator'), include_core_only : false)
+   files_vulkan_wsi += wp_files['presentation-time']
+   files_vulkan_wsi += wp_files['tearing-control-v1']
+   links_vulkan_wsi += libloader_wayland_helper
+--- a/src/vulkan/wsi/wsi_common_wayland.c
++++ b/src/vulkan/wsi/wsi_common_wayland.c
+@@ -28,6 +28,7 @@
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <unistd.h>
++#include <fcntl.h>
+ #include <errno.h>
+ #include <string.h>
+ #include <poll.h>
+@@ -45,6 +46,7 @@
+ #include "fifo-v1-client-protocol.h"
+ #include "commit-timing-v1-client-protocol.h"
+ #include "linux-dmabuf-v1-client-protocol.h"
++#include "spatial-image-allocator-v1-client-protocol.h"
+ #include "presentation-time-client-protocol.h"
+ #include "linux-drm-syncobj-v1-client-protocol.h"
+ #include "tearing-control-v1-client-protocol.h"
+@@ -109,6 +111,7 @@
+ 
+    struct wl_shm *wl_shm;
+    struct zwp_linux_dmabuf_v1 *wl_dmabuf;
++   struct spatial_image_allocator_v1 *image_allocator;
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+    struct wp_tearing_control_manager_v1 *tearing_control_manager;
+    struct wp_linux_drm_syncobj_manager_v1 *wl_syncobj;
+@@ -191,6 +194,8 @@
+ 
+ struct wsi_wl_swapchain {
+    struct wsi_swapchain base;
++   VkSubresourceLayout host_plane;
++   VkImageDrmFormatModifierExplicitCreateInfoEXT host_modifier;
+ 
+    struct wsi_wl_surface *wsi_wl_surface;
+    struct wp_tearing_control_v1 *tearing_control;
+@@ -1497,6 +1502,34 @@
+ #define MESA_WL_FIXES_VERSION 1
+ #endif
+ 
++struct wsi_wl_allocation {
++   struct wl_buffer *buffer;
++   int fd;
++   uint32_t stride;
++};
++
++static void
++host_image_ready(void *data, struct spatial_image_allocator_v1 *allocator,
++                 struct wl_buffer *buffer, int fd, uint32_t stride)
++{
++   struct wsi_wl_allocation *allocation = data;
++   allocation->buffer = buffer;
++   allocation->fd = fd;
++   allocation->stride = stride;
++}
++
++static void
++host_image_unavailable(void *data, struct spatial_image_allocator_v1 *allocator)
++{
++   struct wsi_wl_allocation *allocation = data;
++   allocation->fd = -1;
++}
++
++static const struct spatial_image_allocator_v1_listener host_image_listener = {
++   .ready = host_image_ready,
++   .unavailable = host_image_unavailable,
++};
++
+ static void
+ registry_handle_global(void *data, struct wl_registry *registry,
+                        uint32_t name, const char *interface, uint32_t version)
+@@ -1515,6 +1548,12 @@
+                              MIN2(version, ZWP_LINUX_BUFFER_PARAMS_V1_SET_SAMPLING_DEVICE_SINCE_VERSION));
+          zwp_linux_dmabuf_v1_add_listener(display->wl_dmabuf,
+                                           &dmabuf_listener, display);
++      } else if (strcmp(interface, spatial_image_allocator_v1_interface.name) == 0) {
++         display->image_allocator = wl_registry_bind(registry, name,
++            &spatial_image_allocator_v1_interface, 1);
++         if (display->image_allocator)
++            spatial_image_allocator_v1_add_listener(display->image_allocator,
++                                                     &host_image_listener, NULL);
+       } else if (strcmp(interface, wp_linux_drm_syncobj_manager_v1_interface.name) == 0) {
+          display->wl_syncobj =
+             wl_registry_bind(registry, name, &wp_linux_drm_syncobj_manager_v1_interface, 1);
+@@ -1597,6 +1636,8 @@
+       wl_shm_destroy(display->wl_shm);
+    if (display->wl_syncobj)
+       wp_linux_drm_syncobj_manager_v1_destroy(display->wl_syncobj);
++   if (display->image_allocator)
++      spatial_image_allocator_v1_destroy(display->image_allocator);
+    if (display->wl_dmabuf)
+       zwp_linux_dmabuf_v1_destroy(display->wl_dmabuf);
+    if (display->wp_presentation_notwrapped)
+@@ -3620,6 +3661,146 @@
+    return ptr;
+ }
+ 
++/* wsi_create_image owns the VkImage, binding and common error unwinding.
++ * The allocation is only borrowed during its synchronous create_mem call. */
++struct wsi_wl_host_info {
++   struct wsi_image_info info;
++   struct wsi_wl_allocation *allocation;
++};
++
++static VkResult
++wsi_wl_import_pixels(const struct wsi_swapchain *base,
++                     const struct wsi_image_info *info, struct wsi_image *image)
++{
++   const struct wsi_wl_host_info *host = (const void *)info;
++   struct wsi_wl_allocation *allocation = host->allocation;
++   const struct wsi_device *wsi = base->wsi;
++   VK_FROM_HANDLE(vk_device, device, base->device);
++
++   VkMemoryRequirements reqs;
++   wsi->GetImageMemoryRequirements(base->device, image->image, &reqs);
++   const off_t size = lseek(allocation->fd, 0, SEEK_END);
++   if (size < 0 || (VkDeviceSize)size < reqs.size)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++
++   VkMemoryFdPropertiesKHR props = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR,
++   };
++   VkResult result = device->dispatch_table.GetMemoryFdPropertiesKHR(
++      base->device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
++      allocation->fd, &props);
++   if (result != VK_SUCCESS)
++      return result;
++   const uint32_t types = reqs.memoryTypeBits & props.memoryTypeBits;
++   if (!types)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++
++   /* Keep a separate reference for WSI's per-present write sync_file. The
++    * driver takes ownership of the original fd only on successful import. */
++   image->dma_buf_fd = fcntl(allocation->fd, F_DUPFD_CLOEXEC, 0);
++   if (image->dma_buf_fd < 0)
++      return VK_ERROR_TOO_MANY_OBJECTS;
++   const VkImportMemoryFdInfoKHR import = {
++      .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
++      .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
++      .fd = allocation->fd,
++   };
++   const VkMemoryDedicatedAllocateInfo dedicated = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
++      .pNext = &import,
++      .image = image->image,
++   };
++   const VkMemoryAllocateInfo mem = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
++      .pNext = &dedicated,
++      .allocationSize = reqs.size,
++      .memoryTypeIndex = wsi_select_device_memory_type(wsi, types),
++   };
++   result = wsi->AllocateMemory(base->device, &mem, &base->alloc, &image->memory);
++   if (result != VK_SUCCESS)
++      return result;
++   allocation->fd = -1;
++   image->drm_modifier = DRM_FORMAT_MOD_LINEAR;
++   image->num_planes = 1;
++   image->sizes[0] = reqs.size;
++   image->row_pitches[0] = allocation->stride;
++   return VK_SUCCESS;
++}
++
++static VkResult
++wsi_wl_create_image(struct wsi_wl_swapchain *chain, struct wsi_wl_image *image)
++{
++   struct wsi_image_info *info = &chain->base.image_info;
++   struct wsi_wl_display *display = chain->wsi_wl_surface->display;
++   struct spatial_image_allocator_v1 *allocator = display->image_allocator;
++   VK_FROM_HANDLE(vk_device, device, chain->base.device);
++   const bool first = image == &chain->images[0];
++   if (!allocator || chain->buffer_type != WSI_WL_BUFFER_NATIVE ||
++       chain->base.blit.type != WSI_SWAPCHAIN_NO_BLIT || !chain->base.dma_buf_semaphore ||
++       info->drm_mod_list.drmFormatModifierCount != 1 ||
++       info->drm_mod_list.pDrmFormatModifiers[0] != DRM_FORMAT_MOD_LINEAR ||
++       (info->create.flags & VK_IMAGE_CREATE_PROTECTED_BIT) ||
++       !device->dispatch_table.GetMemoryFdPropertiesKHR ||
++       (!first && !chain->host_plane.rowPitch))
++      goto native;
++
++   /* Surface creation is externally synchronized. Only dispatch events on
++    * this unpublished swapchain's queue, never an application's queue. */
++   struct wsi_wl_allocation allocation = { .fd = -1 };
++   wl_proxy_set_queue((struct wl_proxy *)allocator, chain->present_ids.queue);
++   spatial_image_allocator_v1_set_user_data(allocator, &allocation);
++   spatial_image_allocator_v1_allocate(allocator, chain->extent.width,
++                                      chain->extent.height, chain->drm_format);
++   int ret = wl_display_roundtrip_queue(display->wl_display, chain->present_ids.queue);
++   spatial_image_allocator_v1_set_user_data(allocator, NULL);
++   wl_proxy_set_queue((struct wl_proxy *)allocator, display->queue);
++   VkResult result = ret < 0 ? VK_ERROR_SURFACE_LOST_KHR : VK_SUCCESS;
++   if (result != VK_SUCCESS || !allocation.buffer)
++      goto discard;
++   wl_proxy_set_queue((struct wl_proxy *)allocation.buffer, display->queue);
++
++   /* Set the template before creating the first image. Swapchain aliases
++    * and any later native allocations must see exactly this row pitch. */
++   void *prev = &info->create;
++   if (first) {
++      while (vk_pnext_get_next(prev) != &info->drm_mod_list)
++         prev = vk_pnext_get_next(prev);
++      chain->host_plane.rowPitch = allocation.stride;
++      chain->host_modifier = (VkImageDrmFormatModifierExplicitCreateInfoEXT) {
++         .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,
++         .pNext = info->drm_mod_list.pNext,
++         .drmFormatModifier = DRM_FORMAT_MOD_LINEAR,
++         .drmFormatModifierPlaneCount = 1,
++         .pPlaneLayouts = &chain->host_plane,
++      };
++      vk_pnext_set_next(prev, &chain->host_modifier);
++   } else if (allocation.stride != chain->host_plane.rowPitch) {
++      goto discard;
++   }
++
++   struct wsi_wl_host_info host = { .info = *info, .allocation = &allocation };
++   host.info.create_mem = wsi_wl_import_pixels;
++   result = wsi_create_image(&chain->base, &host.info, &image->base);
++   if (result == VK_SUCCESS) {
++      loader_wayland_wrap_buffer(&image->wayland_buffer, allocation.buffer);
++      return VK_SUCCESS;
++   }
++   if (first) {
++      vk_pnext_set_next(prev, &info->drm_mod_list);
++      chain->host_plane.rowPitch = 0;
++   }
++
++discard:
++   if (allocation.buffer)
++      wl_buffer_destroy(allocation.buffer);
++   if (allocation.fd >= 0)
++      close(allocation.fd);
++   if (result == VK_ERROR_SURFACE_LOST_KHR || result == VK_ERROR_DEVICE_LOST)
++      return result;
++native:
++   return wsi_create_image(&chain->base, info, &image->base);
++}
++
+ static VkResult
+ wsi_wl_image_init(struct wsi_wl_swapchain *chain,
+                   struct wsi_wl_image *image,
+@@ -3629,8 +3810,7 @@
+    struct wsi_wl_display *display = chain->wsi_wl_surface->display;
+    VkResult result;
+ 
+-   result = wsi_create_image(&chain->base, &chain->base.image_info,
+-                             &image->base);
++   result = wsi_wl_create_image(chain, image);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+@@ -3659,6 +3839,8 @@
+    }
+ 
+    case WSI_WL_BUFFER_NATIVE: {
++      if (image->wayland_buffer.buffer)
++         break;
+       assert(display->wl_dmabuf);
+ 
+       struct zwp_linux_buffer_params_v1 *params =

@@ -2,6 +2,8 @@
 
 只从通用环境 `261222` 更新受管的 `/opt/spatial-gpu` 与 `gpu-provision-v1`，不替换系统驱动、修改 Wine、安装软件或访问用户主目录。沿用原有 Vulkan、EGL、libdrm 与 Wayland 运行库。在同一文件系统上准备新目录，核对 ARM64 动态库与加载器路径后交换目录，再提交供给标记。已完成的步骤重入只验证。安装预算 128 MiB，覆盖压缩包、解包与交换前的暂存。
 
+驱动与新版宿主都支持[共享图像协议](../../native/crates/wayland-core/spatial-image-allocator-v1.xml)时，由宿主分配，Mesa 将实际行距用于交换链和别名图像，直接在同一块内存上绘制。流转的是单平面线性像素句柄，提交和归还仍用原来的 Wayland 接口。旧宿主、旧驱动和不兼容的分配保留原有路径。制包时须保留该协议文件作为源码输入。
+
 在项目固定的 SBK 环境中，按[原版与补丁锁](../../versions/manifest.json)执行以下命令：
 
 ```bash
