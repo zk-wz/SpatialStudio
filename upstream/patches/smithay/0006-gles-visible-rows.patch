@@ -1,0 +1,131 @@
+diff --git a/src/backend/renderer/gles/mod.rs b/src/backend/renderer/gles/mod.rs
+--- a/src/backend/renderer/gles/mod.rs
++++ b/src/backend/renderer/gles/mod.rs
+@@ -933,7 +933,7 @@
+             }
+ 
+             let id = self.context_id();
+-            let texture = GlesTexture(
++            let texture = GlesTexture::new(
+                 surface_lock
+                     .as_ref()
+                     .and_then(|cache| cache.get(&id).cloned())
+@@ -1179,7 +1179,7 @@
+             };
+         }
+ 
+-        let texture = GlesTexture(Arc::new({
++        let texture = GlesTexture::new(Arc::new({
+             let mut tex = 0;
+             unsafe {
+                 self.egl.make_current()?;
+@@ -1321,7 +1321,7 @@
+ 
+         let tex = self.import_egl_image(egl.image(0).unwrap(), egl.format == EGLFormat::External, None)?;
+ 
+-        let texture = GlesTexture(Arc::new(GlesTextureInternal {
++        let texture = GlesTexture::new(Arc::new(GlesTextureInternal {
+             texture: tex,
+             sync: RwLock::default(),
+             format: match egl.format {
+@@ -1375,7 +1375,7 @@
+                 .map(|(internal, _, _)| internal)
+                 .unwrap_or(ffi::RGBA8);
+             let has_alpha = has_alpha(buffer.format().code);
+-            let texture = GlesTexture(Arc::new(GlesTextureInternal {
++            let texture = GlesTexture::new(Arc::new(GlesTextureInternal {
+                 texture: tex,
+                 sync: RwLock::default(),
+                 format: Some(format),
+@@ -3073,6 +3073,7 @@
+             gl.UseProgram(program.program);
+ 
+             gl.Uniform1i(program.uniform_tex, 0);
++            gl.Uniform1f(program.uniform_max_v, tex.1);
+             gl.UniformMatrix3fv(program.uniform_matrix, 1, ffi::FALSE, matrix.as_ref().as_ptr());
+             gl.UniformMatrix3fv(
+                 program.uniform_tex_matrix,
+diff --git a/src/backend/renderer/gles/shaders/implicit/mod.rs b/src/backend/renderer/gles/shaders/implicit/mod.rs
+--- a/src/backend/renderer/gles/shaders/implicit/mod.rs
++++ b/src/backend/renderer/gles/shaders/implicit/mod.rs
+@@ -11,6 +11,7 @@
+ pub(in super::super) struct GlesTexProgramInternal {
+     pub(in super::super) program: ffi::types::GLuint,
+     pub(in super::super) uniform_tex: ffi::types::GLint,
++    pub(in super::super) uniform_max_v: ffi::types::GLint,
+     pub(in super::super) uniform_tex_matrix: ffi::types::GLint,
+     pub(in super::super) uniform_matrix: ffi::types::GLint,
+     pub(in super::super) uniform_alpha: ffi::types::GLint,
+diff --git a/src/backend/renderer/gles/shaders/implicit/texture.frag b/src/backend/renderer/gles/shaders/implicit/texture.frag
+--- a/src/backend/renderer/gles/shaders/implicit/texture.frag
++++ b/src/backend/renderer/gles/shaders/implicit/texture.frag
+@@ -14,6 +14,7 @@
+ #endif
+ 
+ uniform float alpha;
++uniform float max_v;
+ varying vec2 v_coords;
+ 
+ #if defined(DEBUG_FLAGS)
+@@ -21,7 +22,7 @@
+ #endif
+ 
+ void main() {
+-    vec4 color = texture2D(tex, v_coords);
++    vec4 color = texture2D(tex, vec2(v_coords.x, min(v_coords.y, max_v)));
+ 
+ #if defined(NO_ALPHA)
+     color = vec4(color.rgb, 1.0) * alpha;
+diff --git a/src/backend/renderer/gles/shaders/mod.rs b/src/backend/renderer/gles/shaders/mod.rs
+--- a/src/backend/renderer/gles/shaders/mod.rs
++++ b/src/backend/renderer/gles/shaders/mod.rs
+@@ -154,6 +154,7 @@
+             normal: GlesTexProgramInternal {
+                 program,
+                 uniform_tex: gl.GetUniformLocation(program, tex.as_ptr() as *const ffi::types::GLchar),
++                uniform_max_v: gl.GetUniformLocation(program, c"max_v".as_ptr().cast()),
+                 uniform_matrix: gl.GetUniformLocation(program, matrix.as_ptr() as *const ffi::types::GLchar),
+                 uniform_tex_matrix: gl
+                     .GetUniformLocation(program, tex_matrix.as_ptr() as *const ffi::types::GLchar),
+@@ -180,6 +181,7 @@
+             debug: GlesTexProgramInternal {
+                 program: debug_program,
+                 uniform_tex: gl.GetUniformLocation(debug_program, tex.as_ptr() as *const ffi::types::GLchar),
++                uniform_max_v: gl.GetUniformLocation(debug_program, c"max_v".as_ptr().cast()),
+                 uniform_matrix: gl
+                     .GetUniformLocation(debug_program, matrix.as_ptr() as *const ffi::types::GLchar),
+                 uniform_tex_matrix: gl
+diff --git a/src/backend/renderer/gles/texture.rs b/src/backend/renderer/gles/texture.rs
+--- a/src/backend/renderer/gles/texture.rs
++++ b/src/backend/renderer/gles/texture.rs
+@@ -8,9 +8,20 @@
+ /// The texture can be used with the same [`GlesRenderer`] it was created with, or one using a
+ /// shared [`EGLContext`].
+ #[derive(Debug, Clone)]
+-pub struct GlesTexture(pub(super) Arc<GlesTextureInternal>);
++pub struct GlesTexture(pub(super) Arc<GlesTextureInternal>, pub(super) f32);
+ 
+ impl GlesTexture {
++    pub(super) fn new(inner: Arc<GlesTextureInternal>) -> Self {
++        Self(inner, 1.0)
++    }
++
++    /// Limit linear filtering to the visible rows of a top-aligned image.
++    /// Keep the allocation size for matrix normalization and resource accounting.
++    pub fn with_visible_rows(mut self, rows: i32) -> Self {
++        self.1 = (rows as f32 - 0.5) / self.0.size.h as f32;
++        self
++    }
++
+     /// Create a GlesTexture from a raw gl texture id.
+     ///
+     /// It is expected to not be external or y_inverted.
+@@ -27,7 +38,7 @@
+         tex: ffi::types::GLuint,
+         size: Size<i32, BufferCoord>,
+     ) -> GlesTexture {
+-        GlesTexture(Arc::new(GlesTextureInternal {
++        GlesTexture::new(Arc::new(GlesTextureInternal {
+             texture: tex,
+             sync: RwLock::default(),
+             format: internal_format,

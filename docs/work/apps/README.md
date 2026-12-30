@@ -9,7 +9,7 @@
 | [办公与写作](office.md) | [WPS Office](office.md#wps-office)、LibreOffice Writer / Calc / Impress、Mousepad、Obsidian、Typora |
 | [阅读与文献](reading.md) | Evince、Okular、Papers、Zotero |
 | [文件与工具](files.md) | 内置文件管理器、Thunar、File Roller、KeePassXC、Transmission |
-| [媒体与创作](media.md) | SpatialStudio 播放器、mpv、imv、GIMP、Inkscape、Krita、Audacity、Blender |
+| [媒体与创作](media.md) | SpatialStudio 播放器、mpv、imv、GIMP、Inkscape、Krita、Audacity、[FilmCraft](media.md#用户安装的视频编辑器)、Blender |
 | [浏览器](browsers.md) | Chromium 特供版、Firefox、跨应用兼容与保护复核 |
 | [社交与协作](communication.md) | 微信、QQ Linux、Discord、Slack |
 | [终端与远程](remote.md) | foot、Termius、Tabby、Moonlight、Remmina |

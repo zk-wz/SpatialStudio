@@ -23,6 +23,7 @@
 - `upstream/patches/smithay/0003-selection-source.patch`: expose `SelectionSource::send`.
 - `upstream/patches/smithay/0004-gles-strided-memory-update.patch`: strided texture refresh with synchronization and format conversion preserved.
 - `upstream/patches/smithay/0005-gles-strided-memory-import.patch`: handle padded rows on the initial upload.
+- `upstream/patches/smithay/0006-gles-visible-rows.patch`: clamp filtered GLES reads above shared image tail padding, including custom texture shaders.
 
 ## Crate invariants
 

@@ -258,6 +258,11 @@
           "file": "upstream/patches/smithay/0005-gles-strided-memory-import.patch",
           "sha256": "83c692c6395e0c3c463e7074e871a67d5b8639b7aeffd19f0c1348318ccb8696",
           "note": "Use pixel row length on the first GLES upload of an aligned padded buffer; retain original texture size, fourcc and fence semantics"
+        },
+        {
+          "file": "upstream/patches/smithay/0006-gles-visible-rows.patch",
+          "sha256": "6948d81a0f283651125f0914b4dfe0e272ff877a693c5f610c59db7e121765b3",
+          "note": "Clamp filtered GLES sampling at the last visible texel of vertically padded shared images"
         }
       ]
     },

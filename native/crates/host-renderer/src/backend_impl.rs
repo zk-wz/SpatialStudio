@@ -1258,9 +1258,14 @@ mod tests {
         let mut egl = crate::egl::init().unwrap();
         let renderer = &mut egl.renderer;
         let pixels = [0, 0, 0, 0, 25, 43, 92, 128, 5, 71, 201, 255, 95, 0, 24, 192];
+        // Poison the two storage-only rows. Linear magnification must not
+        // mix them into the bottom edge of the visible two-row image.
+        let mut storage = [255; 2 * 4 * 4];
+        storage[..pixels.len()].copy_from_slice(&pixels);
         let texture = renderer
-            .import_memory(&pixels, Fourcc::Abgr8888, (2, 2).into(), false)
-            .unwrap();
+            .import_memory(&storage, Fourcc::Abgr8888, (2, 4).into(), false)
+            .unwrap()
+            .with_visible_rows(2);
         // The old content must not leak through transparent areas. The
         // client's slot has already gone away before the first cold reader.
         let size = (6, 6).into();
@@ -1297,6 +1302,8 @@ mod tests {
             let offset = (y * 6 + x) * 4;
             assert_eq!(&data[offset..offset + 4], &pixels[4 * index..4 * index + 4]);
         }
+        assert_eq!(&data[(5 * 6 + 1) * 4..(5 * 6 + 2) * 4], &pixels[8..12]);
+        assert_eq!(&data[(5 * 6 + 4) * 4..(5 * 6 + 5) * 4], &pixels[12..16]);
         assert!(attachment.drained(SyncPoint::is_reached));
     }
 

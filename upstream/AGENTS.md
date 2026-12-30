@@ -15,7 +15,7 @@ Default to static analysis, patch maintenance, necessary compilation and packagi
 ./scripts/sync-submodules.sh
 ```
 
-The script initializes Smithay, checks out the pinned commit and applies `patches/smithay/` patches 0001-0005 through `scripts/lib/apply-patch.sh`. Keep the changes in the submodule worktree. Never commit them inside the submodule.
+The script initializes Smithay, checks out the pinned commit and applies `patches/smithay/` patches 0001-0006 through `scripts/lib/apply-patch.sh`. Keep the changes in the submodule worktree. Never commit them inside the submodule.
 
 - `native/Cargo.toml` uses `smithay/` as a `[patch.crates-io]` path dependency. The compositor cannot build without the checkout.
 - `build/` is an ignored cache for native build intermediates. `scripts/prepare-usvg-linux.sh` unpacks the pinned crates.io archive into `build/usvg-0.51.0` and applies hash-pinned patches. Gradle native builds and full builds prepare it first. Run the script before direct Cargo checks as well. Keep changes only in `patches/usvg/`, never in the Cargo registry cache. See the manifest for provenance, license and hashes.

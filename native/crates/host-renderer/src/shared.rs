@@ -138,8 +138,11 @@ impl Images {
         // When the existing texture pool is full the producer keeps its own WSI.
         let used = self.textures.values().map(|(_, bytes)| *bytes).sum::<u64>();
         let available = MAX_MAPPED_BYTES - used;
+        // Turnip rounds the linear level to four rows. The HAL may otherwise
+        // export a shorter dma-buf. Keep WSI and the Wayland plane logical.
+        let storage_height = layout.height.next_multiple_of(4);
         if self.textures.len() >= L1TextureCache::CAPACITY
-            || u64::from(layout.stride) * u64::from(layout.height) > available
+            || u64::from(layout.stride) * u64::from(storage_height) > available
         {
             return None;
         }
@@ -147,7 +150,7 @@ impl Images {
         let (format, _, gl, opaque) = crate::hardware::pixel_format(code);
         let buffer = HardwareBuffer::allocate(HardwareBufferDesc {
             width: layout.width,
-            height: layout.height,
+            height: storage_height,
             layers: 1,
             format,
             usage: Usage::GPU_SAMPLED_IMAGE
@@ -161,16 +164,21 @@ impl Images {
         // would choose 512. Publish the locked image's pitch, not either guess.
         layout.stride = buffer.describe().stride.checked_mul(4)?;
         if layout.stride < layout.width * 4
-            || u64::from(layout.stride) * u64::from(layout.height) > available
+            || u64::from(layout.stride) * u64::from(storage_height) > available
         {
             return None;
         }
         let dmabuf = pixels(&buffer, layout, code)?;
-        let size = (layout.width as i32, layout.height as i32).into();
+        let size = (layout.width as i32, storage_height as i32).into();
         let (texture, _image) = HardwareImport::load()
             .ok()?
             .texture(renderer, &buffer, gl, opaque, size)
             .ok()?;
+        let texture = if layout.height == storage_height {
+            texture
+        } else {
+            texture.with_visible_rows(layout.height as i32)
+        };
         Some((dmabuf, texture))
     }
 
