@@ -46,7 +46,7 @@
 | G1 | [设备权限与独立容器](baseline/permissions.md)及独立 Surface 基线 | 不是最新正式包的佩戴体验。 |
 | G2 | [Wayland 共享内存正确出图](baseline/wayland.md) | 软件路径不证明 GPU 能力。 |
 | G3-A / G3-B | [Turnip 与 Zink 的 L1 正确性](baseline/gpu.md) | 连续性能、热、正式签名版和头显观感需独立证据。 |
-| G4 | 目标固件的 L2 跨驱动导入受阻，保留 L1 上传与 GPU 合成 | 不得宣称已实现零拷贝。 |
+| G4 | [反向分配与着色器对照](baseline/gpu.md#同一图像的跨驱动交接)证明受控生产者可共享图像，普通客户端仍用 L1 | 目标固件不能直接把既有交换链的线性 dma-buf 导入为图像，通用零拷贝未通过。 |
 | G5 | [Debug 多窗口、关闭和模态范围](baseline/windows.md) | 保存、同进程多窗口、系统关闭与重新承载、长稳及正式包仍按场景验收。 |
 | G6 | [按需 Xwayland](../work/xwayland.md)已有具体应用的适配记录 | 尚无通用兼容验收，单款软件的结果不外推到整个 X11 生态。 |
 

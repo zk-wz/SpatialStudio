@@ -43,9 +43,11 @@ Spatial Shell 借鉴 Linux 桌面 Shell 对应用内容、窗口和工作区的�
 
 Linux 客户端提交 Wayland 表面。单个 Smithay 合成器管理窗口关系、提交与帧回调，窗口模型维护可跨容器传递的身份与几何。`xdg_toplevel` 是独立窗口的主要来源；`popup`、`subsurface` 随父窗口合成，带父关系的独立对话框则保留自己的身份与模态关系。需要 X11 的软件可由配方按需启动私有 Xwayland，会话仍接入同一个 Smithay。例如 [WPS](../../AppCenterServer/apps/wps-office/launch.md) 通过[兼容启动器](../../AppCenterServer/apps/tools/xwayland-launch.py)连接，不另建 Linux 桌面。
 
-Linux 侧的 Vulkan 使用 Mesa Turnip / KGSL，OpenGL 经 Zink 转到 Vulkan。宿主接收缓冲区，用 Android 厂商 GPU 和 EGL 向目标 Surface 呈现。设备上的 L1 路径仍涉及 CPU 映射和纹理上传，**GPU 合成不等于端到端零拷贝**。查看[缓冲导入证据](../evidence/baseline/gpu.md)时要区分 L1、跨驱动直接导入和软件诊断路径。
+Linux 侧的 Vulkan 使用 Mesa Turnip / KGSL，OpenGL 经 Zink 转到 Vulkan。宿主接收缓冲区，用 Android 厂商 GPU 和 EGL 向目标 Surface 呈现。**GPU 合成不等于端到端零拷贝**。查看[缓冲导入证据](../evidence/baseline/gpu.md)时要区分 L1 的 GPU 复制、CPU 上传、跨驱动直接采样和软件诊断路径。
 
 窗口内容以客户提交的实际图像、采样区域、逻辑位置和显示倍率为准。交接时区分直接采样同一分配、在 GPU 内复制和经 CPU 上传。只在两端能正确交换格式、布局和同步信息时使用共享路径；有文件描述符不等于图像可读。任何路径都要等生产者完成、在最后一个消费者结束后再释放，并保证窗口重建、遮挡、输入和截图与原画面一致。
+
+减少一次搬运不应要求用户切换驱动、改变应用启动方式或重建环境。优先让两端共享有明确布局的图像；若只能共享线性数据，可在绘制窗口内容时直接取样。两种方式都以实际分配为单位交接，不能猜测私有句柄、通道或行距，也不能因缩放、透明边缘、局部更新而改变像素含义。仅在相同输出下能稳定减少交接和合成总成本的范围启用；不具备条件时保留已有路径，不引入第二个合成器。
 
 局部上传以同一个表面、同一纹理槽上一次成功接收的内容为基准，而不是只看本帧的伤区。多个缓冲轮转时要覆盖中间所有变化；首次使用、历史不足、空伤区、来源或尺寸变化时整帧更新。合成目标仍完整绘制，不能假设 Android 提供的下一块缓冲保留旧内容。
 

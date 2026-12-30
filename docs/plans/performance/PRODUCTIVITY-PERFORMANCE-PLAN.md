@@ -61,6 +61,14 @@ Guest 与 Android 共用内核，系统 ZRAM 已用约 1.27 GiB 物理内存承�
 
 对[整帧线性缓冲](../../design/ARCHITECTURE.md#空间图形系统spatial-graphics)先测 dma-buf 图像导入，再测 Vulkan 缓冲导入、GPU 复制和原生同步文件。用 RGBA 与 BGRA、奇数宽高、实际 1920×1080 无额外尾部空间的分配逐像素对照。整合时复用现有缓冲槽和 EGL 上下文，核对复制与采样两个方向的同步、合成延期、窗口关闭与切换。分别记录 CPU 触及的像素字节、GPU 复制量、帧距和窗口渲染耗时；不可将 GPU 复制标成零拷贝。
 
+#### Linux 图像交接
+
+依照[空间图形系统](../../design/ARCHITECTURE.md#空间图形系统spatial-graphics)和[跨层交接与回收](../../design/ARCHITECTURE.md#跨层交接与回收)，以当前 Rust 的线性缓冲复制、GLES 合成和窗口退役为基线。沿用同一套 Turnip、Android 驱动和 Smithay，不切换驱动。先在同机离屏区分接口支持、真实像素可见与同步完成，再将有收益的路径放回实际窗口验证。
+
+1. 优先验证 [Android 硬件缓冲](https://developer.android.com/ndk/reference/group/a-hardware-buffer)反向分配：核对 [Vulkan 外部句柄兼容与再导出](https://docs.vulkan.org/refpages/latest/refpages/source/VkExternalMemoryProperties.html)、Turnip 可写布局、实际行距和消费者归还。共享句柄本身不算成功；私有描述符顺序不能作为交付依据。
+2. 对照[线性 dma-buf](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_external_memory_dma_buf.html)在合成着色器直接取样。实测存储缓冲兼容、有效末行、缩放过滤与透明通道。写回独立的中间图像再按原路径绘制仍算一次复制。
+3. 在相同尺寸、内容和输出下交替测量。区分 GPU 完成、CPU 提交、实际窗口回执与帧间隔，单列额外分配、同步和失败。只交付像素、复用和关闭正确且总成本有收益的实现；无法满足的路线记录限制，不保留实验开关、试验包或临时文件。
+
 ### 4. Blender 先解决稳定性，再谈性能
 
 [历史候选 5.2.2-1](../../../AppCenterServer/docs/validation/blender-validation.md) 已原生运行，视口走 OpenGL → Zink → Turnip → Adreno 840。旧系统上，只有 682 个三角形的牛油果工程在三维视口交互时就曾触发 GPU 无响应，连带空间运行时退出；[无窗口重放](../../evidence/office/replay.md#无窗口重放定位到同一gpu抢占故障)也出现相同故障。另一次故障前仍有约 2.69 GiB 可用，不能按面数或内存不足解释。[Mesa 26.3.0 的基础验证](../../research/graphics/mesa-261115-upgrade.md)未覆盖该工程。

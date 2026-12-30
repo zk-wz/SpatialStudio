@@ -2,7 +2,7 @@
 
 [维护事项](README.md) · [清单格式](../progress/todo-format.md)
 
-> 更新：2026-11-18
+> 更新：2026-12-30
 > 专题状态：进行中
 
 区分 GPU 交接、Host 原生播放器和 Linux 标准解码接口。Guest 硬解须有真实最小链路，或基于具体能力限制给出可行性结论，再决定标准适配与应用接入；播放器成绩不能代替 Guest 证据。逐款应用的功能审核见[媒体与创作](apps/media.md)，多窗口长稳另见[共存性能](performance.md)。
@@ -14,8 +14,8 @@
   - 优先级：P1
   - 依赖：P6-007
   - 验收：定位 Guest submit/fence 和 Host wait/upload/swap；相同场景比较，办公共存 1440p60 不靠临时播放器参数通过；GPU故障隔离必须以实际应用故障后系统空间栈保持为证，进程提前退出或短时DropBox不变不能单独通过。
-  - 进展：2026-10-18｜实际Blender入口证明用户态早停不能阻止GMU抢占故障与平台全局恢复；实验源码、制品、配置及运行器环境过滤已全部撤销，SpatialStudio不再设计GPU进度看门狗或按判断关闭Guest应用。按应用GPU故障隔离等待Turnip/KGSL/固件或PICO平台能力，性能Gate仍独立开放。
-  - 证据：[应用中心下架与普通路径恢复](../evidence/office/replay.md#blender应用中心下架与普通运行路径恢复)；[构建与故障记录](../../AppCenterServer/docs/validation/blender-validation.md)
+  - 进展：2026-12-30｜受控分配可让 Turnip 与 Android 共享图像，普通客户端仍受交换链接口限制，手工缩放代价较高。2026-10-18 Blender 实测用户态早停不能阻止 GMU 抢占故障与平台全局恢复，实验改动已撤销，不再设计按推断关窗的看门狗。共存帧率和平台故障隔离仍独立开放。
+  - 证据：[跨驱动交接实测](../evidence/baseline/gpu.md#同一图像的跨驱动交接)；[应用中心下架与普通路径恢复](../evidence/office/replay.md#blender应用中心下架与普通运行路径恢复)；[构建与故障记录](../../AppCenterServer/docs/validation/blender-validation.md)
 
 ## 音频、播放与实际画面
 
