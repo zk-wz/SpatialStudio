@@ -10,7 +10,7 @@
 - [本地 Debug 的 Wine 261229-1](../../environment-patches/wine-261229-1/README.md)使用 Proton 11.0-3 配套的 ARM64 Wine、FEX、DXVK 和 VKD3D-Proton。头显已验证[应用内升级、原位恢复、两种位宽转译及图形接口调用](../evidence/games/wine.md#proton-arm64-首次初始化)，以及[融合版的画面、点击、音频输出和游戏内退出](../evidence/games/wine.md#融合版首帧)。佩戴听感、关卡和性能未测。
 - [1.3.0 目录与应用安装](../plans/distribution/APP-CENTER-OTA-PLAN.md)已在本地完成 Debug 构建。公开目录于 2026-12-26 更新至 WPS 修订 3，12 月 27 日更新至 [ChatGPT 26.1218.51550-1](../plans/distribution/APP-CENTER-OTA-PLAN.md#chatgpt-语音切窗)。目录回读通过，用户已复验 [ChatGPT 语音切窗](../evidence/development/chatgpt.md#语音通话切换窗口)。WPS 弹窗待真机复验。
 - [应用中心 OTA](../design/platform/APP-CENTER-OTA.md) 的 1.2.0 目录来自 1.1.2，服务目标为 1.2。已回读 23 个入口、21 个归档，条件请求返回 304。1.1.2 原目录未变。默认、1.0、1.1、1.1.1 目录不提供微信，已安装数据不因目录更新而移除。
-- 会话和图形链见[四层架构](../design/ARCHITECTURE.md)。SRT 是产品运行时；早期 PRoot 数据只用于对照。已完成的基础建设不再决定后续工作的排期。
+- 会话和图形链见[四层架构](../design/ARCHITECTURE.md)。SRT 已切换到 Rust，沿用现有 Linux 环境和主目录；[真机复核](../evidence/runtime/session.md#rust-srt-真机复核)覆盖独立用例和 Debug 原位升级后的无窗会话。早期 PRoot 数据只用于对照。
 
 ## 最近结果与下一步
 

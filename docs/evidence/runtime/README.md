@@ -23,6 +23,7 @@
 - [Spatial Runtime 独立构建](session.md#spatial-runtime-独立构建)
 - [Spatial Runtime 共享段回收](session.md#spatial-runtime-共享段回收)
 - [Spatial Runtime 受限打开](session.md#spatial-runtime-受限打开)
+- [Rust SRT 真机复核](session.md#rust-srt-真机复核)
 
 ## [硬链接、并发、信号与退出](filesystem.md)
 

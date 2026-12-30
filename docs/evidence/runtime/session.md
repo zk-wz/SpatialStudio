@@ -72,6 +72,18 @@ VS Code 跳过登录后从菜单打开集成终端，实际窗口有普通账户
 
 在沿用宿主策略、没有额外过滤器或应用信号处理器时，SRT 对此宿主陷阱返回 ENOSYS。修复后 Android 分支逐项要求 12 个 ENOSYS，注册处理器后另一次调用收到 SIGSYS，退出 0。apps-pathcase 与 apps-signalcase 在两个后端通过。未撤销任何 resolve 限制或改用 openat。额外过滤器仍走原有信号链，本轮未单独验证额外策略的组合。目录描述符锚定和保留中间链接的实现没有原生支持该调用的 Android 设备证据，跨客户挂载和竞态仍待验。原版 PRoot 的不同结果见[早期设备枚举](../tracing/batch.md#设备枚举的-openat2-调用条件与目录改名)。
 
+### Rust SRT 真机复核
+
+2026-12-30，Swan B3110，PICO OS 6.4.0、Android 16 API 36，增量 20261221031107。按[运行时实施计划](../../plans/runtime/LINUX-RUNTIME-PLAN.md)构建 Debug 1.3.0（versionCode 6）和独立 Runtime Lab 1。两包内的 SRT 均为静态 AArch64 可执行文件，四个 `PT_LOAD` 段逐字节相同，段对齐 64 KiB；加载段外有差异。主包安装后从设备读取的 SRT 与主 APK 内文件完全一致。
+
+使用 `pico-cli` 在独立 UID 下逐项运行 `Compare` 的 `apps-` 用例，核对每项输出和最终完成码。进程与信号组的 `processcase`、`signalcase`、`terminal`、`socketcase`、`watchcase` 通过。文件与身份组的 `pathcase`、`resolvecase`、`idcase`、`threadid`、`modecase`、`linkcase`、`linkrecovery` 最终通过。`openat2` 验证的是宿主受限时的 ENOSYS 和信号传递，不是原生支持。硬链接创建、旧表示读回及后续操作通过；12 处中断均观察到写入进程退出 137、恢复进程退出 0。会话通信组的 `peercase`、`msgcase`、`semcase`、`shmcase` 通过。
+
+首次 `idcase` 在子进程 `fstat` 处失败。实验文件为没有属主属性的普通文件，测试仍按查看者断言属主，与[私有文件的固定归属](../../design/platform/runtime/identity.md)不符。改用明确赋给 1000:1000 的样本交叉核对父子进程、路径、描述符和 `statx`，同时检查旧系统文件保持 0:0。线程用例分别检查普通文件固定归属、符号链接随保存身份映射。只重建了这两个用例的输入，前后实验包的 SRT 字节一致。
+
+主包先确认合成器为空、登记 Linux 窗口为 0，经应用停止流程收到 STOPPED 后保留数据升级，Android UID 不变。后台直接启动调试服务被系统拒绝；从应用正常入口进入后，原有 20260815 环境达到 READY、会话 RUNNING，观察到一个 SRT 会话入口。通过 Debug `RUN_CMD` 以普通账户执行 Bash，检查 UID/GID 1000、HOME 归属、系统文件归 root、子进程及管道结果。收到成功回执后删除本次临时文件，复核零 Linux 窗口、STOPPED 和进程退出。
+
+实验包已卸载，含保留数据的包清单中该产品只剩 Debug 和原 Release。未写入系统设置，唤醒后设备自动息屏，前后读取的 PICO 息屏策略均为 10 秒。未验证图形应用、交互认证、长时间运行或 Release，不据此推断性能变化。
+
 ---
 
 [前篇：独立运行时与桌面应用对照](comparison.md) · [后篇：硬链接、并发、信号与退出](filesystem.md)
