@@ -1,10 +1,12 @@
 # Valve Wine 适配与历史音频记录
 
-[261229-1 制作配方](../../../environment-patches/wine-261229-1/README.md)使用 [0003](0003-proton-virtual-z-root.patch) 保留虚拟 Z 盘，使用 [0004](0004-winebus-shared-device-filter.patch) 在不构建 SDL 后端时提供 winebus 共用的设备过滤逻辑。[0005](0005-arm64-prefix-bootstrap.patch) 仅在原位更新旧前缀的引导过程中，让 Wine 标记的 AMD64 内建模块按 ARM64 查找。普通应用和自定义 DLL 不使用此规则。音频后端选择见[会话服务](../../../docs/engineering/runtime/LAUNCH.md)。
+以下补丁用于 [Wine 261229-1](../../../environment-patches/wine-261229-1/README.md)，仅显式指定本地来源的 Debug 使用这套 ARM64 Wine 与 FEX。公开版仍使用 [Wine 261215 与 QEMU](../../../docs/research/runtime/wine/qemu.md)。
 
-[0006](0006-arm64-virtual-memory.patch) 使用目标系统头文件的 `userfaultfd` 编号，对私有 PE 可执行节走 Wine 现有的读取路径，避免在重定位后向已写过的文件映射申请执行权限。显式共享节和最终保护不变。见[头显对照](../../../docs/evidence/games/wine.md#proton-arm64-首次初始化)。
+[0001](0001-proton-virtual-z-root.patch) 保留虚拟 Z 盘，[0002](0002-winebus-shared-device-filter.patch) 在不构建 SDL 后端时提供 winebus 共用的设备过滤逻辑。[0003](0003-arm64-prefix-bootstrap.patch) 仅在原位更新旧前缀的引导过程中，让 Wine 标记的 AMD64 内建模块按 ARM64 查找。普通应用和自定义 DLL 不使用此规则。音频后端选择见[会话服务](../../../docs/engineering/runtime/LAUNCH.md)。
 
-[0007](0007-wayland-client-parent.patch) 在显卡接管可见顶层客户区时保留 Wayland 父面。缺少 GDI 画布并不表示窗口不可见。子窗口、隐藏与销毁仍走原驱动路径。见[融合版首帧](../../../docs/evidence/games/wine.md#融合版首帧)。
+[0004](0004-arm64-virtual-memory.patch) 使用目标系统头文件的 `userfaultfd` 编号，对私有 PE 可执行节走 Wine 现有的读取路径，避免在重定位后向已写过的文件映射申请执行权限。显式共享节和最终保护不变。见[头显对照](../../../docs/evidence/games/wine.md#proton-arm64-首次初始化)。
+
+[0005](0005-wayland-client-parent.patch) 在显卡接管可见顶层客户区时保留 Wayland 父面。缺少 GDI 画布并不表示窗口不可见。子窗口、隐藏与销毁仍走原驱动路径。见[融合版首帧](../../../docs/evidence/games/wine.md#融合版首帧)。
 
 ## Wine 11.21 的适配和验证范围
 

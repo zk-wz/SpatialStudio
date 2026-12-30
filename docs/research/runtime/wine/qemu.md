@@ -1,6 +1,6 @@
 # 已发布 Wine 的 QEMU 接口适配记录
 
-[Wine 261215](../../../environment-patches/wine-261215/inputs/runtime-sources.json) 使用 QEMU 11.1.4 的 `x86_64-linux-user`，应用 0001、0009、0010、0011 和 0012。旧源码补丁和制作脚本保存在 Git 历史 `fbfab35`。[新配方](../../../environment-patches/wine-261229-1/README.md)不再构建或分发 QEMU。下列结论只适用于记录所列版本。
+公开版 [Wine 261215](../../../../environment-patches/wine-261215/inputs/runtime-sources.json) 使用 QEMU 11.1.4 的 `x86_64-linux-user`，应用 0001、0009、0010、0011 和 0012。旧源码补丁和制作脚本保存在 Git 历史 `fbfab35`。仅显式指定本地来源的 Debug 使用 [Wine 261229-1](../../../../environment-patches/wine-261229-1/README.md)，该配方使用 FEX，不构建或分发 QEMU。下列结论只适用于记录所列版本。
 
 ## GPU 接口与最初验证范围
 
@@ -10,7 +10,7 @@
 
 命令编号及大小来自锁定Mesa26.2.2的msm_kgsl.h和Linux DMA UAPI。原始QEMU来源为https://download.qemu.org/qemu-10.0.13.tar.xz，141718608字节，SHA-256 4a59b74dac7ead8b162a7c4595dcbbeebe989b90c89cfe6bb4dec5447342f6fa，许可证GPL-2.0；保留上游COPYING与COPYING.LIB。补丁不包含未知ioctl通用透传。
 
-必须以目标真机实际设备信息、无效FD/参数错误保留、Vulkan设备及GPU绘制逐级验证；编译与单个ioctl成功不能代表游戏可运行。当前结果由验证记录维护，不能将软件渲染当作GPU通过。
+当时要求在目标真机上逐级验证实际设备信息、无效 FD 和参数的错误保留、Vulkan 设备及 GPU 绘制；编译与单个 ioctl 成功不能代表游戏可运行，软件渲染不能算作 GPU 通过。结果见[实际入口与图形](../wine-windows-compatibility.md#实际入口与图形)。
 
 sync_file请求均为固定8字节flags/fd，无嵌套指针。Vulkan导出的真实GPU缓冲原先导出返回ENOTTY，补齐后导出/导入成功且EBADF/EFAULT保留；CPU同步仅保证缓存一致性，不代替GPU完成栅栏，语义见[Linux官方文档](https://docs.kernel.org/driver-api/dma-buf.html)。游戏回闪及性能收益须另做原操作对照。
 
@@ -20,18 +20,16 @@ sync_file请求均为固定8字节flags/fd，无嵌套指针。Vulkan导出的�
 
 依据为[QEMU10.0.13源代码](https://download.qemu.org/qemu-10.0.13.tar.xz)的linux-user/i386/cpu_loop.c、linux-user/syscall.c，以及[Linux x86用户描述符](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/x86/include/uapi/asm/ldt.h)和[32位系统调用表](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/x86/entry/syscalls/syscall_32.tbl)。不调用宿主TLS/LDT，不要求namespace或额外权限，不按Wine或游戏名称特判，不吞异常或跳过Wine配置。
 
-2026-11-12 目标真机无窗口对照：原运行时对有效低 4 GiB 描述符返回 EFAULT；最终候选通过真实 GDT/LDT FS 读值、TLS set/get、EFAULT/EINVAL/ENOSYS 及原生 64 位 getpid。测试源为 `qemu-int80-compat.c`，制作入口为 `build-qemu.py`（Git `fbfab35`）。二进制仅含 0001 与 0009，-O2、保留断言、无 LTO 和诊断插桩。该原语结果不能独自证明 Wine 配置窗消失，完整应用证据另见[Wine 能力记录](../../../docs/research/runtime/wine/README.md)。
-
+2026-11-12 目标真机无窗口对照：原运行时对有效低 4 GiB 描述符返回 EFAULT；最终候选通过真实 GDT/LDT FS 读值、TLS set/get、EFAULT/EINVAL/ENOSYS 及原生 64 位 getpid。测试源为 `qemu-int80-compat.c`，制作入口为 `build-qemu.py`（Git `fbfab35`）。二进制仅含 0001 与 0009，-O2、保留断言、无 LTO 和诊断插桩。该原语结果不能独自证明 Wine 配置窗消失，完整应用证据另见[Wine 能力记录](README.md)。
 
 ## 同步 x86 信号帧保留真实 trap 编号
 
 0010适用于QEMU10.0.13 linux-user，继续使用0001及0009。TCG cpu_handle_exception将真实异常通过返回值交给linux-user CPU loop并清除exception_index，原signal frame却读取已清除的execution字段；实际CPU异常在对应同步信号的TaskState中保存，创建信号帧时消费，仅在真实CPU异常分支赋值，普通异步/非CPU来源信号不继承。原异步处理、实际信号类型、si_code、error_code及故障地址、guest读写权限、GPU和INT80逻辑保持，不推断未知trap，不吞异常。
 
-依据为锁定源包的accel/tcg/cpu-exec.c、linux-user/i386/cpu_loop.c、linux-user/signal.c和linux-user/i386/signal.c。用户现场诊断重复trap=-1并栈溢出，与[Wine上游讨论](https://list.winehq.org/hyperkitty/list/wine-gitlab%40list.winehq.org/message/CM7KZDEKOIGZBMHKVNWCRMT4DABG3T2W/)机制一致。当前候选配方为[当前 Wine 配方](../../../environment-patches/wine-261214-1/README.md)，正式选择及真机状态未提升。
-
+依据为锁定源包的accel/tcg/cpu-exec.c、linux-user/i386/cpu_loop.c、linux-user/signal.c和linux-user/i386/signal.c。用户现场诊断重复trap=-1并栈溢出，与[Wine上游讨论](https://list.winehq.org/hyperkitty/list/wine-gitlab%40list.winehq.org/message/CM7KZDEKOIGZBMHKVNWCRMT4DABG3T2W/)机制一致。当时的候选配方见 [Wine 261214-1](../../../../environment-patches/wine-261214-1/README.md)，该诊断未改变当时的正式选择及真机验证状态。
 
 ## Linux x86-64兼容模式代码段
 
-0011在x86-64 linux-user GDT中初始化Linux ABI的DPL3平坦32位代码描述符0x23，供WoW64的IRETQ返回使用。段权限、原生64位入口和32位linux-user入口沿用原实现。依据为[Linux段定义](https://github.com/torvalds/linux/blob/master/arch/x86/include/asm/segment.h#L172)和[Wine 11.21段选择](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/signal_x86_64.c#L2609)，本地配方为[当前 Wine 配方](../../../environment-patches/wine-261214-1/README.md)。
+0011在x86-64 linux-user GDT中初始化Linux ABI的DPL3平坦32位代码描述符0x23，供WoW64的IRETQ返回使用。段权限、原生64位入口和32位linux-user入口沿用原实现。依据为[Linux段定义](https://github.com/torvalds/linux/blob/master/arch/x86/include/asm/segment.h#L172)和[Wine 11.21段选择](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/signal_x86_64.c#L2609)，当时的本地配方见 [Wine 261214-1](../../../../environment-patches/wine-261214-1/README.md)。
 
-0012使用当前翻译块的CS、SS和段寻址标志，允许Linux x86-64用户态进入兼容模式后采用QEMU既有32位译码。段切换后仍由原断言核对译码状态。此前的发布与验证范围见 [Wine 261214-1](../../../environment-patches/wine-261214-1/README.md)，不能外推为新版的实测结论。
+0012使用当前翻译块的CS、SS和段寻址标志，允许Linux x86-64用户态进入兼容模式后采用QEMU既有32位译码。段切换后仍由原断言核对译码状态。此前的发布与验证范围见 [Wine 261214-1](../../../../environment-patches/wine-261214-1/README.md)，不能外推为新版的实测结论。

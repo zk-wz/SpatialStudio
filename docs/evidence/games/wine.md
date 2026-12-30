@@ -20,7 +20,7 @@
 
 同一前缀和会话内，引导和命令解释器均在加载 `ntdll.dll` 时报告 `.text`、`.hexpthk` 最终保护失败，随后栈溢出。目标 PE 的重定位表包含代码节内地址。数据分区未标记 `noexec`。同 UID 对同一文件页做三组读写转只读可执行的对照，不执行页内代码：未改动的私有文件映射成功，向私有映射写回相同字节后失败（EACCES），直接读入匿名页后成功。结果与[内核对已修改文件映射的独立检查](https://github.com/torvalds/linux/blob/v6.12/security/selinux/hooks.c#L3870-L3885)一致，未取得指明具体规则的拒绝日志。另测 282 的仅用户态请求返回有效句柄，随即关闭；这不代表写跟踪的全部特性可用。
 
-在原会话用临时目录隔离候选核心和测试前缀，复用已安装的其余运行库。[装载修正](../../../upstream/patches/wine/0006-arm64-virtual-memory.patch)后，ARM64 目标文件传入 282。版本命令返回 Windows 10.0.19045，退出 0。另用受管准备入口执行原位更新，`system32` 和 `syswow64` 分别有 811、853 个条目。离线编译的无窗口 x64 程序加载 `libarm64ecfex.dll`，D3D11、D3D12 创建设备均返回 S_OK；x86 程序加载 `libwow64fex.dll`，D3D9 取得硬件适配器能力。两者识别 Adreno 840、Turnip 26.3.2，退出 0。已回收临时程序、前缀和服务套接字。该验证不含交换链呈现、声音或游戏。
+在原会话用临时目录隔离候选核心和测试前缀，复用已安装的其余运行库。[装载修正](../../../upstream/patches/wine/0004-arm64-virtual-memory.patch)后，ARM64 目标文件传入 282。版本命令返回 Windows 10.0.19045，退出 0。另用受管准备入口执行原位更新，`system32` 和 `syswow64` 分别有 811、853 个条目。离线编译的无窗口 x64 程序加载 `libarm64ecfex.dll`，D3D11、D3D12 创建设备均返回 S_OK；x86 程序加载 `libwow64fex.dll`，D3D9 取得硬件适配器能力。两者识别 Adreno 840、Turnip 26.3.2，退出 0。已回收临时程序、前缀和服务套接字。该验证不含交换链呈现、声音或游戏。
 
 同一普通 Debug 经应用中心从 261228 更新至 261229。设备端、Host 已提交记录和应用详情一致。对中断的默认前缀执行受管原位恢复，准备命令退出 0；两个系统目录分别有 811、853 个条目，转译模块、图形部署和字体配置就位，初始化中标记已消失。未清空前缀或重装游戏。
 
@@ -34,7 +34,7 @@
 
 [Valve Wine 创建 Vulkan 表面](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/win32u/vulkan.c#L2252-L2262)后设置像素格式。[窗口更新](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/win32u/window.c#L2146-L2171)可以在客户区由显卡绘制时撤掉 GDI 画布。[Wayland 驱动](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/winewayland.drv/window.c#L455-L482)此前遇到空画布就销毁父面，连同仍可见的顶层窗口一起拆除，与现场切换序列相符。
 
-2026-12-29，同一头显和通用环境，普通 Debug 主 APK（SHA-256 前 12 位 `621a7a56790a`），使用原来的合成器和[修正后的 Wine Wayland 驱动](../../../upstream/patches/wine/0007-wayland-client-parent.patch)。在已安装游戏详情确认更新，头显从本地 HTTPS 收到 194099200 字节，应用中心、Guest 和 Host 均确认 Wine 261229-1。首次正常打开在原前缀完成升级，准备命令退出 0，未重新初始化。再次打开不再进入升级。
+2026-12-29，同一头显和通用环境，普通 Debug 主 APK（SHA-256 前 12 位 `621a7a56790a`），使用原来的合成器和[修正后的 Wine Wayland 驱动](../../../upstream/patches/wine/0005-wayland-client-parent.patch)。在已安装游戏详情确认更新，头显从本地 HTTPS 收到 194099200 字节，应用中心、Guest 和 Host 均确认 Wine 261229-1。首次正常打开在原前缀完成升级，准备命令退出 0，未重新初始化。再次打开不再进入升级。
 
 两次均从应用中心打开融合版 4.1-2，每次仅一个窗口。`Command:TimedOut` 表示等待常驻命令退出超时，未据此重启。实际窗口为 2151×1243，启动黑帧后显示中文更新说明和主菜单，出现 dma-buf L1 纹理更新和呈现事件。同一进程加载 ARM64EC FEX、D3D11、DXGI、Wine Wayland、Vulkan 及 Turnip。ALSA 通过 PipeWire 播放，唯一输出流未静音，输出监视端 145920 个样本峰值 9613，麦克风未启用。未验证佩戴听感、关卡或帧率。
 

@@ -25,7 +25,7 @@
 
 ## 实际入口与图形
 
-旧版 Wine、preloader 和 wineserver 由受控 QEMU 入口执行，主程序使用 Z 盘 Windows 路径。QEMU 0001 转发明确的 KGSL 与 dma-buf 同步请求，0009 适配 TLS/LDT，见[历史对照](../../../upstream/patches/qemu/README.md)。真实 GPU 回读、D3D11 和融合版实际关卡已通过；同步补齐后用户确认旧画面回闪消失。
+公开版 Wine 261215 的 Wine、preloader 和 wineserver 由受控 QEMU 入口执行，主程序使用 Z 盘 Windows 路径。QEMU 0001 转发明确的 KGSL 与 dma-buf 同步请求，0009 适配 TLS/LDT，见[接口适配与历史对照](wine/qemu.md)。真实 GPU 回读、D3D11 和融合版实际关卡已通过；同步补齐后用户确认旧画面回闪消失。
 
 ## 音频
 

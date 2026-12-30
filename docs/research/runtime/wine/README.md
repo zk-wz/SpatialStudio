@@ -27,3 +27,10 @@
 - [Shared 融合版画面缩在左上角](integration.md#shared-融合版画面缩在左上角)
 - [2026-12-02 32位应用启动的异常信号](integration.md#2026-12-02-32位应用启动的异常信号)
 - [Wine261202-2冷安装来源版本错误](integration.md#wine261202-2冷安装来源版本错误)
+
+## [已发布 Wine 的 QEMU 接口适配记录](qemu.md)
+
+- [GPU 接口与最初验证范围](qemu.md#gpu-接口与最初验证范围)
+- [INT80、TLS 与 LDT](qemu.md#x86-64代码中的i386-int80-tls与ldt-abi)
+- [同步信号帧的 trap 编号](qemu.md#同步-x86-信号帧保留真实-trap-编号)
+- [兼容模式代码段](qemu.md#linux-x86-64兼容模式代码段)

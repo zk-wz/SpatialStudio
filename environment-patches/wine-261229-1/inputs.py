@@ -16,11 +16,11 @@ CACHE = WORK / 'downloads'
 SYSROOT = WORK / 'arm64'
 LOCK = json.loads((HERE / 'toolchain.json').read_text())
 WINE_PATCHES = [ROOT / 'upstream/patches/wine' / name for name in (
-    '0003-proton-virtual-z-root.patch',
-    '0004-winebus-shared-device-filter.patch',
-    '0005-arm64-prefix-bootstrap.patch',
-    '0006-arm64-virtual-memory.patch',
-    '0007-wayland-client-parent.patch',
+    '0001-proton-virtual-z-root.patch',
+    '0002-winebus-shared-device-filter.patch',
+    '0003-arm64-prefix-bootstrap.patch',
+    '0004-arm64-virtual-memory.patch',
+    '0005-wayland-client-parent.patch',
 )]
 
 
