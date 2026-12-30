@@ -80,7 +80,7 @@ impl Segment {
         self.info.perm.mode & SHM_DEST != 0
     }
 
-    unsafe fn mapping_slots(&mut self, fd: i64, claim: bool) -> i64 {
+    unsafe fn mapping_slots(&mut self, fd: i64) -> Result<u32, i64> {
         let mut count = 0;
         let mut high = 0;
         let mut free = self.slots;
@@ -88,7 +88,7 @@ impl Segment {
             let mut lock = byte_lock(libc::F_WRLCK, i);
             let rc = sys!(libc::SYS_fcntl, fd, libc::F_OFD_GETLK, &raw mut lock);
             if rc < 0 {
-                return rc;
+                return Err(rc);
             }
             if lock.l_type == libc::F_UNLCK as i16 {
                 free = free.min(i);
@@ -99,18 +99,19 @@ impl Segment {
         }
         self.slots = high;
         self.info.nattch = count;
-        if !claim {
-            return 0;
-        }
+        Ok(free)
+    }
+
+    unsafe fn claim(&mut self, fd: i64, free: u32) -> i64 {
         let lock = byte_lock(libc::F_RDLCK, free);
         let rc = sys!(libc::SYS_fcntl, fd, libc::F_OFD_SETLK, &raw const lock);
-        if rc == 0 && free >= high {
-            self.slots = free.wrapping_add(1);
+        if rc == 0 && free >= self.slots {
+            self.slots = free + 1;
         }
         rc
     }
 
-    unsafe fn refresh(&mut self, dir: i64) -> i64 {
+    unsafe fn refresh(&mut self, dir: i64) -> Result<u32, i64> {
         let file = name(self.id);
         let fd = sys!(
             libc::SYS_openat,
@@ -119,18 +120,20 @@ impl Segment {
             libc::O_RDONLY | libc::O_CLOEXEC
         );
         if fd < 0 {
-            return fd;
+            return Err(fd);
         }
-        let rc = self.mapping_slots(fd, false);
+        let scanned = self.mapping_slots(fd);
         sys!(libc::SYS_close, fd);
-        if rc != 0 || self.info.nattch != 0 || !self.removed() {
-            return rc;
+        let free = scanned?;
+        if self.info.nattch != 0 || !self.removed() {
+            return Ok(free);
         }
         let rc = sys!(libc::SYS_unlinkat, dir, file.as_ptr(), 0);
-        if rc == 0 {
-            self.id = 0;
+        if rc != 0 {
+            return Err(rc);
         }
-        rc
+        self.id = 0;
+        Ok(free)
     }
 
     unsafe fn attach(
@@ -139,6 +142,7 @@ impl Segment {
         mut address: u64,
         flags: u64,
         local: &mut [Attachment],
+        free: Option<u32>,
     ) -> i64 {
         let readonly = flags & SHM_RDONLY != 0;
         if !self.info.perm.permits(if readonly { 4 } else { 6 }) {
@@ -168,7 +172,12 @@ impl Segment {
         if fd < 0 {
             return fd;
         }
-        let rc = self.mapping_slots(fd, true);
+        // A removed segment was just scanned for liveness under this same
+        // directory lock. Still claim a lock on the new open description.
+        let rc = match free.map_or_else(|| self.mapping_slots(fd), Ok) {
+            Ok(index) => self.claim(fd, index),
+            Err(rc) => rc,
+        };
         if rc != 0 {
             sys!(libc::SYS_close, fd);
             return rc;
@@ -231,11 +240,11 @@ impl Segment {
         let old = self.info.perm;
         self.info.perm.key = libc::IPC_PRIVATE;
         self.info.perm.mode |= SHM_DEST;
-        let rc = self.refresh(dir);
-        if rc != 0 {
+        if let Err(rc) = self.refresh(dir) {
             self.info.perm = old;
+            return rc;
         }
-        rc
+        0
     }
 }
 
@@ -261,8 +270,7 @@ impl Segments {
             let id = next_id(&mut self.next);
             let slot = &mut self.slots[id as usize % SEGMENTS];
             if slot.id != 0 && slot.removed() {
-                let rc = slot.refresh(dir);
-                if rc != 0 {
+                if let Err(rc) = slot.refresh(dir) {
                     return rc;
                 }
             }
@@ -314,7 +322,7 @@ impl Segments {
             segment.info.lpid = sys!(libc::SYS_getpid) as i32;
             // munmap committed. IPC_STAT or slot reuse can retry a failed reap.
             if segment.removed() {
-                segment.refresh(dir);
+                let _ = segment.refresh(dir);
             }
         }
         0
@@ -343,17 +351,18 @@ pub(crate) unsafe fn call(nr: i64, args: &[u64; 31]) -> i64 {
     if segment.id != id {
         return -i64::from(libc::EINVAL);
     }
+    let mut free = None;
     if (nr == libc::SYS_shmctl && args[1] == libc::IPC_STAT as u64) || segment.removed() {
-        let rc = segment.refresh(dir);
-        if rc != 0 {
-            return rc;
-        }
+        free = match segment.refresh(dir) {
+            Ok(index) => Some(index),
+            Err(rc) => return rc,
+        };
         if segment.id == 0 {
             return -i64::from(libc::EINVAL);
         }
     }
     if nr == libc::SYS_shmat {
-        segment.attach(dir, args[1], args[2], &mut *(&raw mut ATTACHED))
+        segment.attach(dir, args[1], args[2], &mut *(&raw mut ATTACHED), free)
     } else {
         segment.control(dir, args[1], args[2] as *mut SegmentInfo)
     }

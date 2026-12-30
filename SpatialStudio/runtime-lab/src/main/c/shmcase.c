@@ -46,6 +46,13 @@ int main(int argc, char **argv) {
     CHECK(!shmctl(id, IPC_RMID, NULL) && *p == 42);
     CHECK(shmget(key, 0, 0600) == -1 && errno == ENOENT);
     CHECK(!shmctl(id, IPC_STAT, &data) && (data.shm_perm.mode & SHM_DEST) && data.shm_nattch == 1);
+    int *second = shmat(id, NULL, SHM_RDONLY), *third = shmat(id, NULL, 0);
+    CHECK(second != (void *)-1 && third != (void *)-1 && *second == 42 && *third == 42);
+    CHECK(!shmdt(second));
+    second = shmat(id, NULL, SHM_RDONLY);
+    CHECK(second != (void *)-1 && !shmctl(id, IPC_STAT, &data) && data.shm_nattch == 3);
+    CHECK(!shmdt(third) && !shmdt(second));
+    CHECK(!shmctl(id, IPC_STAT, &data) && data.shm_nattch == 1);
     int replacement = shmget(key, 4096, IPC_CREAT | IPC_EXCL | 0600);
     CHECK(replacement >= 0 && replacement != id);
     CHECK(!shmctl(replacement, IPC_RMID, NULL));
@@ -89,6 +96,7 @@ int main(int argc, char **argv) {
     CHECK(write(fds[1], "x", 1) == 1);
     close(fds[1]);
     CHECK(waitpid(child, &status, 0) == child && !status);
+    CHECK(shmat(id, NULL, SHM_RDONLY) == (void *)-1 && errno == EINVAL);
     CHECK(shmctl(id, IPC_STAT, &data) == -1 && errno == EINVAL);
     id = shmget(IPC_PRIVATE, 4096, 0600);
     CHECK(id >= 0 && !shmctl(id, IPC_RMID, NULL));

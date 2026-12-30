@@ -85,15 +85,13 @@ pub(crate) unsafe fn publish_identity() {
     if ids.is_null() {
         return;
     }
+    publish(ids, session_fd());
+}
+
+unsafe fn publish(ids: *mut AtomicU64, fd: i64) {
     let pid = sys!(libc::SYS_getpid);
     let lock = pid_lock(pid);
-    if sys!(
-        libc::SYS_fcntl,
-        session_fd(),
-        libc::F_SETLK,
-        &raw const lock
-    ) == 0
-    {
+    if sys!(libc::SYS_fcntl, fd, libc::F_SETLK, &raw const lock) == 0 {
         let who = current_identity();
         let pair = (u64::from(who.user.effective) << 32) | u64::from(who.group.effective);
         (*ids.add(pid as usize)).store(pair, Ordering::Release);
@@ -142,7 +140,7 @@ pub(crate) unsafe fn attach_peers(source: *const u8, leader: bool) -> i32 {
     }
     FD.store(fd, Ordering::Relaxed);
     IDS.store(base.cast(), Ordering::Release);
-    publish_identity();
+    publish(base.cast(), fd);
     0
 }
 

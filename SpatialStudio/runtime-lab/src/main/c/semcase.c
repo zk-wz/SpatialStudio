@@ -65,11 +65,12 @@ static int exercise(int id, key_t key, char *program) {
     CHECK(child >= 0);
     if (!child) {
         close(ready[0]);
-        take.sem_flg = SEM_UNDO;
-        CHECK(!semop(id, &take, 1));
+        struct sembuf batch[] = {{0, -1, SEM_UNDO}, {1, -1, SEM_UNDO}};
+        CHECK(!semop(id, batch, 2));
         struct sembuf cancel[] = {{0, 1, SEM_UNDO}, {0, -1, SEM_UNDO}};
         CHECK(!semop(id, cancel, 2));
         CHECK(write(ready[1], "x", 1) == 1);
+        CHECK(!semctl(id, 0, GETALL, (union semun){.array=values}) && !values[0] && !values[1]);
         _exit(!waiting(id, GETNCNT));
     }
     close(ready[1]);
@@ -78,6 +79,7 @@ static int exercise(int id, key_t key, char *program) {
     close(ready[0]);
     struct timespec bound = {.tv_sec=2};
     CHECK(!semtimedop(id, &take, 1, &bound));
+    CHECK(semctl(id, 1, GETVAL) == 1);
     CHECK(waitpid(child, &status, 0) == child && !status);
     CHECK(!semop(id, &give, 1));
     child = fork();

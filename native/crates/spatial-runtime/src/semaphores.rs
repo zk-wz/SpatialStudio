@@ -196,12 +196,22 @@ impl Undo<'_> {
     unsafe fn reap(&mut self, set: &mut Set, pid: i32) -> bool {
         let mut remaining = false;
         let mut changed = false;
+        // A batch can adjust several cells for the same owner. Observe it
+        // once per run, never across a sleep or another lock acquisition.
+        let mut owner = pid;
+        let mut exited = false;
         let mut i = 0;
         while i < self.len() {
             let e = self.rows[i];
             if e.id != set.id {
                 i += 1;
-            } else if e.pid == pid || !owner_exited(e.pid) {
+                continue;
+            }
+            if owner != e.pid {
+                owner = e.pid;
+                exited = owner != pid && owner_exited(owner);
+            }
+            if !exited {
                 remaining = true;
                 i += 1;
             } else {

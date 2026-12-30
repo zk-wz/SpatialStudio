@@ -91,6 +91,11 @@ static int exercise(int id, key_t key, char *program, int session) {
         _exit(send_value(id, 2, 55, 0) || !receive_value(id, 3, 0, 66));
     }
     usleep(40000);
+    // Peeking at a full queue cannot consume the head or free sender space.
+    CHECK(receive_value(id, 0, MSG_COPY | IPC_NOWAIT, 44));
+    CHECK(receive_value(id, 0, MSG_COPY | IPC_NOWAIT, 44));
+    CHECK(!msgctl(id, IPC_STAT, &data) && data.msg_qnum == 1 && data.msg_cbytes == 4);
+    CHECK(send_value(id, 2, 55, IPC_NOWAIT) == -1 && errno == EAGAIN);
     CHECK(receive_value(id, 0, IPC_NOWAIT, 44));
     CHECK(receive_value(id, 2, 0, 55));
     CHECK(!send_value(id, 3, 66, 0));

@@ -325,7 +325,9 @@ pub(crate) unsafe fn call(nr: i64, args: &[u64; 31]) -> i64 {
         }
         let rc = transfer.transfer(dir, slot);
         if rc >= 0 {
-            slot.change.changed();
+            if send || transfer.flags & MSG_COPY == 0 {
+                slot.change.changed();
+            }
             return rc;
         }
         let blocked = if send { libc::EAGAIN } else { libc::ENOMSG };
