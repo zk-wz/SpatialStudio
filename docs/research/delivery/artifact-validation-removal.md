@@ -72,7 +72,7 @@
 
 Wine261112的205363200字节成品已发布并按固定摘要完整下载比较；当前安装脚本及启动器不再比较文件/DLL摘要。融合版4.1-1完整合集920870075字节，包含87个软件包及普通数据库、0个签名文件，已上传GitCode并完成HTTP可访问性检查，不进行应用包匿名整文件哈希比较。原有26个应用条目复用原来源，没有重传旧应用；新目录为普通JSON，不生成catalog.sig/install.sig。
 
-客户端参见[制品检查规则](../../guides/ARTIFACT-VALIDATION.md)、[Wine交付](../runtime/wine/README.md)、[下载器](../../../SpatialStudio/artifact-download/src/main/kotlin/com/zkwz/spatialstudio/download/ArtifactDownloader.kt)、[目录客户端](../../../SpatialStudio/package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/ProjectRepository.kt)与[包服务](../../../native/package-service/package-service.c)。服务端规则见[分发规则](../../../AppCenterServer/docs/distribution-policy.md)，游戏成品见[公开回执](../../../AppCenterServer/apps/pvz-fusion/published/4.1-1.json)。
+客户端参见[制品检查规则](../../guides/ARTIFACT-VALIDATION.md)、[Wine交付](../runtime/wine/README.md)、[下载器](../../../SpatialStudio/artifact-download/src/main/kotlin/com/zkwz/spatialstudio/download/ArtifactDownloader.kt)、[目录客户端](../../../SpatialStudio/package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/ProjectRepository.kt)与[包服务](../../../native/crates/package-service/src/alpm.rs)。服务端规则见[分发规则](../../../AppCenterServer/docs/distribution-policy.md)，游戏成品见[公开回执](../../../AppCenterServer/apps/pvz-fusion/published/4.1-1.json)。
 
 最终Debug的新Wine安装、再次点击安装游戏、从应用中心打开和旧应用安装兼容仍由用户手动验收；本轮不启动游戏、不清数据、不修改已上传旧应用、不开启namespace，不构建Android Release。
 

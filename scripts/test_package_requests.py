@@ -1,10 +1,10 @@
 """Deterministic JSON corpus checked by Python's parser and v5 field shapes."""
 import json
 import random
+import sys
 from pathlib import Path
 
 rng = random.Random(0x5A71A1)
-root = Path(__file__).resolve().parent.parent
 keys = {'v', 'id', 'op', 'query', 'offset', 'generation', 'epoch', 'name', 'tx', 'planHash', 'packages'}
 integers = {'v', 'offset', 'generation'}
 
@@ -67,7 +67,7 @@ for i in range(2000):
     elif i % 4 == 2:
         raw = rng.choice([raw[:-1], raw.replace(':', ' '), raw.replace('"', "'")])
     samples.append(raw)
-output = root / 'tmp/package-request-test/json-corpus.txt'
+output = Path(sys.argv[1])
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text(''.join(f'{int(accepts(raw))}\t{raw}\n' for raw in samples), encoding='utf-8')
 print('request JSON: 4000 reference corpus cases prepared')

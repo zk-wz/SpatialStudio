@@ -33,8 +33,12 @@ class GuestImeSession(
     private var socket: LocalSocket? = null
     private var reader: BufferedInputStream? = null
     private var launchId: LaunchId? = null
-    private val command get() = listOf("/usr/bin/dbus-run-session", "--", "/usr/bin/python",
-        "/run/spatialdesktop/chinese-ime-component/helper.py", Process.myUid().toString())
+    private val command get() = listOf("/usr/bin/dbus-run-session", "--", HELPER, Process.myUid().toString())
+
+    private fun stageHelper() {
+        // Both services may be live: never truncate the inode mapped by the other process.
+        stageGuestExecutable(File(runtime, HELPER_NAME), helperAsset().use { it.readBytes() })
+    }
 
     suspend fun exchange(request: JSONObject): JSONObject = mutex.withLock {
         val stopping = request.optString("op") == "stop"
@@ -78,13 +82,10 @@ class GuestImeSession(
             .put("op", if (cursor == null) "commit" else "preedit").put("text", text).put("cursor", cursor))
     }
 
-    suspend fun prepareQt(scope: CoroutineScope, script: () -> InputStream,
-                          update: (JSONObject?) -> Unit) = mutex.withLock {
+    suspend fun prepareQt(scope: CoroutineScope, update: (JSONObject?) -> Unit) = mutex.withLock {
         if (qt != null) return@withLock
-        val prefix = prepareComponent()
-        script().use { input -> File(prefix, "qt_frontend.py").outputStream().use { input.copyTo(it) } }
-        val command = listOf("/usr/bin/python", "/run/spatialdesktop/chinese-ime-component/qt_frontend.py",
-            Process.myUid().toString())
+        stageHelper()
+        val command = listOf(HELPER, "--qt", Process.myUid().toString())
         val service = supervisor.launchService(command, mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS),
             uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID) ?: return@withLock
         val client = withTimeoutOrNull(4000) {
@@ -193,9 +194,8 @@ class GuestImeSession(
 
     private suspend fun connect(): LocalSocket {
         open()?.let { return it }
-        val prefix = prepareComponent()
-        // The bridge is application code; use the running APK's copy with the existing pinned engine.
-        helperAsset().use { source -> File(prefix, "helper.py").outputStream().use { output -> source.copyTo(output) } }
+        prepareComponent()
+        stageHelper()
         val service = checkNotNull(supervisor.launchService(command, emptyMap(),
             uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID)) { "input method start failed" }
         launchId = service.launchId
@@ -216,13 +216,13 @@ class GuestImeSession(
         }
     }
 
-    private fun prepareComponent(): File {
+    private fun prepareComponent() {
         val manifest = assets("chinese-ime/manifest.json").bufferedReader().use { JSONObject(it.readText()) }
         val identity = manifest.getString("identity")
         require(identity.matches(Regex("[0-9a-f]{64}")))
         val prefix = File(runtime, "chinese-ime-component")
         val marker = File(prefix, ".identity")
-        if (marker.isFile && marker.readText() == identity) return prefix
+        if (marker.isFile && marker.readText() == identity) return
         check(!prefix.exists() || prefix.deleteRecursively())
         check(prefix.mkdirs())
         val files = manifest.getJSONObject("files")
@@ -258,8 +258,11 @@ class GuestImeSession(
             }
         }
         marker.writeText(identity)
-        return prefix
     }
 
-    companion object { private const val MAX_FRAME = 65536 }
+    companion object {
+        private const val MAX_FRAME = 65536
+        private const val HELPER_NAME = "spatial-ime-helper"
+        private const val HELPER = "/run/spatialdesktop/$HELPER_NAME"
+    }
 }

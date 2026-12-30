@@ -30,9 +30,6 @@ case "$recipe" in
     scripts/guest-base/build-in-wsl.sh)
         input scripts; input versions
         output downloads/archlinuxarm; output downloads/guest-base ;;
-    scripts/guest-base/test-package-pages-in-wsl.sh)
-        input scripts; input native/package-service
-        options+=(--network none) ;;
     *)
         options+=(--mount "type=bind,src=$PWD,dst=/work,readonly")
         if [[ -d .secrets ]]; then options+=(--tmpfs /work/.secrets:ro); fi

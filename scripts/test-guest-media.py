@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Host-only MPRIS integration with actual GLib, a private D-Bus and replaceable owners."""
+"""Host-only SMP1/SST1 contracts on a private session bus with independent clients."""
 import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import socket
@@ -17,13 +18,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @contextlib.contextmanager
 def child(argv):
-    proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
         yield proc
     finally:
         if proc.poll() is None:
             proc.terminate()
         proc.wait(timeout=3)
+        proc.stdin.close()
         proc.stdout.close()
 
 
@@ -78,10 +80,27 @@ def exercise(work):
                     assert initial['artist'] == 'A, B' and initial['duration'] == 60000000 and initial['rate'] == 1.25
                     assert initial['caps'] == 30 and initial['modes'] == 9  # No Previous; read-only LoopStatus.
                     send(6, token, initial['rev']); assert until(event='art', token=token)['bytes'] == bytes([1, 2, 3])
+                    with child([work / 'player', '', '--stall']) as slow:
+                        assert slow.stdout.readline() == b'ready\n'
+                        other = until(name='org.mpris.MediaPlayer2.Slow')['token']
+                        send(2, other)
+                        assert slow.stdout.readline() == b'blocked\n'
+                        # Another owner's method is waiting for input. This seek must
+                        # arrive before the blocked D-Bus call's two-second timeout.
+                        peer.settimeout(1)
+                        send(4, token, 33000, '/first')
+                        until(event='seeked', token=token, position=33000)
+                        peer.settimeout(5)
+                        slow.stdin.write(b'\n'); slow.stdin.flush()
+                        until(token=other, title='第二首')
+                    until(event='removed', token=other)
                     send(4, token, 460000, '/first'); until(position=460000)
                     send(3, token); until(caps=14)
                     send(5, token, 3); until(mode=3)
                     send(2, token); second = until(title='第二首'); assert second['track'] == '/second'
+                    assert second['rev'] != initial['rev']
+                    send(6, token, initial['rev']); send(6, token, second['rev'])
+                    assert until(event='art', token=token)['rev'] == second['rev']
                 until(event='removed', token=token)
                 # A replacement with the same well-known name and reused track path must not receive old commands.
                 with child([work / 'player', 'file:///etc/hosts']) as replacement:
@@ -94,8 +113,26 @@ def exercise(work):
 
                 class Cover(BaseHTTPRequestHandler):
                     def do_GET(self):
+                        if self.path == '/oversize':
+                            self.send_response(200); self.end_headers()
+                            # No Content-Length: exercise the actual write budget.
+                            block = bytes(16 * 1024)
+                            try:
+                                for _ in range(1024):
+                                    self.wfile.write(block)
+                                self.wfile.write(b'x')
+                            except (BrokenPipeError, ConnectionResetError):
+                                pass
+                            return
+                        if self.path == '/file':
+                            self.send_response(302); self.send_header('Location', 'file:///etc/hosts')
+                            self.end_headers(); return
                         self.send_response(200); self.end_headers(); started.set()
-                        release.wait(); self.wfile.write(b'cover')
+                        release.wait()
+                        try:
+                            self.wfile.write(b'cover')
+                        except (BrokenPipeError, ConnectionResetError):
+                            pass
 
                     def log_message(self, *args):
                         pass
@@ -109,27 +146,121 @@ def exercise(work):
                             # The download is still blocked; control and Seeked must not wait for it.
                             send(4, remote['token'], 12000, '/first'); until(position=12000)
                             release.set(); assert until(event='art', token=remote['token'])['bytes'] == b'cover'
+                            started.clear(); release.clear()
+                            send(6, remote['token'], remote['rev']); assert started.wait(2)
+                            send(2, remote['token'])
+                            updated = until(token=remote['token'], title='第二首')
+                            release.set()
+                            send(6, updated['token'], updated['rev'])
+                            latest = until(event='art', token=remote['token'])
+                            assert latest['rev'] == updated['rev'] and latest['bytes'] == b'cover'
+                        until(event='removed', token=remote['token'])
+                        for path in ('oversize', 'file'):
+                            with child([work / 'player', f'http://127.0.0.1:{http.server_port}/{path}']) as restricted:
+                                assert restricted.stdout.readline() == b'ready\n'
+                                blocked = until(title='第一首')
+                                send(6, blocked['token'], blocked['rev'])
+                                assert until(event='art', token=blocked['token'])['bytes'] == b''
+                            until(event='removed', token=blocked['token'])
                     finally:
                         release.set(); http.shutdown(); thread.join()
             assert bridge.wait(timeout=3) == 0
 
 
+def exercise_tray(work):
+    endpoint = 'guest-tray-test-' + uuid.uuid4().hex
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind('\0' + endpoint)
+        server.listen()
+        server.settimeout(5)
+        with child([work / 'mpris', endpoint, str(os.getuid() + 1), '--tray']) as mismatch:
+            peer, _ = server.accept()
+            with peer:
+                assert mismatch.wait(timeout=3) == 4 and peer.recv(1) == b''
+        with child([work / 'mpris', endpoint, str(os.getuid()), '--tray']) as bridge:
+            peer, _ = server.accept()
+            with peer, peer.makefile('rb') as stream:
+                peer.settimeout(5)
+                assert stream.read(4) == b'SST1'
+
+                def text():
+                    return stream.read(struct.unpack('>I', stream.read(4))[0]).decode()
+
+                def update(app, title, flags):
+                    while True:
+                        kind, token, pid, actions = struct.unpack('>BIIB', stream.read(10))
+                        assert kind == 1 and pid == app.pid
+                        label, identifier = text(), text()
+                        assert identifier == 'indicator'
+                        if label == title and actions == flags:
+                            return token
+
+                def send(action, token):
+                    peer.sendall(struct.pack('>BI', action, token))
+
+                with child([work / 'tray-fixture']) as app:
+                    token = update(app, 'Indicator', 3)
+                    assert app.stdout.readline() == b'registered\n'
+                    send(1, token)
+                    assert app.stdout.readline() == b'shown\n'
+                    assert update(app, 'Visible', 3) == token
+                    send(2, token)
+                    assert app.stdout.readline() == b'quit\n'
+                    assert update(app, 'Visible', 1) == token
+                    # A disabled Quit must not signal the process. Show now uses Activate.
+                    send(2, token); send(1, token)
+                    assert app.stdout.readline() == b'Activate\n'
+                    assert update(app, 'Visible', 1) == token
+                    assert update(app, 'Visible', 1) == token
+                assert struct.unpack('>BI', stream.read(5)) == (2, token)
+                with child([work / 'tray-fixture']) as replacement:
+                    current = update(replacement, 'Indicator', 3)
+                    assert current != token and replacement.stdout.readline() == b'registered\n'
+                    send(2, token); send(1, current)
+                    assert replacement.stdout.readline() == b'shown\n'
+            assert bridge.wait(timeout=3) == 0
+
+
+def build(work):
+    sysroot = ROOT / 'tools/arch-arm-sysroot'
+    env = os.environ.copy()
+    libs = []
+    # The builder can have runtime libraries without the development .pc files.
+    for name in ('gio', 'gobject', 'glib', 'curl'):
+        library = name if name == 'curl' else name + '-2.0'
+        soname = 'lib' + library + ('.so.4' if name == 'curl' else '.so.0')
+        path = Path(subprocess.check_output(['cc', '-print-file-name=' + soname], text=True).strip())
+        (work / ('lib' + library + '.so')).symlink_to(path)
+        if name != 'curl':
+            libs.append(str(path))
+            key = 'SYSTEM_DEPS_' + name.upper() + '_2_0_'
+            env[key + 'NO_PKG_CONFIG'] = '1'
+            env[key + 'LIB'] = library
+            env[key + 'SEARCH_NATIVE'] = str(work)
+    subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+                    '-I' + str(sysroot / 'usr/include/glib-2.0'),
+                    '-I' + str(sysroot / 'usr/lib/glib-2.0/include'),
+                    str(ROOT / 'native/guest-media/test/player.c'), *libs, '-o', str(work / 'player')], check=True)
+    built = subprocess.run(['cargo', 'build', '--locked', '-p', 'guest-media', '--features', 'service',
+                            '--bin', 'mpris', '--example', 'tray-fixture', '--message-format=json-render-diagnostics'],
+                           cwd=ROOT / 'native', env=env, text=True, stdout=subprocess.PIPE, check=True)
+    for line in built.stdout.splitlines():
+        message = json.loads(line)
+        if message.get('executable'):
+            (work / message['target']['name']).symlink_to(message['executable'])
+
+
 def main():
     if len(sys.argv) == 2:
         exercise(Path(sys.argv[1]))
+        exercise_tray(Path(sys.argv[1]))
         return
     scratch = ROOT / 'tmp'; scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='mpris-', dir=scratch) as directory:
         work = Path(directory)
-        sysroot = ROOT / 'tools/arch-arm-sysroot'
-        libs = [subprocess.check_output(['cc', '-print-file-name=lib' + lib + '-2.0.so.0'], text=True).strip() for lib in ('gio', 'gobject', 'glib')]
-        libs.append(subprocess.check_output(['cc', '-print-file-name=libcurl.so.4'], text=True).strip())
-        for source, target in [('mpris.c', 'mpris'), ('test/player.c', 'player')]:
-            subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I' + str(sysroot / 'usr/include/glib-2.0'),
-                            '-I' + str(sysroot / 'usr/include/curl'),
-                            '-I' + str(sysroot / 'usr/lib/glib-2.0/include'), str(ROOT / 'native/guest-media' / source), *libs, '-o', str(work / target)], check=True)
-        subprocess.run(['dbus-run-session', '--', sys.executable, __file__, str(work)], check=True, timeout=20)
-        print('MPRIS discovery, owner replacement, properties, seek, capabilities, modes and artwork PASS')
+        build(work)
+        subprocess.run(['dbus-run-session', '--', sys.executable, __file__, str(work)], check=True, timeout=25)
+        print('MPRIS and tray discovery, owner changes, actions, properties, credentials and covers PASS')
 
 
 if __name__ == '__main__':

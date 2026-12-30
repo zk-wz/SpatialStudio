@@ -67,7 +67,7 @@ Debug编译、529项JVM、模块边界及原生/资产后置检查通过，真�
 ./sbk debug
 ```
 
-已经准备好 ARM 编译输入时，完整 Debug 检查用 `./sbk exec bash scripts/build-linux.sh --skip-bootstrap`，分页回归可单独运行 `./scripts/test-package-pages-linux.sh`。后者在容器临时目录内生成 libalpm 夹具，以真实非 root 用户验证套接字凭据。
+已经准备好 ARM 编译输入时，完整 Debug 检查用 `./sbk exec bash scripts/build-linux.sh --skip-bootstrap`，包服务回归可单独运行 `./sbk exec bash scripts/test-package-pages-linux.sh`。后者在容器临时目录内生成 libalpm 夹具，以真实非 root 用户验证套接字凭据。
 
 ## 4. 项目内目录
 

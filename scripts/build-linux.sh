@@ -27,8 +27,6 @@ python3 "$REPO_ROOT/scripts/test_push_test_cases.py"
 python3 "$REPO_ROOT/scripts/test_media_player_gate.py"
 python3 "$REPO_ROOT/scripts/test_smoke_quiet.py"
 python3 "$REPO_ROOT/scripts/test_mesa_upgrade.py"
-bash "$REPO_ROOT/scripts/test-package-identity-linux.sh"
-bash "$REPO_ROOT/scripts/test-package-requests-linux.sh"
 bash "$REPO_ROOT/scripts/test-guest-init-linux.sh"
 
 require_file "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"

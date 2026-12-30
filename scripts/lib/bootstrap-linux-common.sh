@@ -41,7 +41,7 @@ bootstrap_prepare_rust() {
     if ! rustup toolchain list | grep -Fq "$RUST_VERSION-"; then
         rustup toolchain install "$RUST_VERSION" --profile minimal
     fi
-    for rust_target in aarch64-linux-android aarch64-unknown-linux-musl; do
+    for rust_target in aarch64-linux-android aarch64-unknown-linux-musl aarch64-unknown-linux-gnu; do
         if ! rustup target list --toolchain "$RUST_VERSION" --installed | grep -qx "$rust_target"; then
             rustup target add --toolchain "$RUST_VERSION" "$rust_target"
         fi

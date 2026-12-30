@@ -9,15 +9,6 @@ val prepareSpatialEnvironments by tasks.registering(Sync::class) {
 }
 tasks.named("preBuild") { dependsOn(prepareSpatialEnvironments) }
 
-
-val imeBridgeAssets = layout.buildDirectory.dir("generated/ime-bridge-assets")
-val prepareImeBridge by tasks.registering(Sync::class) {
-    from(rootProject.file("../scripts/guest-ime/helper.py")) { into("guest-bin"); rename { "spatial-ime-helper.py" } }
-    from(rootProject.file("../scripts/guest-ime/qt_frontend.py")) { into("guest-bin") }
-    into(imeBridgeAssets)
-}
-tasks.named("preBuild") { dependsOn(prepareImeBridge) }
-
 // CI may inject CARGO_TARGET_DIR outside the repository. Every copy
 // task below reads native/target, so pin the producer and consumer to the same
 // project-local directory instead of silently packaging a stale .so.
@@ -91,8 +82,7 @@ val prepareInitialBuildSysroot = tasks.register<Exec>("prepareInitialBuildSysroo
     inputs.files(fileTree(rootProject.file("../environment-patches")) { include("*/artifact.json"); exclude("*/workspace/**") })
     outputs.dir(rootProject.file("../tools/arch-arm-sysroot"))
 }
-val prepareGuestIme = tasks.register("prepareGuestIme") { dependsOn(prepareInitialSoftware) }
-tasks.named("preBuild") { dependsOn(prepareGuestIme) }
+tasks.named("preBuild") { dependsOn(prepareInitialSoftware) }
 
 val usvgSource = rootProject.file("../upstream/build/usvg-0.51.0")
 val prepareUsvg = tasks.register<Exec>("prepareUsvg") {
@@ -316,24 +306,30 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
 buildGpuClients.configure { dependsOn(buildMesa) }
 val fetchGuestBase = tasks.register("fetchGuestBase") { dependsOn(prepareInitialSoftware) }
 
-val buildPackageService = tasks.register<Exec>("buildPackageService") {
+val buildGuestServices = tasks.register<Exec>("buildGuestServices") {
     group = "build"
-    description = "Cross-builds guest PackageService (libalpm) with the Linux toolchain"
+    description = "Builds the Guest package, input and media services against the pinned ARM sysroot"
+    dependsOn(prepareInitialBuildSysroot, prepareUsvg)
     workingDir = rootProject.file("..")
-    linuxScript("../scripts/build-package-service-linux.sh")
+    linuxScript("../scripts/build-guest-rust.sh", "guest-services")
+    inputs.property("rustRemaps", rustRemaps)
+    environment("CARGO_ENCODED_RUSTFLAGS", rustRemaps)
     inputs.files(
-        rootProject.file("../scripts/build-package-service-linux.sh"),
-        rootProject.file("../scripts/lib/build_state.py"),
-        rootProject.file("../scripts/guest-base/build-package-service-in-wsl.sh"),
-        rootProject.file("../scripts/lib/arch-build-common.sh"),
+        rootProject.file("../scripts/build-guest-rust.sh"),
         rootProject.file("../tools/arch-arm-sysroot/.final-artifacts"),
-        rootProject.file("../native/package-service"),
+        rootProject.file("../native/Cargo.toml"),
+        rootProject.file("../native/Cargo.lock"),
+        rootProject.file("../native/rust-toolchain.toml"),
+        rootProject.file("../native/crates/package-service"),
+        rootProject.file("../native/crates/guest-ime"),
+        rootProject.file("../native/crates/guest-media"),
     )
     outputs.files(
         file("guest-bin-asset/guest-bin/package-service"),
+        file("guest-bin-asset/guest-bin/spatial-ime-helper"),
+        rootProject.file("runtime-supervisor/build/generated/guest-media/guest-tools/mpris"),
     )
 }
-buildPackageService.configure { dependsOn(buildMesa) }
 
 val rustJniDir = layout.buildDirectory.dir("rustJniLibs")
 val verifyNativeJniExports = tasks.register<Exec>("verifyNativeJniExports") {
@@ -375,7 +371,7 @@ tasks.named("preBuild") {
         fetchXkbData,
         fetchSharedFonts,
         fetchGuestBase,
-        buildPackageService,
+        buildGuestServices,
     )
 }
 
@@ -435,7 +431,6 @@ extensions.configure<ApplicationExtension> {
     // xkb data + guest test client are generated assets (gitignored); both are
     // guaranteed present by preBuild (fetch/build tasks + gates above).
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))
-    sourceSets["main"].assets.srcDir(imeBridgeAssets)
     sourceSets["main"].assets.srcDir(rootProject.file("../benchmarks/assets"))
 }
 

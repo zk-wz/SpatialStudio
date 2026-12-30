@@ -16,7 +16,7 @@
 |---|---|---|
 | 打开后找不到套件动态库 | SRT 将当前进程数字 PID 和 self 的 exe 链接统一解析到 Guest 程序 | [从 office6 加载配置库](../../../docs/evidence/office/wps.md#wps-启动无窗口) |
 | 字体库冲突，首帧后枚举网络接口崩溃 | [主入口](../../apps/wps-office/app.json)预加载系统 FreeType、libm 和网络观察库 | 主窗口持续运行 |
-| 只能输入英文 | [Qt 输入前端](../../../scripts/guest-ime/qt_frontend.py)将 Fcitx 输入上下文接入 GUI 会话总线 | [拼音选词和中文落字通过](../../../docs/evidence/office/wps.md#wps-输入及云文档) |
+| 只能输入英文 | [Qt 输入前端](../../../native/crates/guest-ime)将 Fcitx 输入上下文接入 GUI 会话总线 | [拼音选词和中文落字通过](../../../docs/evidence/office/wps.md#wps-输入及云文档)，原记录对应当时发布的 Python 前端 |
 | 配置提交失败，重启后登录状态丢失 | SRT 在不支持匿名文件提交的挂载上返回 EOPNOTSUPP，Qt 改用具名临时文件 | 配置写入成功，覆盖安装后保留登录状态，云端 XLSX 和 PPTX 可打开 |
 | 指针移动后首格滚轮无效 | Smithay 在同一表面内同帧发送相对位移和绝对位置，保留 XI2 | [连续翻页、反向滚动和模拟双指滚动通过](../../../docs/evidence/office/wps.md#wps-滚轮与图片预览) |
 | 下拉列表、右键工具栏和预览成为独立窗口 | [窗口适配库](../../apps/wps-office/popup.c)按 Qt 角色和 X11 分组区分浮层与对话框，沿编辑器父链定位主窗，约束过大的列表 | [字体、字号、菜单和图片预览均在主窗内显示](../../../docs/evidence/office/wps.md#wps-弹出控件和分组对话框) |

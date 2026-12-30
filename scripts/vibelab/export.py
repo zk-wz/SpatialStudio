@@ -145,10 +145,8 @@ class Project:
             module = 'codec-bridge' if library == 'libspatial_codec_pixels.so' else 'app'
             folder = 'generated/codec-jni' if module == 'codec-bridge' else ('rustJniLibs' if library == 'libspatial_native.so' else 'runtimeJniLibs')
             add(ANDROID / module / 'build' / folder / ABI / library, f'{module}/src/main/jniLibs/{ABI}/{library}', elf=True)
-        for name in ('guest-egl-probe', 'guest-vk-probe', 'guest-shm-client', 'guest-window-probe', 'package-service'):
+        for name in ('guest-egl-probe', 'guest-vk-probe', 'guest-shm-client', 'guest-window-probe', 'package-service', 'spatial-ime-helper'):
             add(app / 'guest-bin-asset/guest-bin' / name, f'{ASSETS}/guest-bin/{name}', elf=True)
-        for bridge in ('spatial-ime-helper.py', 'qt_frontend.py'):
-            add(app / 'build/generated/ime-bridge-assets/guest-bin' / bridge, f'{ASSETS}/guest-bin/{bridge}')
         for group in ('environment-patches', 'wine-patches'):
             for name in ('downloads.json', 'progress-plan.json'):
                 add(app / 'environment-patch-asset' / group / name, f'{ASSETS}/{group}/{name}')

@@ -8,17 +8,7 @@ val buildFileAssociations = tasks.register<Exec>("buildFileAssociations") {
 }
 tasks.named("preBuild").configure { dependsOn(buildFileAssociations) }
 
-val buildGuestMedia = tasks.register<Exec>("buildGuestMedia") {
-    dependsOn(":app:prepareInitialBuildSysroot")
-    workingDir(rootProject.file(".."))
-    commandLine("bash", rootProject.file("../scripts/build-guest-media-linux.sh").path)
-    inputs.files(rootProject.file("../native/guest-media/mpris.c"), rootProject.file("../native/guest-media/tray.h"),
-        rootProject.file("../scripts/build-guest-media-linux.sh"),
-        rootProject.file("../tools/arch-arm-sysroot/usr/lib/libcurl.so"),
-        rootProject.file("../tools/arch-arm-sysroot/usr/lib/libgio-2.0.so"), rootProject.file("../tools/arch-arm-sysroot/usr/lib/libgobject-2.0.so"), rootProject.file("../tools/arch-arm-sysroot/usr/lib/libglib-2.0.so"))
-    outputs.file(layout.buildDirectory.file("generated/guest-media/guest-tools/mpris"))
-}
-tasks.named("preBuild").configure { dependsOn(buildGuestMedia) }
+tasks.named("preBuild").configure { dependsOn(":app:buildGuestServices") }
 
 val buildCredentialKeyring = tasks.register("buildCredentialKeyring") {
     dependsOn(":app:prepareInitialSoftware")
@@ -75,7 +65,7 @@ val testFileAssociations = tasks.register<Exec>("testFileAssociations") {
     commandLine("python3", rootProject.file("../scripts/test-file-associations.py").path)
 }
 val testGuestMedia = tasks.register<Exec>("testGuestMedia") {
-    dependsOn(buildGuestMedia)
+    dependsOn(":app:buildGuestServices")
     workingDir(rootProject.file(".."))
     commandLine("python3", rootProject.file("../scripts/test-guest-media.py").path)
 }

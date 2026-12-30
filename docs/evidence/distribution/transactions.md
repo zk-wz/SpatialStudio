@@ -16,7 +16,7 @@
 
 16:26:48 ALPM 记录事务开始，未见对应完成记录。16:26:48.515 系统记录工作台进程退出，原因为 USER REQUESTED / STOP APP。16:26:50.659 新进程冷启动。16:27:03 与 16:27:14 的 plan_install 依次返回 7002 和 7007，详情均为 database snapshot unavailable or locked。取证时 db.lck 已不存在，未见 mpv 本地包记录。16:26 新建的 libcdio-2.4.0-1 本地包目录只有 mtree，缺少 desc 和 files。
 
-[本地数据库读取](../../../native/package-service/local-database-integrity.h#L52)无法打开 desc 即失败，[包服务](../../../native/package-service/package-service.c#L962)返回 7007，足以阻断新计划。记录与事务写入中断相符，不能据此指认具体停止操作或确定已解包文件范围。未修复，恢复前须查明部分写入范围。
+当时的 C 包服务无法打开 desc，返回 7007，足以阻断新计划（现行对应[本地数据库读取](../../../native/crates/package-service/src/database.rs)和[包服务](../../../native/crates/package-service/src/main.rs)）。记录与事务写入中断相符，不能据此指认具体停止操作或确定已解包文件范围。未修复，恢复前须查明部分写入范围。
 
 用户确认修复后，18:11:04 工作台记录 commit 返回 7006、conflicting files。原记录已移到 interrupted.*，本地未注册 libcdio 和 mpv，usr/bin/cd-drive 已存在且当地包清单未列出。18:12:35 ldconfig 报告 libcdio.so.21.0.0 截断。只读查看该文件长度为117760字节，项目中同版本包为201160字节。未读取用户文件，也未重试安装。首次修复只隔离元数据，未处理实际文件冲突，后续修复待复验。
 

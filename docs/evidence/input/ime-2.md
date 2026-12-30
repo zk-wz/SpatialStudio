@@ -6,7 +6,7 @@
 
 2026-10-28，用户要求真实中文候选附属于聚焦应用、跟随真实光标，点击选词不夺取编辑焦点；已确认紧凑版相对位置和内容正确；用户反馈32px下移偏低，要求适当上移并保留光标下方间距。当前采用光标下沿再向下8dp（目标density2时16px），保持水平跟随，不在底边翻至光标上方，允许外延。空间z浮起由SDK固定SpatialPopup层承担，不把二维下移宣称为自定义z距离。目标为OS6.2.0、Android16/API36、BOM6.1.9及Debug，保持单PRoot/Smithay。
 
-采用固定官方Arch Linux ARM Fcitx5 5.1.23-1、fcitx5-chinese-addons 5.1.15-2、libime 1.1.17-1与python-gobject 3.58.1-1，精确源/hash/签名/许可在scripts/guest-ime/packages.json；原始ARM签名逐项经项目可信ALARM keyring验证。APK只携带实际核心、D-Bus前端、拼音/标点插件、词库模型和私有Gio绑定，放在独立组件前缀，通过子进程局部环境指定路径，不覆盖Guest系统库或修改pacman数据库。一个受监管的普通Guest UID侧车复用现有PRoot，不启动额外桌面或合成器。
+当时采用固定官方 Arch Linux ARM Fcitx5 5.1.23-1、fcitx5-chinese-addons 5.1.15-2、libime 1.1.17-1 与 python-gobject 3.58.1-1。精确源、哈希、签名和许可保留在该版组件的 `packages.json` 中；原始 ARM 签名逐项经项目可信 ALARM keyring 验证。当时 APK 只携带实际核心、D-Bus 前端、拼音和标点插件、词库模型和私有 Gio 绑定，在独立组件前缀通过子进程局部环境指定路径，不覆盖 Guest 系统库或修改 pacman 数据库。一个受监管的普通 Guest UID 侧车复用当时的 PRoot，不启动额外桌面或合成器。
 
 输入框架使用Fcitx公开D-Bus输入上下文与ClientSideInputPanel，候选由真实引擎生成；Host串行处理组合、候选及提交。按稳定WindowId和编辑epoch隔离，切窗/换编辑区先释放已转发的原始修饰键并使旧回调失效；正文不输出日志。候选SpatialPopup不抢焦点，锚点与CursorAnchorInfo共享Wayland cursor rectangle→View变换。拼音提示为空时回退客户端preedit，显式行高及按光标像素确定的字号避免Spatial主题把面板撑大，完整候选行可横向滚动。
 

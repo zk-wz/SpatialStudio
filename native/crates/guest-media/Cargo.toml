@@ -1,0 +1,25 @@
+[package]
+name = "guest-media"
+version = "0.1.0"
+edition = "2021"
+
+# Only the Linux helper links the Guest's GIO and libcurl. Protocol and policy
+# tests do not require a bus, a native sysroot or a running desktop.
+[[bin]]
+name = "mpris"
+path = "src/main.rs"
+required-features = ["service"]
+
+[[example]]
+name = "tray-fixture"
+required-features = ["service"]
+
+[features]
+service = ["dep:gio", "dep:glib-unix", "dep:futures-channel", "dep:futures-util", "dep:rustix"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = { version = "0.22", optional = true }
+glib-unix = { version = "0.22", optional = true }
+futures-channel = { version = "0.3", optional = true }
+futures-util = { version = "0.3", optional = true }
+rustix = { version = "1", features = ["fs", "net", "process", "time"], optional = true }

@@ -50,7 +50,7 @@ Windows 和 Linux 都使用 Docker 的 Linux 容器。确认当前 Docker 引擎
 
 不经 SBK 直接使用 Linux 脚本时，Android SDK 按可选 `toolchain.android_sdk`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android info sdk` 的顺序解析；没有 Android CLI 时尝试 `~/Android/Sdk`。NDK 优先使用可选 `toolchain.android_ndk` 或标准 NDK 环境变量，否则优先定位锁定版本。JDK 使用可选 `toolchain.java_home`、`JAVA_HOME` 或 PATH 中 `javac` 所属安装。复用 `GRADLE_USER_HOME`（默认 `~/.gradle`）中的 Wrapper 和 Android/PICO Maven 制品。
 
-`./scripts/test-package-pages-linux.sh` 和 `./scripts/fetch-guest-base-linux.sh` 使用非 root Docker 容器，不需要宿主 pacman、Android SDK 或本机配置。前者离线测试容器 libalpm；后者仅供[初始补丁维护](PATCH-AND-APK-BUILD.md#固定基础rootfs)，不属于日常构建。已有本机配置请移除旧的 `[windows.xserver]` 表，保留独立的 `[windows.network]`。
+`./sbk exec bash scripts/test-package-pages-linux.sh` 使用非 root 构建容器与锁定的 Rust 工作区，在隔离目录离线验证 libalpm。`./scripts/fetch-guest-base-linux.sh` 仅供[初始补丁维护](PATCH-AND-APK-BUILD.md#固定基础rootfs)，不属于日常构建。已有本机配置请移除旧的 `[windows.xserver]` 表，保留独立的 `[windows.network]`。
 
 需要覆盖自动发现时，在不提交的 `spatialstudio.local.toml` 添加所需字段；未覆盖的字段保持自动发现：
 

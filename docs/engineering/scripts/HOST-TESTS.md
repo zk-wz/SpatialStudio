@@ -17,11 +17,9 @@
 | 入口 | 检查对象 | 证据边界 |
 | --- | --- | --- |
 | [test-guest-init-linux.sh](../../../scripts/test-guest-init-linux.sh) | Rust、Zig 为当前宿主架构构建静态 `guest-init`，通过实际 socket 检查失联、子树排空、普通命令共存、错误帧和 subreaper 拒绝。 | 不执行 Guest 包安装，不代表 Android 进程回收。 |
-| [test-package-identity-linux.sh](../../../scripts/test-package-identity-linux.sh) | Zig 编译包事务身份用例，覆盖短读、中断、随机源失败与连续生成。 | 不读写已安装应用。 |
-| [test-package-requests-linux.sh](../../../scripts/test-package-requests-linux.sh) | 帧边界、输入预算、字段类型与请求语料，包含 C 和 Python 侧的解析对照。 | 请求解析与事务提交分开验收。 |
-| [test-package-pages-linux.sh](../../../scripts/test-package-pages-linux.sh) | 容器内用真实 libalpm、libarchive 和生产 C 路径检查分页、计划、数据库状态、锁、损坏元数据与请求分发。 | 使用隔离的数据库和测试文件，不是实际 ARM 包安装。 |
+| [test-package-pages-linux.sh](../../../scripts/test-package-pages-linux.sh) | Rust 包服务的事务身份、请求帧及预算、分页、锁、排除策略、真实 libalpm 安装、故障恢复与取消。 | 私有数据库、临时根目录和离线小包；不操作头显软件包。 |
 
-分页脚本通过 [run-arch-linux.sh](../../../scripts/run-arch-linux.sh) 进入非 root 的 Arch 构建容器。已位于 SBK 的 `$SBK_WORKSPACE` 时直接运行。[容器入口](../../../scripts/guest-base/test-package-pages-in-wsl.sh)在容器临时目录中调用 [prepare 和 verify](../../../scripts/test_package_pages.py)，使用容器的编译器、库与数据库样本。它不修改宿主 pacman 数据库，也不模拟设备的 Linux 会话。
+包服务脚本通过 SBK 进入非 root 的 Arch 容器，在构建环境内可直接运行。使用[请求语料](../../../scripts/test_package_requests.py)、[数据生成与独立核对](../../../scripts/test_package_pages.py)、容器的 libalpm、libarchive 和只读数据库副本。串行运行涉及进程级锁和工作目录的场景；不修改系统 pacman 数据库，不模拟头显会话。
 
 列表、搜索、详情和计划需要核对完整条目、游标、快照、边界字节及失败后的状态。空计划不能制造写入；旧页、已变更的计划或坏输入不能变成可提交结果。外部锁要保留，未读取回复的对端不能永久占锁。以本次生成的报告和完成标志判断结果，不能只看外层进程退出码。字段和恢复语义见 [PackageService v5](../../../protocol/package-schema/v5.md)。
 

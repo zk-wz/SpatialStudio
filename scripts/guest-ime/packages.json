@@ -40,18 +40,6 @@
       ],
       "url": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libime-1.1.17-1-aarch64.pkg.tar.xz",
       "source": "https://github.com/fcitx/libime/tree/1.1.17"
-    },
-    {
-      "name": "python-gobject",
-      "version": "3.58.1-1",
-      "filename": "python-gobject-3.58.1-1-aarch64.pkg.tar.xz",
-      "sha256": "49b8991906522d676aafc7588c6a1760dfe5b2316e3c4168ac8a62ea01bf7d1f",
-      "signature": "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmrJgfUACgkQdxk/FSvb5qbKQg/8DP3V2IPMsTYeVmPm8YkR62XZ+DbX1Ydpc19gHBCBSEBrEELLTgkZcWzdqZy9+WEzp7RNEtCcaOj/jWcAhqnqNHvbZZsrhzsjwTBKjv2vDTFLZvSN/MeAKyP70KL6XwlUEicTizGBLwdW157RGy15fXMno8WkEDdGxrsgYg0SCPksyf8JFXUtHIqhdZjt8ydSi0dn7enXIRTnYwZ5BDTUjGbxE2wE3Y/ycfQKzqOgFAyw31s4TPhb/zJhfXn6oa+cNsac+w/B3A34sny8C8eVGONHLy5rkvBwi1lA0LBApFjsU5YxrI25AST3MeefWLosftG2/Xn65lgPszQZULcZ1yCiAq8z7J5m0K/4E5gh/mRXQ3yvLmTyIbDT5na9WliNBE7LZFJ4p4buiaFVyWCOkqw/DB4AFCYVR5N0EyP0ygp3LC96wY5XrbuYDtFemEjTqKzxe2rY18GYU1isRLD4UrgBtADE1MMfeFG/FrnwasdmoCmZlUC92c2Ul5whb0Unk4FeH7FKjDOSVppycdK8Zx2+9t2ZaXbt/7lSkfknHZA75ni9dLSPclA5D3BY1GYvM9sEt94tErlqUv5aIC8uTJUCeeJwZ5AnGo1luVaa4P9OjQh/VayE4ybe2+qEvRCo69eBSZK0EgQCrxIWFyJKna3OGCpavN441xy2kk1NDDU=",
-      "licenses": [
-        "LGPL-2.1-or-later"
-      ],
-      "url": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/python-gobject-3.58.1-1-aarch64.pkg.tar.xz",
-      "source": "https://pygobject.gnome.org/"
     }
   ]
 }

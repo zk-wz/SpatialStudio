@@ -13,6 +13,7 @@ static const char xml[] = "<node><interface name='" ROOT "'>" PROPERTY("Identity
     PROPERTY("LoopStatus","s","read") PROPERTY("Shuffle","b","readwrite")
     "<method name='Next'/><method name='PlayPause'/><method name='SetPosition'><arg type='o' direction='in'/><arg type='x' direction='in'/></method><signal name='Seeked'><arg type='x'/></signal></interface></node>";
 static const char *art;
+static gboolean stall;
 static int track = 1;
 static gboolean playing = TRUE, shuffled = FALSE;
 static GVariant *property(GDBusConnection *c, const char *sender, const char *path, const char *iface, const char *name, GError **err, gpointer data) {
@@ -46,6 +47,10 @@ static gboolean set_property(GDBusConnection *c,const char *s,const char *p,cons
 }
 static void method(GDBusConnection *c,const char *s,const char *p,const char *i,const char *name,GVariant *args,GDBusMethodInvocation *req,gpointer d) {
     (void)s;(void)p;(void)i;(void)d;
+    if (stall && !strcmp(name, "Next")) {
+        puts("blocked"); fflush(stdout);
+        (void)getchar();
+    }
     g_dbus_method_invocation_return_value(req,NULL);
     if (!strcmp(name,"SetPosition")) {
         const char *path; gint64 pos; g_variant_get(args,"(&ox)",&path,&pos);
@@ -54,13 +59,15 @@ static void method(GDBusConnection *c,const char *s,const char *p,const char *i,
     else if (!strcmp(name,"PlayPause")) { playing = !playing; invalidate(c,"PlaybackStatus"); }
 }
 int main(int argc,char **argv) {
-    if (argc != 2) return 2;
+    stall = argc == 3 && !strcmp(argv[2], "--stall");
+    if (!stall && argc != 2) return 2;
     art = argv[1];
     GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION,NULL,NULL);
     GDBusNodeInfo *info = g_dbus_node_info_new_for_xml(xml,NULL);
     const GDBusInterfaceVTable table = {.get_property = property,.set_property = set_property,.method_call = method};
     for (size_t i = 0; info->interfaces[i]; ++i) if (!g_dbus_connection_register_object(bus,PATH,info->interfaces[i],&table,NULL,NULL,NULL)) return 3;
-    GVariant *name = g_dbus_connection_call_sync(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","RequestName",g_variant_new("(su)",ROOT ".Fixture",4u),G_VARIANT_TYPE("(u)"),0,2000,NULL,NULL);
+    const char *service = stall ? ROOT ".Slow" : ROOT ".Fixture";
+    GVariant *name = g_dbus_connection_call_sync(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","RequestName",g_variant_new("(su)",service,4u),G_VARIANT_TYPE("(u)"),0,2000,NULL,NULL);
     if (!name) return 4;
     g_variant_unref(name); puts("ready"); fflush(stdout);
     g_main_loop_run(g_main_loop_new(NULL,FALSE)); return 0;

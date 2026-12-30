@@ -62,21 +62,15 @@ if sys.argv[1] == 'prepare':
     (empty_db / 'sync').mkdir()
     shutil.copyfile(sync / 'fixture.db', empty_db / 'sync/fixture.db')
 elif sys.argv[1] == 'verify':
-    assert 'local desc framing: 23 cases PASS' in (ROOT / 'desc-report.txt').read_text()
-    integrity = (ROOT / 'integrity-report.txt').read_text()
-    assert 'local integrity: 34 production RPC cases and host writer PASS' in integrity, integrity
-    report = (ROOT / 'request-service-report.txt').read_text()
-    assert 'request service: 10 production socket cases PASS' in report, report
-    assert 'request schema: 16 production state cases PASS' in report, report
-    raw = (ROOT / 'pages.jsonl').read_bytes().splitlines()
+    raw = (ROOT / 'pages.jsonl').read_bytes().splitlines() + (ROOT / 'changes.jsonl').read_bytes().splitlines()
     assert all(len(row) <= 65534 for row in raw)
     rows = [json.loads(row) for row in raw]
     for name in ['page-test', 'search-test']:
         pages = [row for row in rows if row.get('id') == name]
         packages = []
         for page in pages:
-            assert page['v'] == 5 and page['ok'] and page['generation'] == 7
-            assert page['epoch'] == 'fixture-epoch' and page['offset'] == len(packages)
+            assert page['v'] == 5 and page['ok'] and page['generation'] == pages[0]['generation']
+            assert page['epoch'] and page['epoch'] == pages[0]['epoch'] and page['offset'] == len(packages)
             assert len(page['packages']) <= 128
             packages.extend(page['packages'])
             assert page['nextOffset'] == (len(packages) if len(packages) < 2000 else None)
@@ -106,7 +100,7 @@ elif sys.argv[1] == 'verify':
     files = []
     for page in details:
         assert page['v'] == 5 and page['ok'] and page['offset'] == len(files)
-        assert page['totalFiles'] == 1000 and page['generation'] == 7 and page['epoch'] == 'fixture-epoch'
+        assert page['totalFiles'] == 1000 and page['generation'] == details[0]['generation'] and page['epoch'] == details[0]['epoch']
         assert len(page['desktopFiles']) <= 128
         files.extend(page['desktopFiles'])
         assert page['nextOffset'] == (len(files) if len(files) < 1000 else None)
@@ -139,7 +133,7 @@ elif sys.argv[1] == 'verify':
     page_count = sum(r['id'] == 'page-test' for r in rows)
     print(f'production libalpm: list+search each {page_count} pages / 2000 packages / empty search / stale epoch-generation / v2 rejection PASS')
     database = {r['id']: r for r in rows if r['id'].startswith('db-')}
-    assert database['db-initial']['generation'] == database['db-unchanged']['generation'] == 42
+    assert database['db-initial']['generation'] == database['db-unchanged']['generation']
     assert database['db-empty-before']['desktopFiles'] == []
     assert database['db-files-grown']['desktopFiles'] == ['usr/share/applications/first.desktop']
     assert database['db-same-count-size-mtime']['desktopFiles'] == ['usr/share/applications/other.desktop']

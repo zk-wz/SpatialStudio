@@ -156,7 +156,7 @@ def verify_resources(root, archive, readelf):
 
     assets = root / 'app/src/main/assets'
     for name in ('appcenter/public-catalog.json', 'appcenter/ota-origin.txt', 'guest-bin/spatial-wine',
-                 'guest-bin/spatial-ime-helper.py', 'guest-bin/qt_frontend.py', 'spatial-environments.json',
+                 'spatial-environments.json',
                  'environment-samples.json', 'photo-depth-model.json'):
         verify_file(archive, 'assets/' + name, assets / name)
     for path in assets.rglob('*'):
@@ -171,7 +171,7 @@ def verify_resources(root, archive, readelf):
             verify_file(archive, 'assets/' + entry.as_posix(), path)
     runtime = root / 'runtime-supervisor/src/main/assets'
     for folder, source, tools in [
-        ('guest-bin', assets, ('guest-egl-probe', 'guest-vk-probe', 'guest-shm-client', 'guest-window-probe', 'package-service')),
+        ('guest-bin', assets, ('guest-egl-probe', 'guest-vk-probe', 'guest-shm-client', 'guest-window-probe', 'package-service', 'spatial-ime-helper')),
         ('guest-tools', runtime, ('file-associations', 'mpris', 'address-monitor.so')),
         ('guest-preloads', runtime, ('wps-popup.so',)),
     ]:

@@ -652,12 +652,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             )
             val credentialSession = com.zkwz.spatialstudio.supervisor.GuestCredentialSession(this, supervisor, remoteEnvironment.payload::open)
             val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), remoteEnvironment.payload::open, supervisor,
-                helperAsset = { assets.open("guest-bin/spatial-ime-helper.py") })
+                helperAsset = { assets.open("guest-bin/spatial-ime-helper") })
             compositorHost.qtOutput = guestIme::sendQt
             compositorHost.qtDelete = guestIme::deleteQt
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
                 prepareQtInput = {
-                    guestIme.prepareQt(appScope, { assets.open("guest-bin/qt_frontend.py") }, compositorHost::qtEditor)
+                    guestIme.prepareQt(appScope, compositorHost::qtEditor)
                 },
                 languageEnvironment = guestLocale::environment,
                 usesChromium = { argv -> com.zkwz.spatialstudio.catalog.ChromiumLaunch.looksLike(argv, rootfsManager.liveRootfsDir()) },

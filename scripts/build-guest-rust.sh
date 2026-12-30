@@ -4,15 +4,44 @@ set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
 component="${1:-}"
-[[ "$component" == "spatial-runtime" || "$component" == "guest-init" || "$component" == "guest-clients" ]] || \
-    die "usage: $0 spatial-runtime|guest-init|guest-clients"
-
-require_file "$ZIG_DIR/zig"
-require_command cargo-zigbuild
+case "$component" in
+    spatial-runtime|guest-init|guest-clients|guest-services) ;;
+    *) die "usage: $0 spatial-runtime|guest-init|guest-clients|guest-services" ;;
+esac
 readelf_bin="$(ndk_bin llvm-readelf)"
 out_dir="$REPO_ROOT/SpatialStudio/app/build/nativeBinaries/arm64-v8a"
 asset_dir="$REPO_ROOT/SpatialStudio/app/guest-bin-asset/guest-bin"
 mkdir -p "$out_dir" "$asset_dir"
+
+if [[ "$component" == guest-services ]]; then
+    export ARCH_ARM_SYSROOT="$TOOLS_DIR/arch-arm-sysroot"
+    lib="$ARCH_ARM_SYSROOT/usr/lib"
+    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+    # The APK subset contains the actual shared libraries but no pkg-config files.
+    # In particular, never resolve the builder's x86_64 GLib for the Guest.
+    for name in glib gobject gio; do
+        prefix="SYSTEM_DEPS_${name^^}_2_0"
+        export "${prefix}_NO_PKG_CONFIG=1" "${prefix}_LIB=$name-2.0" "${prefix}_SEARCH_NATIVE=$lib"
+    done
+    sep=$'\x1f'
+    export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$sep}-Lnative=$lib${sep}-Clink-arg=-Wl,-rpath-link,$lib"
+    target=aarch64-unknown-linux-gnu
+    cargo build --manifest-path "$REPO_ROOT/native/Cargo.toml" --locked --release --target "$target" \
+        -p package-service -p guest-ime -p guest-media --features package-service/service,guest-media/service --bins
+    media_dir="$REPO_ROOT/SpatialStudio/runtime-supervisor/build/generated/guest-media/guest-tools"
+    mkdir -p "$media_dir"
+    for name in package-service spatial-ime-helper mpris; do
+        built="$CARGO_TARGET_DIR/$target/release/$name"
+        elf_header=$("$readelf_bin" -h "$built")
+        grep -q 'Machine:.*AArch64' <<< "$elf_header" || die "$name is not AArch64"
+        if [[ "$name" == mpris ]]; then cp "$built" "$media_dir/"; else cp "$built" "$asset_dir/"; fi
+    done
+    log "$component build complete"
+    exit 0
+fi
+
+require_file "$ZIG_DIR/zig"
+require_command cargo-zigbuild
 
 build_one() {
     local name="$1"

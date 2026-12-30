@@ -4,15 +4,15 @@
 
 - This workspace (`crates/*`) is the sole entry point for native Rust. Register each new crate and add it to workspace members. Commit `Cargo.lock`, never `target/`. Do not manually place `.so` files in the source tree.
 - Do not hard-code Android or PICO dependencies in crates except at the `native-bridge` JNI boundary. JNI exports must match fully qualified Kotlin names exactly.
-- `rust-toolchain.toml`: 1.88.0 with `aarch64-linux-android`. Release: `opt-level=3`, `lto=thin`, `codegen-units=1`, `panic=abort`, strip enabled.
-- usvg uses a pinned archive and the shared CSS patch. Before standalone Cargo operations, run `bash scripts/prepare-usvg-linux.sh` to generate `upstream/build/usvg-0.48.1`. Gradle and full builds already depend on preparation. Never edit Cargo caches.
+- `rust-toolchain.toml`: 1.100.1 with `aarch64-linux-android`, AArch64 GNU for dynamically linked Guest services and musl for static binaries. Release: `opt-level=3`, `lto=thin`, `codegen-units=1`, `panic=abort`, strip enabled.
+- usvg uses a pinned archive and the shared CSS patch. Before standalone Cargo operations, run `bash scripts/prepare-usvg-linux.sh` to generate `upstream/build/usvg-0.51.0`. Gradle and full builds already depend on preparation. Never edit Cargo caches.
 - Keep host tests portable. Isolate Unix-only imports and implementations with `cfg(unix)`.
 - Default work covers static analysis, formatting checks, necessary compilation and packaging, and Debug installation only, without launching. Leave host unit tests and device tests to the user unless the current session explicitly authorizes agent testing. Module verification requirements define acceptance evidence, not permission to test. See [root testing and installation rules](../AGENTS.md#testing-and-installation).
 - Check formatting separately with `cargo fmt --all -- --check`. Keep cargo-ndk 4.1.2. The opt-in Debug gate `scripts/build-linux.sh` runs tests, so it is not the default build entry point without test authorization. Its `cargo test --locked --workspace` excludes `wayland-core`, `host-renderer`, `native-bridge`, `guest-shm-client` and `guest-window-probe`.
 
-## Protocol mirrors
+## Protocol ownership
 
-`runtime-ipc` (`RUNTIME_IPC_VERSION=7`) and `crates/guest-init/src/protocol.rs` (`PROTOCOL_VERSION=7`, validation only at decode) share `protocol/golden/*.json`. Keep Kotlin and Rust aligned with the [error registry](../protocol/control-schema/v1.md). The [package protocol](../protocol/package-schema/v5.md) owns errors 7001-7009. Its version is independent of session IPC.
+`runtime-ipc` owns session messages and `RUNTIME_IPC_VERSION=7`; `guest-init` owns transport and request dispatch. Keep Rust and Kotlin aligned with `protocol/golden/*.json` and the [error registry](../protocol/control-schema/v1.md). The [package protocol](../protocol/package-schema/v5.md) owns errors 7001-7009. Its version is independent of session IPC.
 
 ## Smithay vendoring
 
