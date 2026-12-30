@@ -89,7 +89,7 @@ python3 tmp/wechat-cause/root-independent/analyze_actual_layout.py
 
 2026-10-16已将独立同类花屏的软件侧缺陷定位到Mesa26.2.2 Turnip的tu6_init_static_regs：A8xx没有显式恢复RB_RESOLVE_GMEM_BUFFER_CNTL的FULL_IN_GMEM关闭状态。该函数既在命令缓冲初始化时使用，也用于分块上下文恢复前导；Turnip本身没有使用整帧GMEM存回模式，却未建立其已知默认值。实际错误像素符合1248宽绘制、1152跨度存回，1152正好对应1143宽宿主FBO的96像素对齐宽；已知CPU编码尺寸正确，未恢复的模式状态可解释为什么只核对常规分块尺寸没有发现错误。原文章与独立用例的布局指纹、损坏阶段及共同Turnip路径对应；本轮没有让原微信进程加载诊断驱动，仍须在产品修复后完成原文章针对性复验。
 
-诊断补丁仅位于upstream/patches/mesa/diagnostics/0008-reset-unused-full-gmem-mode.patch，不在产品自动应用列表、不登记为产品GPU供给；从锁定tarball干净解包、应用现有0001～0007及该独立补丁后构建，未复用旧ABI对象。自有测试进程通过私有ICD文件加载临时驱动，不替换/覆盖/卸载现有GPU库，不更改微信、账户、产品启动参数或全局环境，不改运行中进程的命令流。补丁只有一个语义变化：本进程SPATIAL_DIAG_RESOLVE_DEFAULTS启用时，在上述正常初始化位置显式写RB_RESOLVE_GMEM_BUFFER_CNTL=0；对照模式nop发出同为2个dword的空操作，用于排除单纯命令长度变化。
+当时的诊断补丁见 Git `526cd554f7` 的 `upstream/patches/mesa/diagnostics/0008-reset-unused-full-gmem-mode.patch`，不在产品自动应用列表、不登记为产品GPU供给；从锁定tarball干净解包、应用当时的0001～0007及该独立补丁后构建，未复用旧ABI对象。自有测试进程通过私有ICD文件加载临时驱动，不替换/覆盖/卸载现有GPU库，不更改微信、账户、产品启动参数或全局环境，不改运行中进程的命令流。补丁只有一个语义变化：本进程SPATIAL_DIAG_RESOLVE_DEFAULTS启用时，在上述正常初始化位置显式写RB_RESOLVE_GMEM_BUFFER_CNTL=0；对照模式nop发出同为2个dword的空操作，用于排除单纯命令长度变化。
 
 两次实验各使用一个自有1143×1105宿主窗口，始终30Hz更新；同一ANGLE进程保持1153×1115默认FBO、同一源纹理和14次索引绘制，按三组各48帧切换本进程诊断配置。第一次是原行为、恢复默认值、原行为；第二次是等长空操作、恢复默认值、等长空操作。每次144帧、最多一个空间测试窗、30秒停止线，无优先级、抢占粒度、全局保护或系统权限干预。
 
