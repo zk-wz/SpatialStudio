@@ -8,11 +8,12 @@
 //!
 //! Path levels:
 //! - L0: wl_shm, CPU upload to GL texture (existing path).
-//! - L1: linear dmabuf with CPU mmap -> GL upload (Phase 4.1: implemented in
-//!   host-renderer; the L1 format set lives here as `linear_l1_formats()`).
+//! - L1: linear dma-buf copied to a host texture by upload or GPU transfer.
 //! - L2: dmabuf imported as EGLImage, zero CPU pixel copy.
 
 use serde::{Deserialize, Serialize};
+
+pub mod transfer;
 
 /// Buffer path level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

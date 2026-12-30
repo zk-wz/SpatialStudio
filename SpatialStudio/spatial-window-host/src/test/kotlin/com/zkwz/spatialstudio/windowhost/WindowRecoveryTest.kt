@@ -159,6 +159,54 @@ class WindowRecoveryTest {
         }
     }
 
+    @Test fun deferredGuestCloseAcknowledgesMissingEndpointButRetirementDoesNotCloseRemount() =
+        withHost(registry()) { host ->
+            val acknowledgements = mutableListOf<WindowId>()
+            val windows = host.registry
+            windows.onClosed = { acknowledgements.add(it) }
+            val deferred = WindowId("deferred")
+            host.finishGuestWindow(deferred) { acknowledgements.add(it) }
+            assertEquals(listOf(deferred), acknowledgements)
+
+            windows.prepareSharedPresentations(emptySet())
+            assertTrue(host.retireLinuxWindow(id, 1))
+            windows.onOpenRequested(id, WindowContentSource.LINUX, "linux", "remounted", PARENT_ID_MAIN,
+                presentationRevision = 2)
+            windows.onContainerOpened(id)
+            assertFalse(host.retireLinuxWindow(id, 1))
+            host.onLinuxContainerDestroyed(id, 0, 0)
+            assertEquals(listOf(deferred), acknowledgements)
+            assertTrue(windows.ownsEndpoint(id, 0, 2))
+            windows.prepareSharedPresentations(emptySet())
+            host.finishGuestWindow(id) { fail("registered endpoints acknowledge through the registry") }
+            assertEquals(listOf(deferred, id), acknowledgements)
+        }
+
+    @Test fun attachFailureIsLocalToTheEndpointAndCannotCertifyRecovery() = withHost(registry()) { host ->
+        val windows = host.registry
+        windows.onGuestMapped(id, 0)
+        val next = windows.beginRecovery(id, 0)!!
+        host.onLinuxSurfaceReady(id, next.generation, 0, 800, 600)
+        assertTrue(windows.windows.value.getValue(id).recovering)
+        host.onLinuxSurfaceAttachFailed(id, 0, 0)
+        host.onLinuxSurfaceAttachFailed(id, next.generation, 1)
+        assertFalse(windows.windows.value.getValue(id).surfaceAttachFailed)
+        host.onLinuxSurfaceAttachFailed(id, next.generation, 0)
+        val failed = windows.windows.value.getValue(id)
+        assertTrue(failed.surfaceAttachFailed && failed.recovering && failed.guestMapped)
+        assertFalse(failed.contentReady)
+        assertFalse(host.onLinuxFrameSubmitted(id, next.generation, 0, 0, 0, 800, 600, 0, 0, 800, 600))
+        host.onLinuxSurfacePreparing(id, next.generation, 0)
+        assertFalse(windows.windows.value.getValue(id).surfaceAttachFailed)
+        // No presenter or Activity has actually accepted this swap.
+        assertFalse(host.onLinuxFrameSubmitted(id, next.generation, 0, 0, 0, 800, 600, 0, 0, 800, 600))
+        assertTrue(windows.windows.value.getValue(id).recovering)
+        windows.advancePresentation(id)
+        windows.setContentReady(id, next.generation + 1, 0, true)
+        host.onLinuxSurfaceAttachFailed(id, next.generation, 0)
+        assertTrue(windows.windows.value.getValue(id).contentReady)
+    }
+
     @Test fun canReturnToSharedAfterStageRestoreFailsWithoutPresenter() = withHost(WindowContainerRegistry()) { host ->
         val workspace = host.workspace
         var exitPromptRequested = false

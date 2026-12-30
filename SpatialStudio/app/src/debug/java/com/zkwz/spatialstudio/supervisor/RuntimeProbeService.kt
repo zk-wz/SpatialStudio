@@ -260,7 +260,7 @@ class RuntimeProbeService : Service() {
                 val now = android.os.SystemClock.uptimeMillis()
                 with(graph.compositorHost) {
                     when (kind) {
-                        0 -> onPointerMotion(id, x, y, now)
+                        0 -> onPointerAt(id, x, y, now)
                         1 -> onPointerButton(id, button, true, now)
                         2 -> onPointerButton(id, button, false, now)
                         3 -> onPointerAxis(id, y, x, com.zkwz.spatialstudio.windowhost.PointerAxisSource.WHEEL, now)
@@ -268,7 +268,7 @@ class RuntimeProbeService : Service() {
                             onKey(id, it, intent.getBooleanExtra("pressed", false), now)
                         }
                     }
-                    if (kind in 0..3) onPointerFrame(id, now)
+                    if (kind in 1..3) onPointerFrame(id, now)
                 }
             }
 

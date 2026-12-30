@@ -1,10 +1,10 @@
 //! Display migration follows precise protocol parents, independent of guest lifetime.
 use std::time::{Duration, Instant};
 
-use host_renderer::{DrainState, RenderBackend, RenderError};
+use host_renderer::RenderError;
 use runtime_ipc::WindowId;
 use smithay::utils::Size;
-use window_model::{Lifecycle, PresentationMode, ToplevelModel};
+use window_model::{PresentationMode, ToplevelModel};
 
 use crate::state::CoreState;
 
@@ -24,20 +24,6 @@ impl CoreState {
         for id in ids {
             self.reconcile_presentation(&id);
         }
-        if let Some(backend) = self.backend.as_mut() {
-            self.retired_target_drains.retain(|id| {
-                if self.close_tickets.contains_key(id) {
-                    return true;
-                }
-                match backend.poll_window_drain(id) {
-                    DrainState::Pending => true,
-                    DrainState::Drained { buffers } => {
-                        crate::close::release_window_buffers(buffers);
-                        false
-                    }
-                }
-            });
-        }
     }
 
     pub(crate) fn reconcile_presentation(&mut self, id: &WindowId) {
@@ -47,10 +33,7 @@ impl CoreState {
         if !previous.presentation_requested()
             || !previous.has_buffer()
             || !previous.configure_acked()
-            || matches!(
-                previous.lifecycle(),
-                Lifecycle::Closing { .. } | Lifecycle::Closed | Lifecycle::Failed(_)
-            )
+            || !previous.accepts_commits()
         {
             return;
         }
@@ -78,8 +61,6 @@ impl CoreState {
                 return;
             };
             let scale = self.window_ui_scales.get(id).copied().unwrap_or_default();
-            self.host_presentation_revisions
-                .insert(id.clone(), revision);
             let natural = (scale.pixels(geometry.size.w), scale.pixels(geometry.size.h));
             let fixed = self.callbacks.on_window_request(
                 id.0.clone(),
@@ -96,6 +77,11 @@ impl CoreState {
                 revision,
                 false,
             );
+            let Some(fixed) = fixed else {
+                self.failed_presentation_revisions.insert(id.clone(), revision);
+                return;
+            };
+            self.host_presentation_revisions.insert(id.clone(), revision);
             self.models.get_mut(id).unwrap().fixed_render_pixels = fixed.then_some(natural);
             self.publish_window_metadata(id);
             return;
@@ -109,7 +95,7 @@ impl CoreState {
                 || !self
                     .models
                     .get(&root)
-                    .is_some_and(|m| m.surface_ready() && m.presented())
+                    .is_some_and(|m| m.accepts_commits() && m.surface_ready() && m.presented())
             {
                 return;
             }
@@ -120,6 +106,13 @@ impl CoreState {
             }
             id.clone()
         };
+        // A promotion uses its new host tier, not the previous parent's.
+        if (embedded && self.callback_pace(&destination).is_none())
+            || (!embedded && previous.visibility == window_model::VisibilityLevel::Hidden)
+        {
+            self.presentation_attempts.remove(id);
+            return;
+        }
         let previous = previous.clone(); // rollback snapshot only for a transaction that will draw
         let old_root = self.root_window_id(id);
         let old_position = self.embedded_positions.remove(id);
@@ -178,11 +171,8 @@ impl CoreState {
             self.host_presentation_revisions.remove(id);
             // Retire the EGL target now, independently of delayed Activity teardown.
             // Its fence drains on the existing timer; guest buffers and identity stay live.
-            if let Some(handle) = self.active_surface_handles.remove(id) {
-                if let Some(backend) = self.backend.as_mut() {
-                    backend.detach(id, handle);
-                }
-                self.retired_target_drains.insert(id.clone());
+            if let Some(handle) = self.active_surface_handles.get(id).copied() {
+                self.handle_surface_gone(id.clone(), handle);
             }
         } else {
             self.send_resize_configure(id, false);

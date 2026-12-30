@@ -178,12 +178,7 @@ impl CoreState {
         }
         let pointer = self.pointer.clone();
         match target {
-            Some(window_id) => self.handle_input(InputEvent::PointerMotion {
-                window_id,
-                x,
-                y,
-                time_ms: time,
-            }),
+            Some(window_id) => self.handle_input(&window_id, time, InputEvent::PointerMotion { x, y }),
             None => {
                 let event = MotionEvent {
                     location: Point::from(self.last_pointer),

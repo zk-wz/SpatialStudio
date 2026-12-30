@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::egl::EglInitError;
+use crate::lifetime::FrameUse;
 use crate::linear;
 use crate::readback;
 use crate::tree::{
@@ -19,9 +20,11 @@ use jni::Env;
 use runtime_ipc::WindowId;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Fourcc;
+use smithay::backend::egl::fence::EGLFence;
 use smithay::backend::renderer::gles::{
     GlesError, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType,
 };
+use smithay::backend::renderer::sync::SyncPoint;
 use smithay::backend::renderer::{
     Bind as _, Color32F, Frame as _, ImportDma, Offscreen, Renderer as _, Texture as _,
 };
@@ -79,12 +82,18 @@ pub enum DrainState {
     Drained { buffers: Vec<WlBuffer> },
 }
 
-/// Resources retained for one closing window until the host GPU fence of
-/// its last frame is reached.
-#[derive(Debug, Default)]
-struct ClosingResources {
-    sync: Option<smithay::backend::renderer::sync::SyncPoint>,
-    buffers: Vec<WlBuffer>,
+type AttachmentUse = FrameUse<SyncPoint>;
+
+fn poll_attachment(egl: &crate::AndroidEgl, attachment: &mut AttachmentUse) -> bool {
+    if attachment.needs_fence() && egl.ensure_current().is_ok() {
+        // A failed finish may already have issued commands. Fence them in
+        // the same context instead of inferring completion from an older sync.
+        if let Ok(fence) = EGLFence::create(&egl.display) {
+            crate::hardware::flush();
+            let _ = attachment.finish(Ok::<_, ()>(fence.into()));
+        }
+    }
+    attachment.drained(SyncPoint::is_reached)
 }
 
 /// Seam between the compositor and the concrete render path. [`EglBackend`]
@@ -107,19 +116,13 @@ pub trait RenderBackend {
     /// Detach the surface identified by `handle` (stale handles are ignored).
     fn detach(&mut self, window_id: &WindowId, handle: SurfaceHandle);
 
-    /// Begin closing `window`: moves the last-frame fence and the deferred
-    /// dmabuf into the closing table. Idempotent (repeated calls merge;
-    /// buffers are never duplicated). New renders must not be started for a
-    /// window whose close has begun.
+    /// Retire the current attachment's draws and copies exactly once. A new
+    /// surface for the same window can render while older attachments drain.
     fn begin_window_close(&mut self, window_id: &WindowId);
 
     /// Non-blocking fence poll for a closing window (call from the pacing
     /// tick, never a blocking wait). No entry = `Drained` with no buffers.
     fn poll_window_drain(&mut self, window_id: &WindowId) -> DrainState;
-
-    /// Drop the closing-table entry without waiting (drain timeout path):
-    /// the buffers return to the guest when its connection dies.
-    fn forget_window(&mut self, window_id: &WindowId);
 
     /// dmabuf formats/modifiers the host EGL can import as textures. Empty =
     /// no dmabuf import capability: the compositor must not advertise the
@@ -227,10 +230,9 @@ pub struct EglBackend {
     egl: crate::egl::AndroidEgl,
     targets: HashMap<WindowId, WindowTarget>,
     readback_enabled: bool,
-    /// fence of the previous frame per window: waited before that window's
-    /// next render (one frame of CPU/GPU overlap per window, no cross-window
-    /// serialization)
-    last_sync: HashMap<WindowId, smithay::backend::renderer::sync::SyncPoint>,
+    /// Last submitted draw and in-flight transfer leases of each active
+    /// attachment. A deferred import is not a new submission.
+    last_sync: HashMap<WindowId, AttachmentUse>,
     /// per-window render target FBO (the tree pass draws here; the blit pass
     /// copies it to the window surface with the proven Flipped180 transform)
     fbo: HashMap<WindowId, ContentFbo>,
@@ -250,9 +252,8 @@ pub struct EglBackend {
     l2_formats: Vec<FormatInfo>,
     /// one-shot readback flag (set by `request_readback`, consumed by `render_tree`)
     readback_on_next_render: Option<WindowId>,
-    /// closing-window resources (last-frame fence), held until
-    /// `poll_window_drain` reports the fence reached
-    closing: HashMap<WindowId, ClosingResources>,
+    /// More than one generation may be draining for the same logical window.
+    closing: HashMap<WindowId, Vec<AttachmentUse>>,
     frozen_frames: Vec<FrozenFrameCopy>,
 }
 
@@ -275,7 +276,6 @@ impl EglBackend {
             let damage = [Rectangle::from_size(size)];
             let mut bound = self.egl.renderer.bind(target.egl_surface()).map_err(RenderError::Import)?;
             let mut frame = self.egl.renderer.render(&mut bound, size, Transform::Normal).map_err(RenderError::Render)?;
-            frame.clear(Color32F::TRANSPARENT, &damage).map_err(RenderError::Render)?;
             let sx = w as f32 / width as f32;
             let sy = h as f32 / height as f32;
             // Snapshots carry content only; the live scene owns the focus fade and occlusion.
@@ -283,10 +283,21 @@ impl EglBackend {
                 [rect.loc.x as f32*sx, rect.loc.y as f32*sy, rect.size.w as f32*sx, rect.size.h as f32*sy],
                 radius as f32*sx.min(sy), w, h, None, None,
             );
-            frame.render_texture_from_to(texture, Rectangle::from_size(texture.size()).to_f64(),
-                Rectangle::from_size(size), &damage, &[], Transform::Flipped180, 1f32,
-                Some(&self.rounded_blit), &self.blit_uniforms).map_err(RenderError::Render)?;
-            let fence = frame.finish().map_err(|e| RenderError::Render(e.into()))?;
+            let drawn = frame.clear(Color32F::TRANSPARENT, &damage).and_then(|()| {
+                frame.render_texture_from_to(
+                    texture,
+                    Rectangle::from_size(texture.size()).to_f64(),
+                    Rectangle::from_size(size),
+                    &damage,
+                    &[],
+                    Transform::Flipped180,
+                    1f32,
+                    Some(&self.rounded_blit),
+                    &self.blit_uniforms,
+                )
+            });
+            let fence = frame.finish().map_err(RenderError::Render)?;
+            drawn.map_err(RenderError::Render)?;
             drop(bound);
             target.egl_surface().swap_buffers(None).map_err(|e| RenderError::Swap(format!("{e:?}")))?;
             Ok(FrozenTarget { _target: target, _surface: surface, fence })
@@ -321,7 +332,13 @@ impl EglBackend {
     /// Batch deferred GL deletes, including after the last window stops drawing.
     pub fn reap_retired_textures(&mut self) {
         #[cfg(target_os = "android")]
-        self.l1_cache.reap();
+        {
+            self.reap_textures |= self.l1_cache.reap();
+        }
+        self.closing.retain(|_, retired| {
+            retired.retain_mut(|attachment| !poll_attachment(&self.egl, attachment));
+            !retired.is_empty()
+        });
         if self.reap_textures {
             if let Err(error) = self.prepare_offscreen() {
                 tracing::warn!(name: "renderer_cleanup_anchor_failed", %error);
@@ -526,6 +543,12 @@ impl EglBackend {
         }
     }
 
+    fn retire_attachment(&mut self, id: &WindowId) {
+        if let Some((key, attachment)) = self.last_sync.remove_entry(id) {
+            self.closing.entry(key).or_default().push(attachment);
+        }
+    }
+
     /// Pixel format paired with the shared context's EGLConfig.
     pub fn pixel_format(&self) -> smithay::backend::egl::display::PixelFormat {
         self.egl.pixel_format
@@ -556,7 +579,11 @@ impl RenderBackend for EglBackend {
                 handle,
             )?
         };
-        // replacing an existing target drops the old EGLSurface + ANativeWindow
+        // A replacement may precede SurfaceGone. Retire only the generation
+        // that was actually replaced, and leave any older drains intact.
+        self.retire_attachment(window_id);
+        self.last_sync
+            .insert(window_id.clone(), AttachmentUse::default());
         self.targets.insert(window_id.clone(), target);
         if let Some(fbo) = self.fbo.get_mut(window_id) {
             fbo.certified = None;
@@ -590,9 +617,8 @@ impl RenderBackend for EglBackend {
             .unwrap_or(false);
         if remove {
             self.targets.remove(window_id);
-            // the last frame's fence + deferred dmabuf move to the closing
-            // table: released only when the host GPU fence is reached
-            // (poll_window_drain), never on surface death alone
+            // Surface death alone does not complete the last frame or
+            // release this generation's outstanding transfer leases.
             self.begin_window_close(window_id);
             tracing::info!(name: "surface_detached", window_id = window_id.0);
         }
@@ -604,26 +630,20 @@ impl RenderBackend for EglBackend {
         self.occlusion.remove(window_id);
         self.l1_geometry_logged.remove(window_id);
         self.reap_textures = true;
-        let entry = self.closing.entry(window_id.clone()).or_default();
-        if let Some(sync) = self.last_sync.remove(window_id) {
-            entry.sync = Some(sync);
-        }
+        self.retire_attachment(window_id);
     }
 
     fn poll_window_drain(&mut self, window_id: &WindowId) -> DrainState {
-        if self.closing.get(window_id)
-            .and_then(|res| res.sync.as_ref())
-            .is_some_and(|sync| !sync.is_reached())
-        {
-            return DrainState::Pending;
+        if let Some(retired) = self.closing.get_mut(window_id) {
+            retired.retain_mut(|attachment| !poll_attachment(&self.egl, attachment));
+            if !retired.is_empty() {
+                return DrainState::Pending;
+            }
+            self.closing.remove(window_id);
         }
-        DrainState::Drained {
-            buffers: self.closing.remove(window_id).map(|res| res.buffers).unwrap_or_default(),
-        }
-    }
-
-    fn forget_window(&mut self, window_id: &WindowId) {
-        self.closing.remove(window_id);
+        // Smithay Buffer leases own their own release events. Do not send
+        // another wl_buffer.release for them through the raw-buffer API.
+        DrainState::Drained { buffers: Vec::new() }
     }
 
     fn render_tree(&mut self, request: &TreeRenderRequest<'_>) -> Result<FrameStats, RenderError> {
@@ -642,11 +662,24 @@ impl RenderBackend for EglBackend {
                 "no matching certified content FBO",
             ));
         }
-        // wait the previous frame's host GPU fence before touching the window
-        let sync_key = self.last_sync.remove_entry(request.window_id).map(|(key, sync)| {
-            let _ = self.egl.renderer.wait(&sync);
-            key
-        });
+        // Renderer::wait may fall back to an unbounded CPU wait. Insert only
+        // a GPU dependency, retaining the fence until a newer submission in
+        // the same context actually covers it.
+        if let Some(sync) = self
+            .last_sync
+            .get(request.window_id)
+            .and_then(|use_| use_.last_sync.as_ref())
+        {
+            if sync.contains_fence() {
+                self.egl.ensure_current()?;
+                let ordered = sync
+                    .get::<EGLFence>()
+                    .is_some_and(|f| f.wait(&self.egl.display).is_ok());
+                if !ordered && !sync.is_reached() {
+                    return Err(RenderError::FrameDeferred("previous_frame_pending"));
+                }
+            }
+        }
         let previous_sync_us = t0.elapsed().as_micros() as u64;
 
         // Surface reattachment can change dimensions without going through
@@ -682,12 +715,18 @@ impl RenderBackend for EglBackend {
         let damage_phys = [Rectangle::from_size(output_size)];
         let mut stats = TreeUploadStats::default();
         let mut draw_ms: u64 = 0;
+        let attachment = self
+            .last_sync
+            .get_mut(request.window_id)
+            .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
 
         // FBO pass: assemble the surface-tree elements (imports run through
         // the L1 wrapper) and draw them into the per-window FBO.
         if request.repaint_content {
             #[cfg(target_os = "android")]
-            self.l1_cache.reap();
+            {
+                self.reap_textures |= self.l1_cache.reap();
+            }
             let should_log_geometry = !self.l1_geometry_logged.contains(request.window_id);
             let fbo = self
                 .fbo
@@ -704,18 +743,23 @@ impl RenderBackend for EglBackend {
                 native_fence_sync,
                 &mut stats,
                 &request.window_id.0,
+                #[cfg(target_os = "android")]
+                &attachment.copies,
             );
             let mut elements = Vec::new();
             for tree in &request.trees {
-                #[cfg(target_os = "android")]
-                let start = elements.len();
                 tree::assemble_elements(&mut elements, &mut wrapper, tree.surface, tree.content_origin, request.scale);
-                #[cfg(target_os = "android")]
-                wrapper.begin_reads(&elements[start..]);
                 // An incomplete tree cannot be swapped. Don't wait for more
                 // windows in this target; retry the latest trees together.
                 if let Some(reason) = wrapper.deferred() {
                     tracing::debug!(name: "frame_deferred", window_id = request.window_id.0, reason);
+                    return Err(RenderError::FrameDeferred(reason));
+                }
+            }
+            #[cfg(target_os = "android")]
+            {
+                wrapper.check_reads(&elements);
+                if let Some(reason) = wrapper.deferred() {
                     return Err(RenderError::FrameDeferred(reason));
                 }
             }
@@ -748,22 +792,27 @@ impl RenderBackend for EglBackend {
                 .map_err(RenderError::Render)?;
             // From the first write through the final swap, no failure may expose the prior certificate.
             fbo.certified = None;
-            frame
+            // Explicitly finish even after a partial draw. Smithay's drop
+            // path otherwise waits for the GPU on the compositor thread.
+            let drawn = frame
                 .clear(Color32F::TRANSPARENT, &damage_phys)
-                .map_err(RenderError::Render)?;
-            let _ = smithay::backend::renderer::utils::draw_render_elements(
-                &mut frame,
-                request.scale,
-                &elements,
-                &damage_phys,
-            )
-            .map_err(RenderError::Render)?;
-            let read_fence = frame.finish().map_err(|e| RenderError::Render(e.into()))?;
+                .and_then(|()| {
+                    smithay::backend::renderer::utils::draw_render_elements(
+                        &mut frame,
+                        request.scale,
+                        &elements,
+                        &damage_phys,
+                    )
+                    .map(|_| ())
+                });
+            let finished = frame.finish();
             #[cfg(target_os = "android")]
-            wrapper.finish_reads(&elements, &read_fence);
-            draw_ms += t_draw.elapsed().as_millis() as u64;
+            wrapper.set_reads(&elements, finished.as_ref().ok());
             drop(elements);
             drop(wrapper);
+            attachment.finish(finished).map_err(RenderError::Render)?;
+            drawn.map_err(RenderError::Render)?;
+            draw_ms += t_draw.elapsed().as_millis() as u64;
             if should_log_geometry && self.l1_geometry_logged.insert(request.window_id.clone()) {
                 for (index, buffer_w, buffer_h, src_x, src_y, src_w, src_h, dst_w, dst_h) in
                     surface_geometry
@@ -813,69 +862,100 @@ impl RenderBackend for EglBackend {
                 .renderer
                 .render(&mut gles_target, output_size, Transform::Normal)
                 .map_err(RenderError::Render)?;
-            // The FBO contains transparent corners and may contain other
-            // transparent content. Alpha blending must start from a cleared
-            // swapchain buffer, never its preserved/undefined previous pixels.
-            frame
-                .clear(Color32F::TRANSPARENT, &damage_phys)
-                .map_err(RenderError::Render)?;
-            let program = if request.content_corner_radius > 0 || occlusion.is_some() || request.edge.is_some() {
-                let rect = request.content_rect;
-                set_blit_uniforms(&mut self.blit_uniforms,
-                    [rect.loc.x as f32, rect.loc.y as f32, rect.size.w.max(0) as f32, rect.size.h.max(0) as f32],
-                    request.content_corner_radius as f32, request.width, request.height, request.edge, occlusion,
-                );
-                Some(&self.rounded_blit)
-            } else {
-                None
-            };
-            let previous = frame
-                .with_context(|gl| unsafe {
-                    use smithay::backend::renderer::gles::ffi as g;
-                    let mut active = 0;
-                    let mut bindings = [None; 6];
-                    gl.GetIntegerv(g::ACTIVE_TEXTURE, &mut active);
-                    if let Some(mask) = occlusion {
-                        for (index, binding) in bindings.iter_mut().enumerate() {
-                            if let Some(sample) = mask.sample(index) {
-                                let mut old = 0;
-                                gl.ActiveTexture(g::TEXTURE0 + index as u32 + 1);
-                                gl.GetIntegerv(g::TEXTURE_BINDING_2D, &mut old);
-                                gl.BindTexture(g::TEXTURE_2D, sample.texture.id());
-                                *binding = Some(old as u32);
+            let blit = (|| -> Result<(), RenderError> {
+                // The FBO contains transparent corners and may contain other
+                // transparent content. Alpha blending must start from a cleared
+                // swapchain buffer, never its preserved/undefined previous pixels.
+                frame
+                    .clear(Color32F::TRANSPARENT, &damage_phys)
+                    .map_err(RenderError::Render)?;
+                let program = if request.content_corner_radius > 0
+                    || occlusion.is_some()
+                    || request.edge.is_some()
+                {
+                    let rect = request.content_rect;
+                    set_blit_uniforms(
+                        &mut self.blit_uniforms,
+                        [
+                            rect.loc.x as f32,
+                            rect.loc.y as f32,
+                            rect.size.w.max(0) as f32,
+                            rect.size.h.max(0) as f32,
+                        ],
+                        request.content_corner_radius as f32,
+                        request.width,
+                        request.height,
+                        request.edge,
+                        occlusion,
+                    );
+                    Some(&self.rounded_blit)
+                } else {
+                    None
+                };
+                let previous = frame
+                    .with_context(|gl| unsafe {
+                        use smithay::backend::renderer::gles::ffi as g;
+                        let mut active = 0;
+                        let mut bindings = [None; 6];
+                        gl.GetIntegerv(g::ACTIVE_TEXTURE, &mut active);
+                        if let Some(mask) = occlusion {
+                            for (index, binding) in bindings.iter_mut().enumerate() {
+                                if let Some(sample) = mask.sample(index) {
+                                    let mut old = 0;
+                                    gl.ActiveTexture(g::TEXTURE0 + index as u32 + 1);
+                                    gl.GetIntegerv(g::TEXTURE_BINDING_2D, &mut old);
+                                    gl.BindTexture(g::TEXTURE_2D, sample.texture.id());
+                                    *binding = Some(old as u32);
+                                }
                             }
                         }
-                    }
-                    // Smithay selects unit zero for the body. No disabled unit was touched.
-                    (active, bindings)
-                })
-                .map_err(RenderError::Import)?;
-            let drawn = frame.render_texture_from_to(
-                &fbo.texture, Rectangle::from_size(texture_size).to_f64(),
-                Rectangle::from_size(output_size), &damage_phys, &[], Transform::Flipped180,
-                1.0, program, if program.is_some() { &self.blit_uniforms } else { &[] },
-            );
-            if occlusion.is_some() || previous.0 as u32 != smithay::backend::renderer::gles::ffi::TEXTURE0 {
-                frame.with_context(|gl| unsafe {
-                    use smithay::backend::renderer::gles::ffi as g;
-                    for (index, &binding) in previous.1.iter().enumerate() {
-                        if let Some(old) = binding {
-                            gl.ActiveTexture(g::TEXTURE0 + index as u32 + 1);
-                            gl.BindTexture(g::TEXTURE_2D, old);
-                        }
-                    }
-                    // Smithay selects unit zero for the body. Restore nonzero entry state too.
-                    gl.ActiveTexture(previous.0 as u32);
-                }).map_err(RenderError::Import)?;
-            }
-            drawn.map_err(RenderError::Render)?;
-            let sync = frame.finish().map_err(|e| RenderError::Render(e.into()))?;
+                        // Smithay selects unit zero for the body. No disabled unit was touched.
+                        (active, bindings)
+                    })
+                    .map_err(RenderError::Import)?;
+                let drawn = frame.render_texture_from_to(
+                    &fbo.texture,
+                    Rectangle::from_size(texture_size).to_f64(),
+                    Rectangle::from_size(output_size),
+                    &damage_phys,
+                    &[],
+                    Transform::Flipped180,
+                    1.0,
+                    program,
+                    if program.is_some() {
+                        &self.blit_uniforms
+                    } else {
+                        &[]
+                    },
+                );
+                if occlusion.is_some()
+                    || previous.0 as u32 != smithay::backend::renderer::gles::ffi::TEXTURE0
+                {
+                    frame
+                        .with_context(|gl| unsafe {
+                            use smithay::backend::renderer::gles::ffi as g;
+                            for (index, &binding) in previous.1.iter().enumerate() {
+                                if let Some(old) = binding {
+                                    gl.ActiveTexture(g::TEXTURE0 + index as u32 + 1);
+                                    gl.BindTexture(g::TEXTURE_2D, old);
+                                }
+                            }
+                            // Smithay selects unit zero for the body. Restore nonzero entry state too.
+                            gl.ActiveTexture(previous.0 as u32);
+                        })
+                        .map_err(RenderError::Import)?;
+                }
+                drawn.map_err(RenderError::Render)
+            })();
+            attachment
+                .finish(frame.finish())
+                .map_err(RenderError::Render)?;
+            blit?;
             // GlesFrame::finish has already drained Smithay's deferred GL deletion queue.
             if std::mem::take(&mut self.reap_textures) {
                 self.mask_textures.prune();
             }
             draw_ms += t_draw.elapsed().as_millis() as u64;
-            self.last_sync.insert(sync_key.unwrap_or_else(|| request.window_id.clone()), sync);
 
             // One-shot READBACK: the only point where the framebuffer is
             // guaranteed fresh (draw finished, swap not yet queued).

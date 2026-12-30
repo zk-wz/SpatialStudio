@@ -28,10 +28,11 @@ mod state;
 mod stop_barrier;
 mod ui_scale;
 
-pub use callbacks::CompositorCallbacks;
+pub use callbacks::{enqueue_surface, CompositorCallbacks};
 pub use config::CompositorConfig;
 pub use control::{ControlMsg, StartResult};
 pub use input::{InputEvent, PointerAxisSource};
+pub use stop_barrier::CompositorSlot;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,13 +66,11 @@ pub fn start(
     vm: jni::JavaVM,
     callbacks: Arc<dyn CompositorCallbacks>,
 ) -> Result<CompositorHandle, StartError> {
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<StartResult, StartError>>();
-    let config_for_thread = config.clone();
+    // A sender racing the deadline must not start a loop without an owner.
+    let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(0);
     let builder = std::thread::Builder::new().name("spatial-compositor".into());
     let join = builder
-        .spawn(move || {
-            run::run(config_for_thread, vm, callbacks, ready_tx);
-        })
+        .spawn(move || run::run(config, vm, callbacks, ready_tx))
         .map_err(|_| StartError::ThreadExited)?;
 
     match ready_rx.recv_timeout(Duration::from_secs(5)) {
@@ -84,14 +83,23 @@ pub fn start(
             let _ = join.join();
             Err(e)
         }
-        Err(_) => Err(StartError::ReadyTimeout),
+        Err(error) => {
+            drop(ready_rx);
+            // Do not let another compositor bind/unlink this instance's socket
+            // or initialize EGL while an abandoned startup is still unwinding.
+            let _ = join.join();
+            match error {
+                std::sync::mpsc::RecvTimeoutError::Timeout => Err(StartError::ReadyTimeout),
+                std::sync::mpsc::RecvTimeoutError::Disconnected => Err(StartError::ThreadExited),
+            }
+        }
     }
 }
 
 impl CompositorHandle {
     /// Non-blocking ordered control send; a closed receiver rejects the message.
-    pub fn send(&self, msg: ControlMsg) {
-        let _ = self.control.send(msg);
+    pub fn send(&self, msg: ControlMsg) -> bool {
+        self.control.send(msg).is_ok()
     }
 
     /// Clone the channel for a bounded request whose cleanup must target this exact instance.

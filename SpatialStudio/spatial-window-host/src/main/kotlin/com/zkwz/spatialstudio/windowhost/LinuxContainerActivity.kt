@@ -95,6 +95,7 @@ class LinuxContainerActivity : ComponentActivity() {
     private var keyboardOpenDeadline = 0L
     private val imeSettingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var surfaceView: SurfaceView
+    private var contentCornerRadiusPx = 0
     private val surfaceLocation = IntArray(2)
     private val backInputCoordinator get() = windowHost(this).backInputCoordinator
     private var screenshot: WindowScreenshot? by mutableStateOf(null)
@@ -150,7 +151,7 @@ class LinuxContainerActivity : ComponentActivity() {
         val transparentEdgePx = bundle?.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0)
             ?.coerceAtLeast(0) ?: 0
         frameEdgePx = transparentEdgePx
-        val contentCornerRadiusPx = bundle?.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0)
+        contentCornerRadiusPx = bundle?.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0)
             ?.coerceAtLeast(0) ?: 0
         windowId = id
         platformBackCallback = object : OnBackPressedCallback(true) {
@@ -253,32 +254,7 @@ class LinuxContainerActivity : ComponentActivity() {
                 awaitSharedZoomFrame(preserved)
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
-                    if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return
-                    windowHost(this@LinuxContainerActivity).onLinuxSurfacePreparing(id, windowGeneration, windowPresentationRevision)
-                    val frame = holder.surfaceFrame
-                    val width = frame.width().coerceAtLeast(1)
-                    val height = frame.height().coerceAtLeast(1)
-                    lastSurfacePixels = IntSize(width,height)
-                    val render = renderBudget(lastSurfacePixels)
-                    lastRenderPixels = render
-                    StructuredLog.event(
-                        LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_CREATED,
-                        windowId = id.raw,
-                        fields = mapOf("width" to width.toString(), "height" to height.toString(),
-                            "render_width" to render.width.toString(), "render_height" to render.height.toString()),
-                    )
-                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, windowPresentationRevision, render.width, render.height)
-                    holder.surface?.let {
-                        surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(
-                            id,
-                            it,
-                            width,
-                            height,
-                            contentCornerRadiusPx,
-                            render.width,
-                            render.height,
-                        )
-                    }
+                    attachSurface(id, holder)
                 }
 
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -399,7 +375,7 @@ class LinuxContainerActivity : ComponentActivity() {
             windowHost(this@LinuxContainerActivity).registry.windows.distinctUntilChangedBy { it[id] }.collect { windows ->
                 val record = windows[id] ?: return@collect
                 if (record.generation != windowGeneration || record.presentationRevision != windowPresentationRevision) return@collect
-                loading.animate = record.visibility != 0
+                loading.animate = record.visibility != 0 && !record.surfaceAttachFailed
                 val next = if (record.contentReady) android.view.View.GONE else android.view.View.VISIBLE
                 if (loading.visibility != next) {
                     loading.visibility = next
@@ -427,6 +403,39 @@ class LinuxContainerActivity : ComponentActivity() {
             (lastSurfaceWidth.takeIf { it > 0 } ?: surfaceView.width) to
                 (lastSurfaceHeight.takeIf { it > 0 } ?: surfaceView.height)
         }, ::sink).also { windowHost(this).registerLinuxDragEndpoint(id, it) }
+    }
+
+    /** Explicit restore may reuse a valid holder without another surfaceCreated callback. */
+    internal fun retrySurfaceAttach() {
+        val id = windowId ?: return
+        val holder = surfaceView.holder
+        if (holder.surface.isValid) attachSurface(id, holder)
+    }
+
+    private fun attachSurface(id: WindowId, holder: SurfaceHolder) {
+        val host = windowHost(this)
+        if (!host.ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return
+        host.onLinuxSurfacePreparing(id, windowGeneration, windowPresentationRevision)
+        val frame = holder.surfaceFrame
+        val width = frame.width().coerceAtLeast(1)
+        val height = frame.height().coerceAtLeast(1)
+        lastSurfacePixels = IntSize(width, height)
+        val render = renderBudget(lastSurfacePixels)
+        lastRenderPixels = render
+        StructuredLog.event(
+            LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_CREATED,
+            windowId = id.raw,
+            fields = mapOf("width" to width.toString(), "height" to height.toString(),
+                "render_width" to render.width.toString(), "render_height" to render.height.toString()),
+        )
+        host.onLinuxSurfaceReady(id, windowGeneration, windowPresentationRevision, render.width, render.height)
+        val sink = surfaceSink(this)
+        val surface = holder.surface
+        if (surface == null || sink == null) {
+            host.onLinuxSurfaceAttachFailed(id, windowGeneration, windowPresentationRevision)
+            return
+        }
+        sink.onSurfaceReady(id, surface, width, height, contentCornerRadiusPx, render.width, render.height)
     }
 
     internal fun onCommittedSurfaceViewport(output: IntRect, render: IntRect) {
@@ -832,10 +841,7 @@ class LinuxContainerActivity : ComponentActivity() {
                 touchLeftPressed = false
                 sink.onPointerFrame(id, t)
             }
-            MotionEvent.ACTION_MOVE -> {
-                sink.onPointerMotion(id, x, y, t)
-                sink.onPointerFrame(id, t)
-            }
+            MotionEvent.ACTION_MOVE -> sink.onPointerAt(id, x, y, t)
             MotionEvent.ACTION_CANCEL -> {
                 forwardPointerButton(sink, id, LinuxEvdev.BTN_LEFT, false, t)
                 touchLeftPressed = false
@@ -862,8 +868,7 @@ class LinuxContainerActivity : ComponentActivity() {
         }
         val handled = when (ev.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
-                sink.onPointerMotion(id, x, y, t)
-                sink.onPointerFrame(id, t)
+                sink.onPointerAt(id, x, y, t)
                 true
             }
             MotionEvent.ACTION_SCROLL, MotionEvent.ACTION_MOVE -> forwardAxis(sink, id, ev)
@@ -977,10 +982,9 @@ class LinuxContainerActivity : ComponentActivity() {
                 sink.onPointerFrame(id, t)
                 imeView?.offerImeIfActive()
             }
-            is DragScrollGesture.Output.Scroll -> dispatchPointerAxisAt(
-                motion = { sink.onPointerMotion(id, output.x, output.y, t) },
-                axis = { sink.onPointerAxis(id, output.vertical, output.horizontal, PointerAxisSource.FINGER, t) },
-                frame = { sink.onPointerFrame(id, t) })
+            is DragScrollGesture.Output.Scroll -> sink.onPointerAt(
+                id, output.x, output.y, t, output.vertical, output.horizontal, PointerAxisSource.FINGER,
+            )
             DragScrollGesture.Output.Stop -> {
                 sink.onPointerAxis(id, 0f, 0f, PointerAxisSource.FINGER, t)
                 sink.onPointerFrame(id, t)
@@ -1054,13 +1058,7 @@ class LinuxContainerActivity : ComponentActivity() {
         // wl_surface focus. Keep motion and axis in separate Wayland frames:
         // GTK 3 flushes only the motion when both event types share a frame,
         // while Chromium happens to accept the combined form.
-        dispatchPointerAxisAt(
-            motion = { sink.onPointerMotion(id, x, y, t) },
-            axis = {
-                sink.onPointerAxis(id, delta.vertical, delta.horizontal, delta.source, t)
-            },
-            frame = { sink.onPointerFrame(id, t) },
-        )
+        sink.onPointerAt(id, x, y, t, delta.vertical, delta.horizontal, delta.source)
         return true
     }
 
@@ -1285,16 +1283,4 @@ internal inline fun dispatchPointerButtonAt(
 ) {
     motion()
     if (button()) frame()
-}
-
-/** Resolve the pointer target first, then deliver scroll in its own frame. */
-internal inline fun dispatchPointerAxisAt(
-    motion: () -> Unit,
-    axis: () -> Unit,
-    frame: () -> Unit,
-) {
-    motion()
-    frame()
-    axis()
-    frame()
 }

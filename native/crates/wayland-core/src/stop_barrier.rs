@@ -3,6 +3,46 @@ use std::time::{Duration, Instant};
 
 const RETRY_INTERVAL: Duration = Duration::from_millis(250);
 
+/// The owner moves out while the compositor thread is joined. During that
+/// interval lookups are non-blocking but another start cannot claim the slot.
+pub enum CompositorSlot<T> {
+    Vacant,
+    Starting,
+    Running(T),
+    Stopping,
+}
+
+impl<T> CompositorSlot<T> {
+    pub fn as_ref(&self) -> Option<&T> {
+        match self {
+            Self::Running(owner) => Some(owner),
+            _ => None,
+        }
+    }
+
+    pub fn changing(&self) -> bool {
+        matches!(self, Self::Starting | Self::Stopping)
+    }
+
+    pub fn reserve_start(&mut self) -> bool {
+        if !matches!(self, Self::Vacant) {
+            return false;
+        }
+        *self = Self::Starting;
+        true
+    }
+
+    pub fn take_for_stop(&mut self) -> Option<T> {
+        match std::mem::replace(self, Self::Stopping) {
+            Self::Running(owner) => Some(owner),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct StopBarrier {
     token: Option<u64>,
@@ -66,6 +106,23 @@ impl StopBarrier {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joining_owner_is_unavailable_to_downcalls_but_not_a_vacant_slot() {
+        let mut slot = CompositorSlot::Vacant;
+        assert!(slot.reserve_start());
+        assert!(!slot.reserve_start());
+        assert!(slot.changing());
+        slot = CompositorSlot::Running(17);
+        assert_eq!(slot.as_ref(), Some(&17));
+        assert_eq!(slot.take_for_stop(), Some(17));
+        assert!(slot.changing());
+        assert_eq!(slot.as_ref(), None);
+        assert_eq!(slot.take_for_stop(), None);
+        assert!(!slot.reserve_start());
+        slot = CompositorSlot::Vacant;
+        assert!(slot.reserve_start());
+    }
 
     #[test]
     fn live_roles_and_disable_failure_never_grant() {

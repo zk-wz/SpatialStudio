@@ -17,6 +17,7 @@
 //! temporary surface detach.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use runtime_ipc::WindowId;
 
@@ -24,7 +25,7 @@ mod frame_pacing;
 mod resize_feedback;
 mod ui_scale;
 pub use frame_pacing::{callback_due, next_pacing_tick};
-pub use resize_feedback::ResizeFeedback;
+pub use resize_feedback::{GeometryCommit, ResizeFeedback};
 pub use ui_scale::UiScale;
 
 /// Return an autonomous client resize only when an already-mapped toplevel
@@ -112,6 +113,14 @@ pub enum ContainerState {
 pub enum PresentationMode {
     HostContainer,
     ParentEmbedded,
+}
+
+/// A role may disappear before its deferred host request creates a Surface.
+/// Notification of a retired presentation is not a reason to wait for one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuestClose {
+    Retire { notify_host: bool },
+    AwaitContainer,
 }
 
 /// Frame-budget tier driven by the host from PICO container state.
@@ -262,6 +271,12 @@ pub enum WindowEvent {
 impl ToplevelModel {
     pub fn lifecycle(&self) -> &Lifecycle {
         &self.lifecycle
+    }
+
+    /// Rejected roles still exist in the protocol until the client destroys them.
+    /// Neither ack_configure nor a subsequent commit starts a new mapping cycle.
+    pub fn accepts_commits(&self) -> bool {
+        matches!(self.lifecycle, Lifecycle::Creating | Lifecycle::Active)
     }
 
     pub fn surface_ready(&self) -> bool {
@@ -442,6 +457,9 @@ impl ToplevelModel {
     /// Begin another mapping cycle on the same xdg_toplevel. Android surface
     /// loss alone never resets the client's configure or buffer state.
     pub fn unmap(&mut self) {
+        if !self.accepts_commits() {
+            return;
+        }
         self.lifecycle = Lifecycle::Creating;
         self.container_state = ContainerState::Unmapped;
         self.container_requested = false;
@@ -499,9 +517,19 @@ impl ToplevelModel {
         }
     }
 
+    /// Reconcile the loading container with the first real geometry. A client
+    /// that skipped the loading phase can request its presentation here too.
+    pub fn request_geometry(&mut self, first: bool) -> bool {
+        self.accepts_commits()
+            && (self.request_presentation() == Some(WindowEvent::OpenContainerRequested)
+                || (first
+                    && self.presentation == PresentationMode::HostContainer
+                    && self.parent_id.is_none()))
+    }
+
     /// Android Surface arrived (Kotlin SurfaceReady downcall).
     pub fn on_surface_ready(&mut self) -> Option<WindowEvent> {
-        if self.surface_ready {
+        if !self.accepts_commits() || self.surface_ready {
             return None; // duplicate callback
         }
         self.surface_ready = true;
@@ -535,6 +563,9 @@ impl ToplevelModel {
 
     /// Client acknowledged the initial configure.
     pub fn on_configure_acked(&mut self) -> Option<WindowEvent> {
+        if !self.accepts_commits() {
+            return None;
+        }
         self.configure_acked = true;
         if self.is_mappable() && !self.presented {
             Some(WindowEvent::Mapped)
@@ -546,6 +577,9 @@ impl ToplevelModel {
     /// A buffer was committed for this window (new attach; frame-only commits
     /// keep the previous fact). Records the fact; may complete the map gate.
     pub fn on_buffer_committed(&mut self) -> Option<WindowEvent> {
+        if !self.accepts_commits() {
+            return None;
+        }
         self.has_buffer = true;
         if self.is_mappable() && !self.presented {
             Some(WindowEvent::Mapped)
@@ -556,7 +590,7 @@ impl ToplevelModel {
 
     /// Call after the first frame actually rendered and swapped.
     pub fn mark_presented(&mut self) {
-        if !self.presented {
+        if self.accepts_commits() && !self.presented {
             self.presented = true;
             if matches!(self.lifecycle, Lifecycle::Creating) {
                 self.lifecycle = Lifecycle::Active;
@@ -583,6 +617,25 @@ impl ToplevelModel {
                 }
             }
         }
+    }
+
+    /// Only a request delivered to the host can produce a close acknowledgement.
+    /// An unmap, reparent or pending promotion can leave a session to retire
+    /// even when this role no longer has a host presentation of its own.
+    pub fn guest_destroyed(&mut self, host_requested: bool) -> Option<GuestClose> {
+        if matches!(self.lifecycle, Lifecycle::Failed(_)) {
+            self.lifecycle = Lifecycle::Closed;
+            return Some(GuestClose::Retire { notify_host: false });
+        }
+        if !host_requested && self.presentation == PresentationMode::HostContainer {
+            self.container_requested = false;
+        }
+        if self.close(CloseInitiator::Guest)? == WindowEvent::CloseContainerRequested {
+            return Some(GuestClose::AwaitContainer);
+        }
+        Some(GuestClose::Retire {
+            notify_host: host_requested || self.presentation_revision != 0,
+        })
     }
 
     /// The container close from the host side finished (Kotlin callback).
@@ -635,6 +688,90 @@ mod tests {
         m.mark_presented();
         assert!(matches!(m.lifecycle(), Lifecycle::Active));
         m
+    }
+
+    #[test]
+    fn rejected_role_cannot_open_even_after_configure_commit_and_unmap() {
+        for send_buffer in [false, true] {
+            let mut rejected = model();
+            rejected.fail("window_cap_reached".into());
+            if send_buffer {
+                assert_eq!(rejected.on_configure_acked(), None);
+                assert!(!rejected.request_geometry(true));
+                assert_eq!(rejected.on_buffer_committed(), None);
+                assert_eq!(rejected.on_surface_ready(), None);
+                rejected.unmap();
+            }
+            assert!(!rejected.accepts_commits());
+            assert!(!rejected.has_buffer() && !rejected.surface_ready() && !rejected.configure_acked());
+            assert_eq!(rejected.request_presentation(), None);
+            assert_eq!(rejected.guest_destroyed(false), Some(GuestClose::Retire { notify_host: false }));
+            assert_eq!(rejected.guest_destroyed(false), None);
+        }
+    }
+
+    #[test]
+    fn only_delivered_requests_wait_for_host_even_before_first_surface() {
+        let mut loading = model();
+        loading.request_presentation();
+        assert!(loading.request_geometry(true));
+        assert!(!loading.request_geometry(false));
+        let mut undelivered = loading.clone();
+        assert_eq!(undelivered.guest_destroyed(false), Some(GuestClose::Retire { notify_host: false }));
+        assert_eq!(loading.guest_destroyed(true), Some(GuestClose::AwaitContainer));
+        assert_eq!(loading.on_surface_ready(), None);
+        assert!(!loading.surface_ready());
+        assert_eq!(loading.on_container_close_completed(), Some(WindowEvent::Closed { by: CloseInitiator::Guest }));
+        assert_eq!(loading.on_surface_gone(), None);
+    }
+
+    #[test]
+    fn destroying_embedded_child_distinguishes_initial_embedding_from_pending_promotion() {
+        let mut child = ToplevelModel::new(
+            WindowId("child".into()), "dialog".into(), Some(WindowId("parent".into())), None, 7,
+        );
+        child.request_presentation();
+        child.on_configure_acked();
+        child.on_buffer_committed();
+        child.mark_presented();
+        assert_eq!(child.clone().guest_destroyed(false), Some(GuestClose::Retire { notify_host: false }));
+        child.set_parent(None);
+        assert!(child.presentation_pending());
+        assert_eq!(child.guest_destroyed(true), Some(GuestClose::Retire { notify_host: true }));
+        assert_eq!(child.guest_destroyed(true), None);
+    }
+
+    #[test]
+    fn destroying_a_retired_presentation_finishes_the_host_session_once() {
+        let mut root = mapped_model();
+        let mut unmapped = root.clone();
+        unmapped.unmap();
+        root.set_parent(Some(WindowId("parent".into())));
+        root.apply_presentation();
+        for mut role in [unmapped, root] {
+            assert_eq!(role.guest_destroyed(false), Some(GuestClose::Retire { notify_host: true }));
+            assert_eq!(role.guest_destroyed(false), None);
+        }
+    }
+
+    #[test]
+    fn container_receipts_do_not_close_a_remounted_role_or_sibling() {
+        let mut first = mapped_model();
+        let mut sibling = mapped_model();
+        sibling.window_id = WindowId("sibling".into());
+        first.unmap();
+        assert!(first.request_geometry(true));
+        first.on_configure_acked();
+        first.on_surface_ready();
+        first.on_buffer_committed();
+        first.mark_presented();
+        assert_eq!(first.on_container_close_completed(), None);
+        assert_eq!(first.lifecycle(), &Lifecycle::Active);
+        assert_eq!(first.guest_destroyed(true), Some(GuestClose::AwaitContainer));
+        assert_eq!(first.on_surface_gone(), Some(WindowEvent::Closed { by: CloseInitiator::Guest }));
+        assert_eq!(first.on_container_close_completed(), None);
+        assert_eq!(sibling.on_container_close_completed(), None);
+        assert_eq!(sibling.lifecycle(), &Lifecycle::Active);
     }
 
     #[test]
@@ -1247,208 +1384,6 @@ impl CommitRateLimiter {
 impl Default for CommitRateLimiter {
     fn default() -> Self {
         Self::new()
-    }
-}
-use std::time::{Duration, Instant};
-
-/// Escalation ladder position of one close ticket (Phase 4.2 close machine).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EscalationStage {
-    None,
-    ClientDisconnected,
-    TermSent,
-    /// Terminal: only reached after TERM; guest-init's own TERM->KILL ladder
-    /// runs inside the guest. The ticket is forgotten afterwards.
-    KillSent,
-}
-
-/// One action the compositor must take after a ticket tick.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TicketAction {
-    None,
-    /// Disconnect the whole Wayland client (same fault domain for all of its
-    /// toplevels; the protocol cannot kill a single surface).
-    KillClient,
-    /// Ask the host to TERM/KILL the associated launch via the supervisor.
-    TermLaunch,
-}
-
-/// Whether an asynchronous host/container close arrived after the window was
-/// already terminal. A new close ticket here would turn a harmless late
-/// acknowledgement into a client-wide disconnect, killing sibling windows
-/// that share the same Wayland connection.
-pub fn is_late_terminal_host_close(model_exists: bool, ticket_exists: bool) -> bool {
-    !model_exists && !ticket_exists
-}
-
-/// Pure deadline ladder: host-unit-testable without a Wayland backend
-/// (ClientId cannot be minted off-backend, so the timing contract lives here
-/// instead of in the compositor ticket).
-#[derive(Debug, Clone, PartialEq)]
-pub struct EscalationTimer {
-    pub stage: EscalationStage,
-    /// None = guest-initiated: no escalation.
-    pub client_deadline: Option<Instant>,
-    pub process_deadline: Option<Instant>,
-}
-
-impl EscalationTimer {
-    pub fn new(now: Instant, client_grace_ms: Option<u64>) -> Self {
-        // grace 0 => deadline is "now": the first tick disconnects (forced
-        // close semantics; the caller skips the xdg close request itself)
-        let client_deadline = client_grace_ms.map(|ms| now + Duration::from_millis(ms));
-        EscalationTimer {
-            stage: EscalationStage::None,
-            client_deadline,
-            process_deadline: None,
-        }
-    }
-
-    /// Advance the ladder; returns the action to take, if any.
-    /// Host-initiated: grace expiry -> KillClient (once); after the client
-    /// disconnected + process grace -> TermLaunch (once); TermSent + process
-    /// grace again -> stage=KillSent (log-only terminal), no action.
-    /// Guest-initiated (no client deadline) or converged: never escalates.
-    pub fn tick(&mut self, now: Instant, process_grace_ms: u64, converged: bool) -> TicketAction {
-        let Some(deadline) = self.client_deadline else {
-            return TicketAction::None;
-        };
-        if converged {
-            return TicketAction::None;
-        }
-        match self.stage {
-            EscalationStage::None => {
-                if now >= deadline {
-                    self.stage = EscalationStage::ClientDisconnected;
-                    self.process_deadline = Some(now + Duration::from_millis(process_grace_ms));
-                    TicketAction::KillClient
-                } else {
-                    TicketAction::None
-                }
-            }
-            EscalationStage::ClientDisconnected => {
-                if now
-                    >= self
-                        .process_deadline
-                        .expect("process deadline set at disconnect")
-                {
-                    self.stage = EscalationStage::TermSent;
-                    self.process_deadline = Some(now + Duration::from_millis(process_grace_ms));
-                    TicketAction::TermLaunch
-                } else {
-                    TicketAction::None
-                }
-            }
-            EscalationStage::TermSent => {
-                if now >= self.process_deadline.expect("process deadline set at term") {
-                    self.stage = EscalationStage::KillSent;
-                }
-                TicketAction::None
-            }
-            EscalationStage::KillSent => TicketAction::None,
-        }
-    }
-}
-
-#[cfg(test)]
-mod escalation_tests {
-    use super::*;
-
-    fn timer(grace_ms: u64) -> EscalationTimer {
-        EscalationTimer::new(Instant::now(), Some(grace_ms))
-    }
-
-    #[test]
-    fn late_container_close_cannot_reopen_a_terminal_ticket() {
-        assert!(is_late_terminal_host_close(false, false));
-        assert!(!is_late_terminal_host_close(true, false));
-        assert!(!is_late_terminal_host_close(false, true));
-    }
-
-    #[test]
-    fn grace_expiry_returns_kill_client_exactly_once() {
-        let mut t = timer(4000);
-        let now = t.client_deadline.unwrap() - Duration::from_millis(100);
-        assert_eq!(t.tick(now, 1500, false), TicketAction::None);
-        assert_eq!(t.stage, EscalationStage::None);
-        assert_eq!(
-            t.tick(t.client_deadline.unwrap(), 1500, false),
-            TicketAction::KillClient
-        );
-        assert_eq!(t.stage, EscalationStage::ClientDisconnected);
-        // once only
-        assert_eq!(
-            t.tick(
-                t.client_deadline.unwrap() + Duration::from_millis(10),
-                1500,
-                false
-            ),
-            TicketAction::None
-        );
-    }
-
-    #[test]
-    fn disconnected_plus_process_grace_returns_term_launch() {
-        let mut t = timer(0);
-        let now = t.client_deadline.unwrap();
-        assert_eq!(t.tick(now, 1500, false), TicketAction::KillClient);
-        assert_eq!(
-            t.tick(now + Duration::from_millis(1499), 1500, false),
-            TicketAction::None
-        );
-        assert_eq!(
-            t.tick(now + Duration::from_millis(1501), 1500, false),
-            TicketAction::TermLaunch
-        );
-        assert_eq!(t.stage, EscalationStage::TermSent);
-    }
-
-    #[test]
-    fn term_sent_then_grace_reaches_kill_sent_without_action() {
-        let mut t = timer(0);
-        let now = t.client_deadline.unwrap();
-        let _ = t.tick(now, 1500, false); // KillClient
-        let _ = t.tick(now + Duration::from_millis(1501), 1500, false); // TermLaunch
-        let after_term = now + Duration::from_millis(1501);
-        assert_eq!(
-            t.tick(after_term + Duration::from_millis(1500), 1500, false),
-            TicketAction::None
-        );
-        assert_eq!(t.stage, EscalationStage::KillSent);
-        assert_eq!(
-            t.tick(after_term + Duration::from_millis(10000), 1500, false),
-            TicketAction::None
-        );
-    }
-
-    #[test]
-    fn converged_timer_never_escalates() {
-        let mut t = timer(0);
-        let now = t.client_deadline.unwrap() + Duration::from_secs(60);
-        assert_eq!(t.tick(now, 1500, true), TicketAction::None);
-        assert_eq!(t.stage, EscalationStage::None);
-    }
-
-    #[test]
-    fn guest_initiated_timer_never_escalates() {
-        let mut t = EscalationTimer::new(Instant::now(), None);
-        let now = Instant::now() + Duration::from_secs(600);
-        assert_eq!(t.tick(now, 1500, false), TicketAction::None);
-        assert_eq!(t.stage, EscalationStage::None);
-    }
-
-    #[test]
-    fn zero_grace_timer_kills_on_first_tick() {
-        let mut t = timer(0);
-        let now = t.client_deadline.unwrap();
-        assert_eq!(t.tick(now, 1500, false), TicketAction::KillClient);
-    }
-
-    #[test]
-    fn timers_default_to_no_deadline_for_guest_initiated() {
-        let t = EscalationTimer::new(Instant::now(), None);
-        assert!(t.client_deadline.is_none());
-        assert_eq!(t.stage, EscalationStage::None);
     }
 }
 

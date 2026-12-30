@@ -21,12 +21,13 @@ use smithay::backend::allocator::Buffer as AllocBuffer;
 use smithay::backend::allocator::Format;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::ffi::egl::types::EGLDisplay;
-use smithay::backend::renderer::element::surface::{
-    render_elements_from_surface_tree, WaylandSurfaceRenderElement,
-};
+use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+#[cfg(target_os = "android")]
+use smithay::backend::renderer::element::surface::WaylandSurfaceTexture;
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture};
 use smithay::backend::renderer::sync::SyncPoint;
+use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
 use smithay::backend::renderer::{
     buffer_type, DebugFlags, ImportDma, ImportDmaWl, ImportMem, ImportMemWl, Renderer,
     RendererSuper, Texture as TextureTrait, TextureFilter,
@@ -35,7 +36,9 @@ use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::Resource;
 use smithay::utils::{Buffer as BufferCoord, Logical, Physical, Point, Rectangle, Size, Transform};
-use smithay::wayland::compositor::{with_states, SurfaceData};
+use smithay::wayland::compositor::{
+    with_states, with_surface_tree_downward, SurfaceData, TraversalAction,
+};
 use smithay::wayland::shell::xdg::SurfaceCachedState;
 
 use crate::fence::{acquire_wait, AcquireMode};
@@ -91,7 +94,6 @@ impl UploadHistory {
 }
 
 /// A live wl_buffer owns at most one upload texture or GPU transfer image.
-#[derive(Debug)]
 pub struct L1TextureCache {
     map: HashMap<ObjectId, L1CacheEntry>,
     order: VecDeque<ObjectId>,
@@ -99,7 +101,15 @@ pub struct L1TextureCache {
     #[cfg(target_os = "android")]
     transfers: crate::transfer::Queue,
 }
-#[derive(Debug)]
+
+impl std::fmt::Debug for L1TextureCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("L1TextureCache")
+            .field("allocations", &self.map.len())
+            .finish_non_exhaustive()
+    }
+}
+
 struct L1CacheEntry {
     buffer_id: u64,
     texture: Option<GlesTexture>,
@@ -109,6 +119,20 @@ struct L1CacheEntry {
     #[cfg(target_os = "android")]
     unsupported: bool,
 }
+
+impl L1CacheEntry {
+    fn snapshot(&self) -> (u64, u64) {
+        (self.buffer_id, self.upload_serial)
+    }
+
+    fn begin_cpu_write(&mut self) -> Option<GlesTexture> {
+        // START succeeded. From this point a failed upload or END may have
+        // changed only part of a slot, so the next refresh must be complete.
+        self.upload_serial = 0;
+        self.texture.clone()
+    }
+}
+
 impl L1TextureCache {
     /// Cache ceiling: 32 textures (static popups/subsurfaces); beyond that the
     /// oldest entry is evicted and re-uploaded on demand.
@@ -126,17 +150,16 @@ impl L1TextureCache {
 
     /// Look up both identity and allocation in one probe. A hit still requires
     /// a fresh acquire and upload, even when the damage list is empty.
-    fn lookup(&mut self, buffer: &WlBuffer) -> (u64, Option<GlesTexture>, u64) {
+    fn lookup(&mut self, buffer: &WlBuffer) -> (u64, u64) {
         let key = buffer.id();
-        if let Some(entry) = self.map.get_mut(&key) {
-            // A failed write may have changed only part of this slot.
-            return (entry.buffer_id, entry.texture.clone(), std::mem::take(&mut entry.upload_serial));
+        if let Some(entry) = self.map.get(&key) {
+            return entry.snapshot();
         }
         self.next_buffer_id += 1;
         // A commit can outlive its protocol resource. Upload it normally, without creating
         // another cache entry after its one destruction notification has already run.
         if !buffer.is_alive() {
-            return (self.next_buffer_id, None, 0);
+            return (self.next_buffer_id, 0);
         }
         self.map.insert(
             key.clone(),
@@ -156,7 +179,7 @@ impl L1TextureCache {
                 self.map.remove(&oldest);
             }
         }
-        (self.next_buffer_id, None, 0)
+        (self.next_buffer_id, 0)
     }
 
     fn store(&mut self, buffer: &WlBuffer, texture: &GlesTexture, serial: u64) {
@@ -174,8 +197,18 @@ impl L1TextureCache {
     }
 
     #[cfg(target_os = "android")]
-    pub(crate) fn reap(&mut self) {
-        self.transfers.reap();
+    pub(crate) fn reap(&mut self) -> bool {
+        let cleanup = self.transfers.reap();
+        if self.transfers.failed() {
+            // Drop all idle slots before handing the pool to its retirement
+            // thread. Pending jobs still own their exact allocation and source.
+            for entry in self.map.values_mut() {
+                entry.gpu = None;
+            }
+            self.transfers.retire();
+            return true;
+        }
+        cleanup
     }
 
     pub fn remove(&mut self, key: &ObjectId) -> bool {
@@ -216,7 +249,8 @@ impl TreeUploadStats {
 
 /// Renderer wrapper that injects the L1 fallback into smithay's
 /// `ImportAll::import_buffer` dispatch. All Renderer/Import* operations
-/// delegate to the inner `GlesRenderer`; only `import_dma_buffer` is
+/// delegate to the inner `GlesRenderer` except Wayland imports and their
+/// cache generation, which must change when a transfer device is retired.
 #[derive(Debug)]
 pub struct L1ImportRenderer<'a> {
     inner: &'a mut GlesRenderer,
@@ -226,6 +260,10 @@ pub struct L1ImportRenderer<'a> {
     native_fence_sync: bool,
     stats: &'a mut TreeUploadStats,
     window_id: &'a str,
+    #[cfg(target_os = "android")]
+    attachment: &'a std::sync::Arc<()>,
+    #[cfg(target_os = "android")]
+    source: Option<smithay::backend::renderer::utils::Buffer>,
 }
 
 impl<'a> L1ImportRenderer<'a> {
@@ -234,23 +272,33 @@ impl<'a> L1ImportRenderer<'a> {
     }
 
     #[cfg(target_os = "android")]
-    pub(crate) fn begin_reads(&mut self, elements: &[WaylandSurfaceRenderElement<Self>]) {
-        for element in elements {
-            let buffer = element.buffer();
-            if !self.cache.transfers.hold(buffer) {
-                self.stats.deferred = Some("gpu_transfer_pending");
+    pub(crate) fn check_reads(&mut self, elements: &[WaylandSurfaceRenderElement<Self>]) {
+        if elements.iter().any(|element| match element.texture() {
+            WaylandSurfaceTexture::Texture(texture) => {
+                !self.cache.transfers.can_sample(texture.tex_id())
             }
-            if let Some(image) = self.cache.map.get_mut(&buffer.id()).and_then(|e| e.gpu.as_mut()) {
-                image.set_read(None);
-            }
+            WaylandSurfaceTexture::SolidColor(_) => false,
+        }) {
+            self.stats.deferred = Some("gpu_transfer_pending");
         }
     }
 
     #[cfg(target_os = "android")]
-    pub(crate) fn finish_reads(&mut self, elements: &[WaylandSurfaceRenderElement<Self>], fence: &SyncPoint) {
+    pub(crate) fn set_reads(
+        &mut self,
+        elements: &[WaylandSurfaceRenderElement<Self>],
+        fence: Option<&SyncPoint>,
+    ) {
         for element in elements {
-            if let Some(image) = self.cache.map.get_mut(&element.buffer().id()).and_then(|e| e.gpu.as_mut()) {
-                image.set_read(Some(fence));
+            if let WaylandSurfaceTexture::Texture(texture) = element.texture() {
+                if let Some(image) = self
+                    .cache
+                    .map
+                    .get_mut(&element.buffer().id())
+                    .and_then(|e| e.gpu.as_mut())
+                {
+                    image.set_read(texture.tex_id(), fence);
+                }
             }
         }
     }
@@ -268,7 +316,7 @@ impl<'a> L1ImportRenderer<'a> {
             return Ok(None);
         };
         let queue = &mut self.cache.transfers;
-        if entry.unsupported || queue.len() >= L1TextureCache::CAPACITY {
+        if entry.unsupported || !queue.available(L1TextureCache::CAPACITY) {
             return Ok(None);
         }
         let started = std::time::Instant::now();
@@ -278,6 +326,9 @@ impl<'a> L1ImportRenderer<'a> {
             self.stats.l1_timings.texture_us += started.elapsed().as_micros() as u64;
         }
         let Some(image) = &mut entry.gpu else {
+            if queue.failed() {
+                return Err(GlesError::MappingError);
+            }
             entry.unsupported = true;
             tracing::debug!(name: "linear_gpu_import_unavailable", buffer_id = context.buffer_id);
             return Ok(None);
@@ -285,13 +336,29 @@ impl<'a> L1ImportRenderer<'a> {
         if !image.can_write() {
             return Ok(None);
         }
+        let Some(lease) = self.source.take() else {
+            return Ok(None);
+        };
         let times = &mut self.stats.l1_timings;
-        let Some((texture, tail)) = queue.copy(image, key, self.egl_display, source, layout, context, times)? else {
+        let Some((texture, tail)) = queue.copy(
+            image,
+            lease,
+            self.attachment,
+            self.egl_display,
+            source,
+            context,
+            times,
+        )?
+        else {
+            if queue.failed() {
+                return Err(GlesError::MappingError);
+            }
             entry.unsupported = true;
             tracing::warn!(name: "linear_gpu_submit_failed", buffer_id = context.buffer_id);
             return Ok(None);
         };
         entry.texture = None;
+        entry.upload_serial = 0;
         let elapsed = started.elapsed();
         times.allocations += u64::from(allocating);
         times.refreshes += u64::from(!allocating);
@@ -313,6 +380,7 @@ impl<'a> L1ImportRenderer<'a> {
         native_fence_sync: bool,
         stats: &'a mut TreeUploadStats,
         window_id: &'a str,
+        #[cfg(target_os = "android")] attachment: &'a std::sync::Arc<()>,
     ) -> Self {
         L1ImportRenderer {
             inner,
@@ -322,6 +390,10 @@ impl<'a> L1ImportRenderer<'a> {
             native_fence_sync,
             stats,
             window_id,
+            #[cfg(target_os = "android")]
+            attachment,
+            #[cfg(target_os = "android")]
+            source: None,
         }
     }
 }
@@ -339,6 +411,10 @@ impl RendererSuper for L1ImportRenderer<'_> {
 
 impl Renderer for L1ImportRenderer<'_> {
     fn context_id(&self) -> smithay::backend::renderer::ContextId<GlesTexture> {
+        #[cfg(target_os = "android")]
+        if let Some(id) = &self.cache.transfers.fallback_context {
+            return id.clone();
+        }
         self.inner.context_id()
     }
 
@@ -488,7 +564,7 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                 return self.stats.defer_import("l1_validate_failed", GlesError::MappingError);
             }
         };
-        let (buffer_id, cached, previous) = self.cache.lookup(buffer);
+        let (buffer_id, previous) = self.cache.lookup(buffer);
         let context = linear::L1BufferContext {
             window_id: self.window_id,
             buffer_id,
@@ -525,7 +601,14 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                     return Ok(texture);
                 }
                 Ok(None) => {}
-                Err(error) => return self.stats.defer_import("gpu_suffix_sync_failed", error),
+                Err(error) => {
+                    let reason = if self.cache.transfers.failed() {
+                        "gpu_transfer_failed"
+                    } else {
+                        "gpu_suffix_sync_failed"
+                    };
+                    return self.stats.defer_import(reason, error);
+                }
             }
         }
         let t_sync = std::time::Instant::now();
@@ -535,6 +618,11 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
             return self.stats.defer_import("cpu_sync_start_failed", error);
         }
         let t_upload = std::time::Instant::now();
+        let cached = self
+            .cache
+            .map
+            .get_mut(&buffer.id())
+            .and_then(L1CacheEntry::begin_cpu_write);
         let allocating = cached.is_none();
         let result = if let Some(texture) = cached {
             let region = history.map_or(full, |h| h.borrow().region(previous, changed, full));
@@ -582,6 +670,32 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
 #[cfg(test)]
 mod upload_history_tests {
     use super::*;
+
+    #[test]
+    fn only_a_write_invalidates_the_previous_damage_baseline() {
+        let full = Region::from_size((100, 90).into());
+        let changed = Region::new((12, 10).into(), (6, 4).into());
+        let mut history = UploadHistory::default();
+        let mut entry = L1CacheEntry {
+            buffer_id: 1,
+            texture: None,
+            upload_serial: history.record(full, full),
+            #[cfg(target_os = "android")]
+            gpu: None,
+            #[cfg(target_os = "android")]
+            unsupported: false,
+        };
+        // An acquire timeout skips a write while another slot advances the
+        // same surface. Retrying must incorporate both damage regions.
+        let (_, previous) = entry.snapshot();
+        assert_eq!(history.region(previous, changed, full), changed);
+        let other = Region::new((1, 1).into(), (2, 2).into());
+        history.record(other, full);
+        let (_, retry) = entry.snapshot();
+        assert_eq!(history.region(retry, changed, full), other.merge(changed));
+        let _ = entry.begin_cpu_write();
+        assert_eq!(history.region(entry.upload_serial, changed, full), full);
+    }
 
     #[test]
     fn rotating_slots_include_every_intermediate_change() {
@@ -651,32 +765,87 @@ pub fn assemble_elements<'a>(
         });
         let popup_origin =
             popup_surface_offset(toplevel_geometry_loc, offset, popup.geometry().loc);
-        elements.extend(render_elements_from_surface_tree(
+        append_tree(
+            elements,
             renderer,
             popup.wl_surface(),
             popup_origin.to_physical_precise_round(scale) + content_origin,
             scale,
-            1.0,
-            Kind::Unspecified,
-        ));
+        );
         if renderer.deferred().is_some() {
             return;
         }
     }
-    let body = render_elements_from_surface_tree(
-        renderer,
-        toplevel,
-        content_origin,
-        scale,
-        1.0,
-        Kind::Unspecified,
+    append_tree(elements, renderer, toplevel, content_origin, scale);
+}
+
+/// Follow Smithay's top-first traversal, but borrow the actual release lease
+/// *before* from_surface locks RendererSurfaceState for import. On a failed
+/// submit there may never be a render element from which to recover it.
+fn append_tree<'a>(
+    elements: &mut Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>>,
+    renderer: &mut L1ImportRenderer<'a>,
+    root: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    origin: Point<i32, Physical>,
+    scale: f64,
+) {
+    with_surface_tree_downward(
+        root,
+        origin.to_f64(),
+        |_, states, location| {
+            let view = states
+                .data_map
+                .get::<RendererSurfaceStateUserData>()
+                .and_then(|data| data.lock().unwrap().view());
+            match view {
+                Some(view) => {
+                    TraversalAction::DoChildren(*location + view.offset.to_f64().to_physical(scale))
+                }
+                None => TraversalAction::SkipChildren,
+            }
+        },
+        |surface, states, location| {
+            if renderer.deferred().is_some() {
+                return;
+            }
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return;
+            };
+            let state = data.lock().unwrap();
+            let Some(view) = state.view() else { return };
+            #[cfg(target_os = "android")]
+            if renderer.native_fence_sync
+                && renderer.cache.transfers.available(L1TextureCache::CAPACITY)
+            {
+                renderer.source = state.buffer().cloned();
+            }
+            drop(state);
+            let element = WaylandSurfaceRenderElement::from_surface(
+                renderer,
+                surface,
+                states,
+                *location + view.offset.to_f64().to_physical(scale),
+                1.0,
+                Kind::Unspecified,
+            );
+            #[cfg(target_os = "android")]
+            {
+                renderer.source = None;
+            }
+            match element {
+                Ok(Some(element)) => elements.push(element),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::debug!(name: "surface_import_failed", %error);
+                    renderer
+                        .stats
+                        .deferred
+                        .get_or_insert("surface_import_failed");
+                }
+            }
+        },
+        |_, _, _| true,
     );
-    if elements.is_empty() {
-        // A single tree with no popups can use Smithay's vector directly.
-        *elements = body;
-    } else {
-        elements.extend(body);
-    }
 }
 
 /// One toplevel tree in a host target. Entries are supplied in top-first

@@ -1,88 +1,91 @@
-//! CloseTicket: close-convergence bookkeeping that outlives the ToplevelModel.
-//!
-//! Normal xdg close requests never create a ticket: clients may keep save
-//! dialogs open indefinitely. Tickets drain resources after guest destruction
-//! or terminal teardown, independently of model/container lifetime. Explicit
-//! process stopping uses the authenticated socket peer's pidfd and its own
-//! pending-stop list, which survives Wayland disconnection and ticket removal.
-//!
-//! Terminology (no "close ack" exists in the protocol):
-//! - `normal_close_requested`: xdg close, without a terminal ticket;
-//! - `close_requested`: terminal model/resource convergence;
-//! - `client_converged`: the client destroyed the toplevel/surface or its
-//!   connection died;
-//! - `close_escalated`: a grace deadline passed and a forcing action ran.
+//! A retired renderer target has no authority over a Wayland client, its
+//! sibling windows, or a newer Android Surface using the same window ID.
 
-use std::time::Instant;
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::time::{Duration, Instant};
 
-use smithay::reexports::wayland_server::backend::ClientId;
-use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
-use smithay::reexports::wayland_server::Resource;
-use window_model::CloseInitiator;
-pub use window_model::{EscalationStage, EscalationTimer, TicketAction};
+/// Only the matching generation can retire an active endpoint. Host close
+/// completion can take it first; its later SurfaceGone must then do nothing.
+pub(crate) fn take_surface<K: Eq + Hash, H: PartialEq>(
+    active: &mut HashMap<K, H>,
+    id: &K,
+    handle: H,
+) -> bool {
+    if active.get(id) != Some(&handle) {
+        return false;
+    }
+    active.remove(id);
+    true
+}
 
-/// Close-convergence ticket. The map key (WindowId) identifies the ticket;
-/// the struct carries only what the sweep needs. The timing contract lives in
-/// [`EscalationTimer`] (window-model, host-unit-testable).
 #[derive(Debug)]
-pub struct CloseTicket {
-    pub initiator: CloseInitiator,
-    pub requested_at: Instant,
-    pub timer: EscalationTimer,
-    pub client_id: ClientId,
-    pub launch_id: Option<String>,
-    pub surface_gone: bool,
-    pub renderer_drained: bool,
-    pub client_converged: bool,
+pub(crate) struct Retirement {
+    detached: Instant,
+    reported: bool,
 }
 
-impl CloseTicket {
-    pub fn new(
-        initiator: CloseInitiator,
-        client_id: ClientId,
-        launch_id: Option<String>,
+impl Retirement {
+    pub(crate) fn new(detached: Instant) -> Self {
+        Self {
+            detached,
+            reported: false,
+        }
+    }
+
+    /// Called by HashMap::retain. Only the renderer can certify retirement.
+    /// An overdue fence stays owned and polled, without repeated warnings.
+    pub(crate) fn pending(
+        &mut self,
         now: Instant,
-        client_grace_ms: Option<u64>,
-    ) -> Self {
-        CloseTicket {
-            initiator,
-            requested_at: now,
-            timer: EscalationTimer::new(now, client_grace_ms),
-            client_id,
-            launch_id,
-            surface_gone: false,
-            renderer_drained: false,
-            client_converged: false,
+        timeout: Duration,
+        drained: bool,
+        report: impl FnOnce(Duration),
+    ) -> bool {
+        if drained {
+            return false;
         }
-    }
-
-    /// Current ladder position.
-    pub fn escalation_stage(&self) -> EscalationStage {
-        self.timer.stage
-    }
-
-    /// Advance the escalation ladder; returns the action to take, if any.
-    pub fn tick(&mut self, now: Instant, process_grace_ms: u64) -> TicketAction {
-        self.timer
-            .tick(now, process_grace_ms, self.client_converged)
-    }
-
-    /// Fully resolved: the guest side went away AND the container side is
-    /// gone AND the renderer drained (or will never drain).
-    pub fn is_complete(&self) -> bool {
-        self.client_converged && self.surface_gone && self.renderer_drained
+        let elapsed = now.duration_since(self.detached);
+        if !self.reported && elapsed >= timeout {
+            self.reported = true;
+            report(elapsed);
+        }
+        true
     }
 }
 
-/// Release the buffers a closing window owned: backend-drained entries, each
-/// exactly once. Buffer lifecycle is smithay's (`on_commit_buffer_handler`):
-/// the per-surface state releases replaced buffers on replacement and the
-/// last one at surface destruction, so only the renderer drain leftovers
-/// need explicit release here.
-pub(crate) fn release_window_buffers(drained: Vec<WlBuffer>) {
-    for buf in drained {
-        if buf.is_alive() {
-            buf.release();
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_late_surface_gone_cannot_retire_a_remount_or_a_sibling() {
+        let mut active = HashMap::from([("editor", 7), ("dialog", 8)]);
+        assert!(!take_surface(&mut active, &"rejected", 1));
+        assert!(take_surface(&mut active, &"editor", 7));
+        assert!(!take_surface(&mut active, &"editor", 7));
+        active.insert("editor", 9);
+        assert!(!take_surface(&mut active, &"editor", 7));
+        assert_eq!(active, HashMap::from([("editor", 9), ("dialog", 8)]));
+    }
+
+    #[test]
+    fn only_the_real_fence_retires_work_even_after_multiple_timeouts() {
+        let timeout = Duration::from_secs(5);
+        let guest_closed = Instant::now();
+        let detached = guest_closed + timeout * 3;
+        let mut drain = Retirement::new(detached);
+        let mut reports = Vec::new();
+        for elapsed in [Duration::ZERO, timeout, timeout * 5] {
+            assert!(drain.pending(detached + elapsed, timeout, false, |age| reports.push(age)));
         }
+        assert_eq!(reports, [timeout]);
+        assert!(!drain.pending(detached + timeout * 6, timeout, true, |_| panic!()));
+    }
+
+    #[test]
+    fn completed_fence_wins_on_the_deadline() {
+        let now = Instant::now();
+        assert!(!Retirement::new(now).pending(now, Duration::ZERO, true, |_| panic!()));
     }
 }

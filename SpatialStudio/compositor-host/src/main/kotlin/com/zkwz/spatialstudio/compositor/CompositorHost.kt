@@ -20,6 +20,7 @@ import com.zkwz.spatialstudio.windowhost.PointerAxisSource
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,10 +42,15 @@ sealed interface CompositorState {
     data class Failed(val errorCode: Int, val detail: String) : CompositorState
 }
 
+internal data class SurfaceEndpoint(val handle: Long, val generation: Int, val revision: Int) {
+    fun matches(surfaceHandle: Long, presentationRevision: Int): Boolean =
+        handle == surfaceHandle && revision == presentationRevision
+}
+
 /**
  * Host-side compositor lifecycle + the LinuxSurfaceSink implementation.
  *
- * - `start()` is single-flight; nativeStart blocks up to 5s, so it runs on IO.
+ * - `start()` is single-flight; native startup and teardown run on IO.
  * - Upcalls arrive on the compositor thread and are marshaled to the main
  *   thread (PICO container calls happen on main).
  * - Surface handles are allocated by the native side and tracked per window.
@@ -93,11 +99,12 @@ class CompositorHost(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val started = AtomicBoolean(false)
     private val lifecycleAdmission = Any()
+    private var startup: CompletableDeferred<Unit>? = null
     private var sessionStopActive = false
     private var sessionStopToken = 0L
     private var finishingSessionStop = false
     private val contentSizes = mutableMapOf<WindowId, Pair<Int, Int>>()
-    private val surfaceHandles = ConcurrentHashMap<String, Long>()
+    private val surfaceHandles = ConcurrentHashMap<String, SurfaceEndpoint>()
     private val pendingClientResizes = ConcurrentHashMap<String, ClientResizeRequest>()
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
     // Main-thread snapshot survives Activity recreation and a late target attach.
@@ -125,12 +132,12 @@ class CompositorHost(
             maxHeight: Int,
             presentationRevision: Int,
             preparing: Boolean,
-        ): Boolean {
+        ): Int {
             // Native and the queued presentation must agree even if the catalog changes in between.
             val fixedRender = if (!preparing && fixedWindowResizeLookup(appId))
                 Size(naturalWidth, naturalHeight) else null
             val sizing = LinuxWindowSizing(width, height, minWidth, minHeight, maxWidth, maxHeight)
-            mainHandler.post {
+            val queued = mainHandler.post {
                 val request = WindowRequest(windowId, appId, pid, parentId, sizing, fixedRender,
                     presentationRevision, preparing)
                 if (windowHost.workspace.state.value.switching || deferredWindows.isNotEmpty()) {
@@ -140,19 +147,34 @@ class CompositorHost(
                     presentWindowRequest(request)
                 }
             }
-            return fixedRender != null
-        }
-
-        override fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int,
-            contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int,
-            renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int) {
-            mainHandler.post {
-                if (surfaceHandles[windowId] != surfaceHandle) return@post
-                windowHost.onLinuxFrameSubmitted(WindowId(windowId), presentationRevision,
-                    contentLeft, contentTop, contentWidth, contentHeight,
-                    renderLeft, renderTop, renderWidth, renderHeight)
+            return when {
+                !queued -> CompositorNative.REQUEST_NOT_QUEUED
+                fixedRender != null -> CompositorNative.REQUEST_FIXED
+                else -> CompositorNative.REQUEST_DYNAMIC
             }
         }
+
+        override fun onWindowSurfaceAttachFailed(windowId: String, surfaceHandle: Long, presentationRevision: Int): Boolean =
+            mainHandler.post {
+                val endpoint = surfaceHandles[windowId] ?: return@post
+                if (!endpoint.matches(surfaceHandle, presentationRevision)) return@post
+                surfaceHandles.remove(windowId)
+                val id = WindowId(windowId)
+                contentSizes.remove(id)
+                windowHost.onLinuxSurfaceAttachFailed(id, endpoint.generation, presentationRevision)
+            }
+
+        override fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int, serial: Long,
+            contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int,
+            renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int): Boolean =
+            mainHandler.post {
+                val endpoint = surfaceHandles[windowId] ?: return@post
+                if (!endpoint.matches(surfaceHandle, presentationRevision)) return@post
+                val accepted = windowHost.onLinuxFrameSubmitted(WindowId(windowId), endpoint.generation, presentationRevision,
+                    contentLeft, contentTop, contentWidth, contentHeight,
+                    renderLeft, renderTop, renderWidth, renderHeight)
+                CompositorNative.nativeFramePresented(windowId, surfaceHandle, serial, accepted)
+            }
 
         override fun onWindowResizeRequest(
             windowId: String,
@@ -176,12 +198,12 @@ class CompositorHost(
             }
         }
 
-        override fun onWindowClose(windowId: String) {
+        override fun onWindowClose(windowId: String): Boolean =
             mainHandler.post {
                 deferredWindows.remove(windowId)
                 pendingClientResizes.remove(windowId)
                 try {
-                    windowHost.closeWindow(WindowId(windowId))
+                    windowHost.finishGuestWindow(WindowId(windowId), this@CompositorHost::onWindowContainerClosed)
                 } catch (e: Exception) {
                     StructuredLog.event(
                         LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.CONTAINER_CLOSE_REQUEST,
@@ -191,7 +213,6 @@ class CompositorHost(
                     )
                 }
             }
-        }
 
         override fun onCloseEscalated(windowId: String, launchId: String?, stage: String) {
             mainHandler.post {
@@ -287,6 +308,8 @@ class CompositorHost(
         override fun onFatal(errorCode: Int, detail: String) {
             mainHandler.post {
                 clearDeferredWindows()
+                surfaceHandles.clear()
+                contentSizes.clear()
                 pendingClientResizes.clear()
                 guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                 pointerButtons.clear()
@@ -318,8 +341,7 @@ class CompositorHost(
             // never accumulate an unbounded main-handler queue of 16 MiB arrays.
             kotlinx.coroutines.runBlocking(Dispatchers.Main.immediate) {
                 if (focusedWindows.isEmpty()) return@runBlocking
-                if (system) windowHost.publishGuestClipboard(bytes, mime, copiedAt)
-                if (history) windowHost.noteClipboard.guestCopy(bytes, mime, copiedAt)
+                windowHost.noteClipboard.guestCopy(bytes, mime, copiedAt, system, history)
             }
         }
 
@@ -435,11 +457,12 @@ class CompositorHost(
 
     /** Single-flight start; idempotent when already started/starting. */
     fun start(scope: CoroutineScope = CoroutineScope(Dispatchers.IO)) {
-        synchronized(lifecycleAdmission) {
+        val ready = synchronized(lifecycleAdmission) {
             if (sessionStopActive || !started.compareAndSet(false, true)) return
             _state.value = CompositorState.Starting
+            CompletableDeferred<Unit>().also { startup = it }
         }
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             try {
                 if (!xkbManager.ensureExtracted()) {
                     _state.value = CompositorState.Failed(
@@ -490,7 +513,7 @@ class CompositorHost(
                 )
                 started.set(false)
             }
-        }
+        }.invokeOnCompletion { ready.complete(Unit) }
     }
 
     /** This is an observation, not a reservation against future guest-created windows. */
@@ -503,12 +526,13 @@ class CompositorHost(
     suspend fun confirmHostWindowsClosed(check: () -> Boolean): Boolean = onWindowCallbackQueue(check)
 
     private suspend fun <T> onWindowCallbackQueue(action: () -> T): T = suspendCancellableCoroutine { continuation ->
-        mainHandler.post {
+        val queued = mainHandler.post {
             if (continuation.isActive) {
                 try { continuation.resume(action()) }
                 catch (error: Throwable) { continuation.resumeWithException(error) }
             }
         }
+        if (!queued) continuation.resumeWithException(IllegalStateException("Window callback queue unavailable"))
     }
 
     /** Acquired on IO before the caller can suspend; a positive token must be finished. */
@@ -542,6 +566,7 @@ class CompositorHost(
                     audioSink = null
                     onWindowCallbackQueue {
                         surfaceHandles.clear()
+                        contentSizes.clear()
                         pendingClientResizes.clear()
                         clearDeferredWindows()
                         clearImeState()
@@ -562,15 +587,22 @@ class CompositorHost(
     }
 
     fun stop() {
+        val ready = synchronized(lifecycleAdmission) {
+            if (sessionStopActive) return
+            sessionStopActive = true
+            startup
+        }
         // nativeStop joins the compositor thread: never block the main
         // thread on it (ANR risk); marshal the blocking call to IO and only
         // touch UI state back on main.
         CoroutineScope(Dispatchers.IO).launch {
+            ready?.await()
             CompositorNative.nativeStop()
             audioSink?.stop()
             audioSink = null
             mainHandler.post {
                 surfaceHandles.clear()
+                contentSizes.clear()
                 pendingClientResizes.clear()
                 clearDeferredWindows()
                 clearImeState()
@@ -578,6 +610,7 @@ class CompositorHost(
                 guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                 _state.value = CompositorState.Stopped
                 started.set(false)
+                synchronized(lifecycleAdmission) { sessionStopActive = false }
             }
         }
     }
@@ -595,32 +628,38 @@ class CompositorHost(
         renderWidth: Int,
         renderHeight: Int,
     ) {
+        val record = windowHost.registry.windows.value[windowId] ?: return
+        if (surfaceHandles.containsKey(windowId.raw)) onSurfaceGone(windowId)
         val handle = CompositorNative.nativeSurfaceReady(
             windowId.raw,
             surface,
             width,
             height,
             contentCornerRadiusPx,
-            windowHost.registry.windows.value[windowId]?.presentationRevision ?: return,
+            record.presentationRevision,
             renderWidth,
             renderHeight,
         )
         if (handle > 0) {
-            surfaceHandles[windowId.raw] = handle
+            surfaceHandles[windowId.raw] = SurfaceEndpoint(handle, record.generation, record.presentationRevision)
             setContentSize(windowId, width, height)
             dispatchPendingClientResize(windowId.raw)
+        } else {
+            contentSizes.remove(windowId)
+            windowHost.onLinuxSurfaceAttachFailed(windowId, record.generation, record.presentationRevision)
         }
     }
 
     override suspend fun freezeFrame(windowId: WindowId, revision: Int, width: Int, height: Int,
         full: Surface, thumbnail: Surface, thumbnailWidth: Int, thumbnailHeight: Int): Boolean {
-        val handle = surfaceHandles[windowId.raw] ?: return false
+        val endpoint = surfaceHandles[windowId.raw] ?: return false
+        if (endpoint.revision != revision || !windowHost.registry.ownsEndpoint(windowId, endpoint.generation, revision)) return false
         val complete = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            CompositorNative.nativeFreezeFrame(windowId.raw, handle, revision, width, height,
+            CompositorNative.nativeFreezeFrame(windowId.raw, endpoint.handle, revision, width, height,
                 full, thumbnail, thumbnailWidth, thumbnailHeight)
         }
-        return complete && surfaceHandles[windowId.raw] == handle &&
-            windowHost.registry.windows.value[windowId]?.presentationRevision == revision
+        return complete && surfaceHandles[windowId.raw] == endpoint &&
+            windowHost.registry.ownsEndpoint(windowId, endpoint.generation, revision)
     }
 
     private fun dispatchPendingClientResize(windowId: String) {
@@ -656,13 +695,13 @@ class CompositorHost(
     }
 
     override fun onFeatherTransition(windowId: WindowId,width: Int,height: Int,mask: android.hardware.HardwareBuffer?,previous: android.hardware.HardwareBuffer?,blend: Float) {
-        val handle=surfaceHandles[windowId.raw]?:return
+        val handle = surfaceHandles[windowId.raw]?.handle ?: return
         if(!blend.isFinite() || listOfNotNull(mask,previous).any {it.isClosed || it.width!=256 || it.height!=224})return
         CompositorNative.nativeFeatherMask(4,windowId.raw,handle,width,height,mask,previous,blend.coerceIn(0f,1f))
     }
 
     override fun onFeatherContours(windowId: WindowId,width: Int,height: Int,current: List<com.zkwz.spatialstudio.windowhost.LinuxFeatherSample>,previous: List<com.zkwz.spatialstudio.windowhost.LinuxFeatherSample>,blend: Float) {
-        val handle=surfaceHandles[windowId.raw]?:return
+        val handle = surfaceHandles[windowId.raw]?.handle ?: return
         if (!blend.isFinite() || current.size > 3 || previous.size > 3) return
         fun invalid(it: com.zkwz.spatialstudio.windowhost.LinuxFeatherSample) =
             it.generation <= 0 || it.buffer.isClosed || it.buffer.width != 256 || it.buffer.height != 224 ||
@@ -682,7 +721,7 @@ class CompositorHost(
     }
 
     override fun onFeatherBlend(windowId: WindowId,width: Int,height: Int,blend: Float) {
-        val handle=surfaceHandles[windowId.raw]?:return
+        val handle = surfaceHandles[windowId.raw]?.handle ?: return
         if(blend.isFinite())CompositorNative.nativeFeatherBlend(4,windowId.raw,handle,width,height,blend.coerceIn(0f,1f))
     }
 
@@ -695,6 +734,7 @@ class CompositorHost(
     override fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int,
         renderWidth: Int, renderHeight: Int) {
         if (width <= 0 || height <= 0) return
+        if (!surfaceHandles.containsKey(windowId.raw)) return
         setContentSize(windowId, width, height)
         CompositorNative.nativeResizeWindow(windowId.raw, width, height, renderWidth, renderHeight)
     }
@@ -702,7 +742,7 @@ class CompositorHost(
     override fun onSurfaceGone(windowId: WindowId) {
         if (guestDrag.usesWindow(windowId.raw)) cancelGuestDrag()
         contentSizes.remove(windowId)
-        val handle = surfaceHandles.remove(windowId.raw) ?: return
+        val handle = surfaceHandles.remove(windowId.raw)?.handle ?: return
         CompositorNative.nativeSurfaceGone(windowId.raw, handle)
     }
 
@@ -719,6 +759,17 @@ class CompositorHost(
         if (guestDrag.usesWindow(windowId.raw)) cancelGuestDrag()
         releasePointerButtons(windowId.raw, android.os.SystemClock.uptimeMillis())
         CompositorNative.nativeCloseWindow(windowId.raw)
+    }
+
+    override fun onPointerAt(
+        windowId: WindowId, x: Float, y: Float, timeMs: Long,
+        vertical: Float, horizontal: Float, source: PointerAxisSource?,
+    ) {
+        val factor = source?.let { windowHost.mouseWheelMode.factorFor(it) } ?: 1f
+        CompositorNative.nativePointerAt(
+            windowId.raw, timeMs.toInt(), guestDrag.current() == null, x.toDouble(), y.toDouble(),
+            (vertical * factor).toDouble(), (horizontal * factor).toDouble(), source?.wireValue ?: -1,
+        )
     }
 
     override fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long) {
@@ -1011,8 +1062,7 @@ data class CompositorStartConfig(
     val readbackEnabled: Boolean,
     val windowWidth: Int = 1920,
     val windowHeight: Int = 1080,
-    /** Close-ticket graces (ms); serde defaults on the Rust side match. */
-    val closeProcessGraceMs: Long = 1500,
+    /** Diagnostic only; GPU completion is always observed separately. */
     val rendererDrainTimeoutMs: Long = 5000,
     /** Owning spatial session id (`s-…`), recorded on every window model. */
     val sessionId: String? = null,
@@ -1040,7 +1090,6 @@ data class CompositorStartConfig(
         sb.append(",\"initialWindowMaxWidth\":").append(initialWindowMaxWidth)
         sb.append(",\"initialWindowMaxHeight\":").append(initialWindowMaxHeight)
         sb.append(",\"initialWindowTransparentEdgePx\":").append(initialWindowTransparentEdgePx)
-        sb.append(",\"closeProcessGraceMs\":").append(closeProcessGraceMs)
         sb.append(",\"rendererDrainTimeoutMs\":").append(rendererDrainTimeoutMs)
         sb.append("}")
         return sb.toString()

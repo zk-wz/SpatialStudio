@@ -1,176 +1,130 @@
-//! Copy linear dma-bufs that cannot be imported as EGL images. A transfer
-//! owns its source until Vulkan finishes, independently of the lifetime of
-//! the window and of the GLES texture that samples its destination.
+//! L1 dma-buf -> Android hardware image -> GLES. Submission lifetime is
+//! independent of texture-cache eviction and of the target's attachment.
+mod vulkan;
+
 use std::cell::OnceCell;
-use std::ffi::c_void;
-use std::os::fd::AsRawFd;
-use std::ptr::NonNull;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
-use smithay::backend::allocator::dmabuf::{Dmabuf, DmabufMapping, DmabufMappingMode};
+use ash::vk;
+use ndk::hardware_buffer::{HardwareBuffer, HardwareBufferDesc, HardwareBufferUsage};
+use ndk::hardware_buffer_format::HardwareBufferFormat;
+use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::ffi::egl::types::EGLDisplay;
 use smithay::backend::renderer::gles::{ffi, GlesError, GlesRenderer, GlesTexture};
 use smithay::backend::renderer::sync::SyncPoint;
 use smithay::backend::renderer::utils::Buffer;
-use smithay::reexports::wayland_server::{backend::ObjectId, Resource};
+use smithay::backend::renderer::ContextId;
 
 use crate::fence::{wait_native_fd, AcquireMode};
+use crate::hardware::HardwareImport;
+use crate::lifetime::{Order, Pending};
 use crate::linear::{self, L1BufferContext, L1Layout, L1StageTimings};
+use vulkan::{Device, ImportError, Slot, Submission};
 
-extern "C" {
-    fn ss_transfer_create() -> *mut c_void;
-    fn ss_transfer_destroy(queue: NonNull<c_void>);
-    fn ss_slot_create(
-        queue: NonNull<c_void>,
-        fd: i32,
-        width: u32,
-        height: u32,
-        stride: u32,
-        bgra: bool,
-        texture: &mut u32,
-        tail: &mut u32,
-    ) -> *mut c_void;
-    fn ss_slot_destroy(slot: NonNull<c_void>);
-    fn ss_slot_record(slot: NonNull<c_void>, tail: *const c_void) -> bool;
-    fn ss_slot_submit(slot: NonNull<c_void>, fd: &mut i32) -> bool;
-    fn ss_slot_status(slot: NonNull<c_void>) -> i32;
-    fn ss_slot_finish(slot: NonNull<c_void>);
-}
-
-#[derive(Debug)]
-struct Device(NonNull<c_void>);
-
-impl Drop for Device {
-    fn drop(&mut self) {
-        // SAFETY: every slot holds a strong device reference.
-        unsafe { ss_transfer_destroy(self.0) };
-    }
-}
-
-#[derive(Debug)]
-struct Allocation {
-    slot: NonNull<c_void>,
-    _device: Rc<Device>,
-}
-
-impl Drop for Allocation {
-    fn drop(&mut self) {
-        // SAFETY: pending submissions own a reference until the fence signals.
-        unsafe { ss_slot_destroy(self.slot) };
-    }
-}
-
-#[derive(Debug)]
 pub(super) struct Image {
-    native: Rc<Allocation>,
+    slot: Arc<Slot>,
     texture: GlesTexture,
     read: Option<SyncPoint>,
-    tail: u32,
-    mapping: Option<DmabufMapping>,
     reusable: bool,
 }
 
 impl Image {
     pub fn can_write(&mut self) -> bool {
         self.reusable
-            && Rc::strong_count(&self.native) == 1
+            && Arc::strong_count(&self.slot) == 1
             && self.texture.is_unique_reference()
             && self.read.as_ref().is_some_and(SyncPoint::is_reached)
     }
 
-    // Leaving this unset on a failed draw prevents a subsequent overwrite.
-    pub fn set_read(&mut self, sync: Option<&SyncPoint>) {
-        self.read = sync.cloned();
-    }
-
-    fn record(
-        &self,
-        source: &Dmabuf,
-        layout: L1Layout,
-        context: L1BufferContext<'_>,
-        times: &mut L1StageTimings,
-    ) -> Result<bool, GlesError> {
-        // Only the suffix needs CPU access. Keep its mapping with this exact
-        // allocation, not with a surface or an individual frame. Access still
-        // requires a fresh producer fence and READ START/END for every copy.
-        let Some(mapping) = &self.mapping else {
-            return Ok(true);
-        };
-        let start = Instant::now();
-        linear::sync_start(source, context)?;
-        times.cpu_sync_us += start.elapsed().as_micros() as u64;
-        let end = (layout.height - 1) * layout.stride + layout.width * 4;
-        let record = Instant::now();
-        // SAFETY: slot creation established the fd covers the validated
-        // span. vkCmdUpdateBuffer copies the suffix before returning.
-        let recorded = unsafe {
-            let base = mapping.ptr().cast::<u8>();
-            ss_slot_record(self.native.slot, base.add((end - self.tail) as usize).cast())
-        };
-        times.texture_us += record.elapsed().as_micros() as u64;
-        let end = Instant::now();
-        linear::sync_end(source, context)?;
-        times.cpu_sync_us += end.elapsed().as_micros() as u64;
-        Ok(recorded)
+    pub fn set_read(&mut self, texture: u32, sync: Option<&SyncPoint>) {
+        if self.texture.tex_id() == texture {
+            self.read = sync.cloned();
+        }
     }
 }
 
-#[derive(Debug)]
-struct Pending {
-    key: ObjectId,
-    allocation: Rc<Allocation>,
-    source: Option<Buffer>,
-    egl_wait: bool,
+struct Lease {
+    slot: Arc<Slot>,
+    // Cloning a WlBuffer alone does not delay Smithay's release event.
+    _source: Buffer,
+    _attachment: Arc<()>,
+    // Keep the GL name unique even if both caches evict it during a copy.
+    texture: GlesTexture,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(super) struct Queue {
-    device: OnceCell<Option<Rc<Device>>>,
-    pending: Vec<Pending>,
+    device: OnceCell<Option<(Arc<Device>, HardwareImport)>>,
+    pending: Vec<Pending<Lease>>,
+    retiring: Option<std::thread::JoinHandle<()>>,
+    failed: bool,
+    // One permanent cache generation change on device failure. Smithay must
+    // not return a memoized external image from a retired Vulkan device.
+    pub fallback_context: Option<ContextId<GlesTexture>>,
 }
 
 impl Queue {
-    pub fn allocate(&self, renderer: &GlesRenderer, source: &Dmabuf, layout: L1Layout) -> Option<Image> {
-        let device = self.device.get_or_init(|| {
-            // SAFETY: the compositor owns a current GLES context on this thread.
-            let handle = NonNull::new(unsafe { ss_transfer_create() });
-            tracing::info!(name: "linear_gpu_queue", available = handle.is_some());
-            handle.map(|ptr| Rc::new(Device(ptr)))
-        }).as_ref()?;
+    pub fn allocate(
+        &mut self,
+        renderer: &GlesRenderer,
+        source: &Dmabuf,
+        layout: L1Layout,
+    ) -> Option<Image> {
+        let (device, import) = self
+            .device
+            .get_or_init(|| {
+                let queue = HardwareImport::load()
+                    .ok()
+                    .and_then(|import| Device::new().map(|device| (Arc::new(device), import)));
+                tracing::info!(name: "linear_gpu_queue", available = queue.is_some());
+                queue
+            })
+            .as_ref()?;
         let code = Fourcc::try_from(layout.fourcc).ok()?;
-        let bgra = matches!(code, Fourcc::Argb8888 | Fourcc::Xrgb8888);
         let opaque = matches!(code, Fourcc::Xrgb8888 | Fourcc::Xbgr8888);
-        let fd = source.handles().next()?.as_raw_fd();
-        let mut texture = 0;
-        let mut tail = 0;
-        // SAFETY: the call borrows fd and returns a new texture in this renderer's context.
-        let slot = NonNull::new(unsafe {
-            ss_slot_create(device.0, fd, layout.width, layout.height, layout.stride, bgra, &mut texture, &mut tail)
-        })?;
+        // HAL_PIXEL_FORMAT_BGRA_8888 is optional. Slot::new verifies the
+        // actual Vulkan format rather than assuming a channel swizzle.
+        let (hal, vk, gl) = if matches!(code, Fourcc::Argb8888 | Fourcc::Xrgb8888) {
+            (
+                HardwareBufferFormat::from(5),
+                vk::Format::B8G8R8A8_UNORM,
+                ffi::BGRA_EXT,
+            )
+        } else {
+            (
+                HardwareBufferFormat::R8G8B8A8_UNORM,
+                vk::Format::R8G8B8A8_UNORM,
+                ffi::RGBA8,
+            )
+        };
+        let buffer = HardwareBuffer::allocate(HardwareBufferDesc {
+            width: layout.width,
+            height: layout.height,
+            layers: 1,
+            format: hal,
+            usage: HardwareBufferUsage::GPU_SAMPLED_IMAGE | HardwareBufferUsage::GPU_COLOR_OUTPUT,
+            stride: 0,
+        })
+        .ok()?;
+        let slot = match Slot::new(device, source, layout, &buffer, vk) {
+            Ok(slot) => slot,
+            Err(ImportError::Unsupported) => return None,
+            Err(ImportError::Lost) => {
+                self.failed = true;
+                tracing::error!(name: "linear_gpu_import_failed", status = vk::Result::ERROR_DEVICE_LOST.as_raw());
+                return None;
+            }
+        };
+        // Both Vulkan and the GL_TEXTURE_2D sibling retain independent AHB
+        // references. A real internal format selects Smithay's 2D sampler.
         let size = (layout.width as i32, layout.height as i32).into();
-        // SAFETY: this transfers the only GL name to Smithay. The Vulkan image
-        // and GL texture hold independent references to the hardware buffer.
-        // None selects Smithay's samplerExternalOES, but this EGLImage is bound
-        // to GL_TEXTURE_2D. Preserve the image's real format and X/alpha flag.
-        let format = if bgra { ffi::BGRA_EXT } else { ffi::RGBA8 };
-        let texture = unsafe { GlesTexture::from_raw(renderer, Some(format), opaque, texture, size) };
-        let native = Rc::new(Allocation { slot, _device: device.clone() });
-        // Without a suffix all commands are invariant over the slot lifetime.
-        if tail == 0 && !unsafe { ss_slot_record(slot, std::ptr::null()) } {
-            return None;
-        }
+        let (texture, _image) = import.texture(renderer, &buffer, gl, opaque, size).ok()?;
         Some(Image {
-            native,
+            slot: Arc::new(slot),
             texture,
             read: Some(SyncPoint::signaled()),
-            tail,
-            mapping: if tail == 0 {
-                None
-            } else {
-                Some(source.map_plane(0, DmabufMappingMode::READ).ok()?)
-            },
             reusable: true,
         })
     }
@@ -178,77 +132,189 @@ impl Queue {
     pub fn copy(
         &mut self,
         image: &mut Image,
-        key: ObjectId,
+        lease: Buffer,
+        attachment: &Arc<()>,
         display: EGLDisplay,
         source: &Dmabuf,
-        layout: L1Layout,
         context: L1BufferContext<'_>,
         times: &mut L1StageTimings,
     ) -> Result<Option<(GlesTexture, u32)>, GlesError> {
-        if !image.record(source, layout, context, times)? {
-            return Ok(None);
+        let slot = Arc::get_mut(&mut image.slot).expect("only idle images are writable");
+        if slot.plan.tail_bytes != 0 {
+            let start = Instant::now();
+            linear::sync_start(source, context)?;
+            times.cpu_sync_us += start.elapsed().as_micros() as u64;
+            let record = Instant::now();
+            let recorded = slot.record();
+            times.texture_us += record.elapsed().as_micros() as u64;
+            let end = Instant::now();
+            let released = linear::sync_end(source, context);
+            times.cpu_sync_us += end.elapsed().as_micros() as u64;
+            if let Err(error) = recorded {
+                self.failed |= error == vk::Result::ERROR_DEVICE_LOST;
+                released?;
+                return Ok(None);
+            }
+            released?;
         }
-        let submit = Instant::now();
-        let mut fd = -1;
-        // SAFETY: the previous submit and GLES read have both completed. No
-        // command reads a CPU-mapped source after the matching sync_end.
-        if !unsafe { ss_slot_submit(image.native.slot, &mut fd) } {
-            return Ok(None);
-        }
-        // SYNC_FD export can return -1 for an already signalled semaphore.
-        image.reusable = fd >= -1;
-        let egl_wait = fd == -1 || (fd >= 0 && wait_native_fd(display, fd).mode == AcquireMode::EglWaitSync);
+        let start = Instant::now();
+        let tail = slot.plan.tail_bytes;
+        let order = match slot.submit() {
+            Submission::Rejected(error) => {
+                self.failed |= error == vk::Result::ERROR_DEVICE_LOST;
+                tracing::warn!(name: "linear_gpu_submit_rejected", status = error.as_raw());
+                return Ok(None);
+            }
+            Submission::Uncertain(error) => {
+                self.failed = true;
+                tracing::error!(name: "linear_gpu_submit_uncertain", status = error.as_raw());
+                Order::Failed
+            }
+            Submission::Submitted(Err(error)) => {
+                // Export did not consume this binary semaphore's signal. It
+                // may never be signalled again, even after the fence completes.
+                image.reusable = false;
+                self.failed |= error == vk::Result::ERROR_DEVICE_LOST;
+                tracing::debug!(name: "linear_gpu_export_failed", status = error.as_raw());
+                Order::FenceOnly
+            }
+            Submission::Submitted(Ok(fd)) => Order::exported(fd, |fd| {
+                wait_native_fd(display, fd).mode == AcquireMode::EglWaitSync
+            }),
+        };
         self.pending.push(Pending {
-            key,
-            allocation: image.native.clone(),
-            source: None,
-            egl_wait,
+            lease: Lease {
+                slot: image.slot.clone(),
+                _source: lease,
+                _attachment: attachment.clone(),
+                texture: image.texture.clone(),
+            },
+            order,
         });
-        times.texture_us += submit.elapsed().as_micros() as u64;
-        Ok(Some((image.texture.clone(), image.tail)))
+        times.texture_us += start.elapsed().as_micros() as u64;
+        if self.failed {
+            return Err(GlesError::MappingError);
+        }
+        Ok(Some((image.texture.clone(), tail)))
     }
 
-    // Smithay holds the surface lock while it imports, so the actual release
-    // lease is available only on the resulting element. Capture it in the same
-    // tree traversal, before any deferred return or Wayland dispatch.
-    pub fn hold(&mut self, buffer: &Buffer) -> bool {
+    pub fn can_sample(&self, texture: u32) -> bool {
+        !self.failed
+            && self
+                .pending
+                .iter()
+                .all(|job| job.can_sample() || job.lease.texture.tex_id() != texture)
+    }
+
+    pub fn available(&self, limit: usize) -> bool {
+        !self.failed && self.fallback_context.is_none() && self.pending.len() < limit
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+
+    /// True when dropping a last texture reference may have queued GL
+    /// deletion after eviction, even if there is no next draw.
+    pub fn reap(&mut self) -> bool {
+        if self.failed {
+            // A failed submit may never have associated its fence. Only
+            // retiring the queue can establish the end of that use.
+            return false;
+        }
+        if self.fallback_context.is_some() {
+            if let Some(worker) = &self.retiring {
+                if worker.is_finished() {
+                    self.retiring = None;
+                    return true;
+                }
+                return false;
+            }
+            // A retirement thread could not be started. Keep the leases on
+            // the existing pacing clock; never wait here.
+            let before = self.pending.len();
+            self.pending.retain(|job| !job.lease.slot.released());
+            return self.pending.len() != before;
+        }
+        let mut cleanup = false;
+        self.pending.retain_mut(|job| {
+            let status = job.lease.slot.complete();
+            match job.poll(status) {
+                Ok(done) => {
+                    cleanup |= done && job.lease.texture.is_unique_reference();
+                    !done
+                }
+                Err(error) => {
+                    tracing::error!(name: "linear_gpu_fence_failed", status = error.as_raw());
+                    self.failed = true;
+                    true
+                }
+            }
+        });
+        cleanup
+    }
+
+    /// Called after dropping every cache slot, so the retiring thread has
+    /// exclusive access to the old command pool. No other window waits on it.
+    pub fn retire(&mut self) {
+        self.fallback_context = Some(ContextId::new());
+        self.failed = false;
+        self.handoff();
+    }
+
+    fn handoff(&mut self) {
         if self.pending.is_empty() {
-            return true;
+            self.device.take();
+            return;
         }
-        let key = buffer.id();
-        let mut ready = true;
-        for job in &mut self.pending {
-            if job.key == key {
-                job.source.get_or_insert_with(|| buffer.clone());
-                ready &= job.egl_wait;
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        // Transfer ownership only after the OS actually created the worker.
+        let worker = std::thread::Builder::new()
+            .name("gpu-retire".into())
+            .spawn(move || {
+                if let Ok(jobs) = receiver.recv() {
+                    drain(jobs);
+                }
+            });
+        match worker {
+            Ok(worker) => self.retiring = Some(worker),
+            Err(error) => {
+                tracing::error!(name: "linear_gpu_retire_failed", %error);
+                return;
             }
         }
-        ready
+        self.device.take();
+        if let Err(error) = sender.send(std::mem::take(&mut self.pending)) {
+            self.pending = error.0;
+        }
     }
+}
 
-    pub fn reap(&mut self) {
-        self.pending.retain(|job| {
-            // SAFETY: pending holds the slot and its device. VK_NOT_READY is
-            // the only non-terminal status; never wait on the compositor tick.
-            let status = unsafe { ss_slot_status(job.allocation.slot) };
-            if status < 0 {
-                tracing::error!(name: "linear_gpu_fence_failed", status);
-            }
-            status > 0
-        });
+fn drain(mut jobs: Vec<Pending<Lease>>) {
+    // Loss is equivalent to idle ONLY for resource lifetime (Vulkan, Lost
+    // Device), never pixel validity. A different error is not a completion.
+    match jobs[0].lease.slot.drain_queue() {
+        Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => return,
+        Err(error) => tracing::error!(name: "linear_gpu_drain_failed", status = error.as_raw()),
     }
-
-    pub fn len(&self) -> usize {
-        self.pending.len()
+    // If idle itself failed (e.g. host memory pressure), retire individual
+    // leases as their fences become available, not the whole batch on error.
+    loop {
+        jobs.retain(|job| !job.lease.slot.released());
+        if jobs.is_empty() {
+            return;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(100));
     }
 }
 
 impl Drop for Queue {
     fn drop(&mut self) {
-        // SAFETY: only backend teardown reaches this drain. Closing a window
-        // just removes its cache entries; outstanding jobs outlive the window.
-        for job in &self.pending {
-            unsafe { ss_slot_finish(job.allocation.slot) };
+        self.handoff();
+        if !self.pending.is_empty() {
+            // Only on final backend destruction with no windows left and
+            // an OS refusal to start the retirement thread.
+            drain(std::mem::take(&mut self.pending));
         }
     }
 }

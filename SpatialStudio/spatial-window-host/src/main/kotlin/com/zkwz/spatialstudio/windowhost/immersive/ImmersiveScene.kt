@@ -938,10 +938,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun scrollGuest(window: ModelWindow,point: androidx.compose.ui.geometry.Offset,delta: PointerAxisDelta,time: Long): Boolean {
         val id=window.id
         if(window.hostContent!=null || !window.contentInteractive || panels.modal(id))return false
-        dispatchPointerAxisAt(
-            motion={sink.onPointerMotion(id,point.x,point.y,time)},
-            axis={sink.onPointerAxis(id,delta.vertical,delta.horizontal,delta.source,time)},
-            frame={sink.onPointerFrame(id,time)})
+        sink.onPointerAt(id,point.x,point.y,time,delta.vertical,delta.horizontal,delta.source)
         return true
     }
     override val acceptsInput get()=!closed && active && !onboarding.active && !host.workspace.state.value.switching
@@ -1657,11 +1654,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val surface=window.surfacePixels(p) ?: return false
         if(!window.visiblePixels(surface))return false
         val x=surface.x;val y=surface.y
-        sink.onPointerMotion(window.id,x,y,time);sink.onPointerFrame(window.id,time)
         if(scrollX.isFinite() && scrollY.isFinite() && (scrollX!=0f || scrollY!=0f)) {
             // SDK scrollDelta.y is already -AXIS_VSCROLL; x remains AXIS_HSCROLL.
-            sink.onPointerAxis(window.id,androidScrollToWayland(-scrollY),androidScrollToWayland(scrollX),PointerAxisSource.WHEEL,time)
-            sink.onPointerFrame(window.id,time)
+            sink.onPointerAt(window.id,x,y,time,androidScrollToWayland(-scrollY),androidScrollToWayland(scrollX),PointerAxisSource.WHEEL)
+        } else {
+            sink.onPointerAt(window.id,x,y,time)
         }
         return true
     }
@@ -2714,18 +2711,27 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             emitGuestDragScroll(window,guestDragScroll.move(stream,x,y),time)
         }
         if(guestScrollStream!=null)return
-        sink.onPointerMotion(window.id,x,y,time)
-        if ((LinuxEvdev.BTN_SIDE in pressed) != (LinuxEvdev.BTN_SIDE in requested)) {
-            host.backInputCoordinator.claimKeyDelivery(time, android.os.SystemClock.uptimeMillis())
-        }
-        (pressed-requested).forEach {sink.onPointerButton(window.id,it,false,time)}
-        (requested-pressed).forEach {sink.onPointerButton(window.id,it,true,time)}
-        pressed.clear();pressed.addAll(requested)
-        sink.onPointerFrame(window.id,time)
-        if(metadata.scrollX!=0f || metadata.scrollY!=0f) {
-            memberClick.cancel(ShellInputOwner.CONTENT_LINUX,pointer)
-            sink.onPointerAxis(window.id,androidScrollToWayland(-metadata.scrollY),androidScrollToWayland(metadata.scrollX),PointerAxisSource.WHEEL,time)
+        val scroll=metadata.scrollX!=0f || metadata.scrollY!=0f
+        if(pressed==requested) {
+            if(scroll) {
+                memberClick.cancel(ShellInputOwner.CONTENT_LINUX,pointer)
+                sink.onPointerAt(window.id,x,y,time,androidScrollToWayland(-metadata.scrollY),androidScrollToWayland(metadata.scrollX),PointerAxisSource.WHEEL)
+            } else sink.onPointerAt(window.id,x,y,time)
+        } else {
+            // A button transition must stay in the motion frame, before any axis.
+            sink.onPointerMotion(window.id,x,y,time)
+            if ((LinuxEvdev.BTN_SIDE in pressed) != (LinuxEvdev.BTN_SIDE in requested)) {
+                host.backInputCoordinator.claimKeyDelivery(time, android.os.SystemClock.uptimeMillis())
+            }
+            (pressed-requested).forEach {sink.onPointerButton(window.id,it,false,time)}
+            (requested-pressed).forEach {sink.onPointerButton(window.id,it,true,time)}
+            pressed.clear();pressed.addAll(requested)
             sink.onPointerFrame(window.id,time)
+            if(scroll) {
+                memberClick.cancel(ShellInputOwner.CONTENT_LINUX,pointer)
+                sink.onPointerAxis(window.id,androidScrollToWayland(-metadata.scrollY),androidScrollToWayland(metadata.scrollX),PointerAxisSource.WHEEL,time)
+                sink.onPointerFrame(window.id,time)
+            }
         }
         if(requested.isEmpty() && capture?.first==pointer)
             finishGuestContact(pointer,time,cancelled=false)

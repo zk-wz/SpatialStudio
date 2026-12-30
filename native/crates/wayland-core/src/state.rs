@@ -30,12 +30,12 @@ use smithay::wayland::shm::ShmState;
 
 use tracing::{debug, info, warn};
 use window_model::{
-    centered_child_position, embedded_root_target, is_late_terminal_host_close, CloseInitiator,
+    centered_child_position, embedded_root_target, CloseInitiator,
     CommitRateLimiter, ParentError, PresentationMode, ToplevelModel, VisibilityLevel, WindowEvent,
 };
 
-use crate::callbacks::CompositorCallbacks;
-use crate::close::{release_window_buffers, CloseTicket, EscalationStage, TicketAction};
+use crate::callbacks::{CompositorCallbacks, FrameReceipt};
+use crate::close::{take_surface, Retirement};
 use crate::config::CompositorConfig;
 use crate::input::InputEvent;
 use host_renderer::{DrainState, EglBackend, RenderBackend as _, RenderError};
@@ -275,8 +275,10 @@ pub struct CoreState {
     pub(crate) effect_flush_scheduled: bool,
     pub(crate) host_presentation_revisions: HashMap<WindowId, u32>,
     pub(crate) active_surface_handles: HashMap<WindowId, host_renderer::SurfaceHandle>,
-    pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32, [[i32; 4]; 2])>,
-    pub(crate) retired_target_drains: HashSet<WindowId>,
+    pub(crate) frame_receipts: HashMap<WindowId, FrameReceipt>,
+    pub(crate) unsent_frames: HashSet<WindowId>,
+    pub(crate) pending_attach_failures: HashMap<WindowId, (u64, u32)>,
+    pub(crate) pending_host_closes: HashSet<WindowId>,
     pub(crate) presentation_attempts: HashMap<WindowId, Instant>,
     pub(crate) failed_presentation_revisions: HashMap<WindowId, u32>,
     pub last_callback_tick: HashMap<WindowId, Instant>,
@@ -311,8 +313,8 @@ pub struct CoreState {
     /// Set by a drag-relevant motion/button and consumed by PointerFrame.
     pub(crate) pointer_trace_pending: bool,
     pub(crate) last_pointer_flush: Option<(WindowId, Instant)>,
-    /// Open close tickets (survive model removal until fully converged).
-    pub(crate) close_tickets: HashMap<WindowId, CloseTicket>,
+    /// Detached GPU work outlives the endpoint, not necessarily its guest role.
+    pub(crate) retirements: HashMap<WindowId, Retirement>,
     pub(crate) force_stops: Vec<PendingForceStop>,
     /// window -> wayland client id (session-local association; filled at
     /// toplevel creation, never persisted)
@@ -330,19 +332,8 @@ pub struct CoreState {
     pub(crate) client_drag: Option<crate::dnd::ClientDrag>,
     pub(crate) last_input_time_ms: u32,
     pub(crate) pressed_pointer_buttons: std::collections::HashSet<u32>,
-    pub fatal: Option<(i32, String)>,
 }
 
-
-fn event_window_id(event: &InputEvent) -> &WindowId {
-    match event {
-        InputEvent::PointerMotion { window_id, .. }
-        | InputEvent::PointerButton { window_id, .. }
-        | InputEvent::PointerAxis { window_id, .. }
-        | InputEvent::PointerFrame { window_id, .. }
-        | InputEvent::Key { window_id, .. } => window_id,
-    }
-}
 
 /// Resolve the actual render target, not a requested but uncommitted migration.
 fn presentation_root<'a>(
@@ -372,10 +363,10 @@ fn frame_visibility(
     pins: &HashMap<WindowId, VisibilityLevel>,
     window_id: &WindowId,
 ) -> Option<VisibilityLevel> {
-    let model = models.get(window_id).filter(|m| !m.unmapped())?;
+    let model = models.get(window_id).filter(|m| m.accepts_commits() && !m.unmapped())?;
     if model.presentation == PresentationMode::ParentEmbedded && !pins.contains_key(window_id) {
         if let Some(root) = models.get(presentation_root(models, window_id)) {
-            return Some(root.visibility);
+            return root.accepts_commits().then_some(root.visibility);
         }
     }
     Some(model.visibility)
@@ -893,60 +884,41 @@ impl CoreState {
             .then_some(*at)
     }
 
-    pub(crate) fn handle_input(&mut self, event: InputEvent) {
-        if self.is_embedded(event_window_id(&event))
+    pub(crate) fn handle_input(&mut self, window_id: &WindowId, time_ms: u32, event: InputEvent) {
+        if self.is_embedded(window_id)
             && !matches!(
-                &event,
+                event,
                 InputEvent::PointerButton { pressed: false, .. }
-                    | InputEvent::PointerFrame { .. }
+                    | InputEvent::PointerFrame
                     | InputEvent::Key { pressed: false, .. }
             )
         {
             return;
         }
-        self.last_input_time_ms = match &event {
-            InputEvent::PointerMotion { time_ms, .. }
-            | InputEvent::PointerButton { time_ms, .. }
-            | InputEvent::PointerAxis { time_ms, .. }
-            | InputEvent::PointerFrame { time_ms, .. }
-            | InputEvent::Key { time_ms, .. } => *time_ms,
-        };
+        self.last_input_time_ms = time_ms;
         // 1Hz-aggregated receipt (native JSONL layer rate-limits by event
         // name); type + count only, never key codes or content
-        let kind = match &event {
-            InputEvent::PointerMotion { .. }
-            | InputEvent::PointerButton { .. }
-            | InputEvent::PointerAxis { .. }
-            | InputEvent::PointerFrame { .. } => "pointer",
-            InputEvent::Key { .. } => "key",
-        };
+        let kind = if matches!(event, InputEvent::Key { .. }) { "key" } else { "pointer" };
         debug!(
             name: "input_event",
-            window_id = event_window_id(&event).0,
+            window_id = window_id.0,
             kind = kind,
             count = 1,
         );
-        // clone the handles first: the input methods take &mut *self while the
-        // handle itself borrows self (smithay's canonical pattern)
-        let pointer = self.pointer.clone();
-        let keyboard = self.keyboard.clone();
+        // Clone only the seat handle being mutated, never both on every sample.
         match event {
-            InputEvent::PointerMotion {
-                window_id,
-                x,
-                y,
-                time_ms,
-            } => {
-                let root_id = self.root_window_id(&window_id);
-                let (content_origin, _) = self.window_content_layout(&root_id);
-                let scale = self.presentation_scale(&root_id);
+            InputEvent::PointerMotion { x, y } => {
+                let pointer = self.pointer.clone();
+                let root_id = self.root_window_ref(window_id);
+                let (content_origin, _) = self.window_content_layout(root_id);
+                let scale = self.presentation_scale(root_id);
                 let (x, y) = surface_pointer_location(
                     x / scale,
                     y / scale,
                     content_origin,
                 );
                 let pointer_location = Point::<f64, Logical>::from((x, y));
-                if let Some(active) = self.embedded_move.as_ref().filter(|m| m.root_id == root_id) {
+                if let Some(active) = self.embedded_move.as_ref().filter(|m| &m.root_id == root_id) {
                     let delta = pointer_location - active.start_pointer;
                     let requested = active.start_location.to_f64() + delta;
                     let moving_id = active.window_id.clone();
@@ -956,7 +928,7 @@ impl CoreState {
                         .map(|geometry| geometry.size)
                         .unwrap_or(Size::from((1, 1)));
                     let location =
-                        self.clamp_embedded_location(&root_id, size, requested.to_i32_round());
+                        self.clamp_embedded_location(root_id, size, requested.to_i32_round());
                     self.embedded_positions.insert(moving_id.clone(), location);
                     self.render_current(&moving_id);
                 }
@@ -973,14 +945,10 @@ impl CoreState {
                     self.pointer_trace_pending = true;
                 }
                 self.last_pointer = (x, y);
-                self.send_pointer_motion(&window_id, time_ms);
+                self.send_pointer_motion(window_id, time_ms);
             }
-            InputEvent::PointerButton {
-                window_id,
-                button,
-                pressed,
-                time_ms,
-            } => {
+            InputEvent::PointerButton { button, pressed } => {
+                let pointer = self.pointer.clone();
                 // Android hands pointer capture to its drag layer with CANCEL,
                 // and focus cleanup can arrive through either Activity. Only
                 // the versioned drag channel may finish an active DnD grab.
@@ -999,11 +967,11 @@ impl CoreState {
                 // dispatching the first re-entry click, so relying only on
                 // that asynchronous callback makes GTK consume the click as
                 // activation without delivering the intended operation.
-                if should_focus_on_pointer_press(pressed, grabbed_before, keyboard.is_grabbed()) {
+                if should_focus_on_pointer_press(pressed, grabbed_before, self.keyboard.is_grabbed()) {
                     let target_window = self
-                        .pointer_focus_at(&window_id, self.last_pointer.0, self.last_pointer.1)
+                        .pointer_focus_at(window_id, self.last_pointer.0, self.last_pointer.1)
                         .and_then(|(surface, _)| self.owning_window(&surface))
-                        .unwrap_or_else(|| self.preferred_focus_window(&window_id));
+                        .unwrap_or_else(|| self.preferred_focus_window(window_id));
                     self.ensure_keyboard_focus(&target_window);
                     if self.is_embedded(&target_window) {
                         self.embedded_order.retain(|id| id != &target_window);
@@ -1011,13 +979,13 @@ impl CoreState {
                         self.render_current(&target_window);
                     }
                 }
-                if !self.is_embedded(&window_id) {
-                    self.send_pointer_motion(&window_id, time_ms);
+                if !self.is_embedded(window_id) {
+                    self.send_pointer_motion(window_id, time_ms);
                 }
                 if pressed {
                     // popup grab dismissal: press outside the topmost popup
                     self.dismiss_popup_on_outside_press(
-                        &window_id,
+                        window_id,
                         self.last_pointer.0,
                         self.last_pointer.1,
                     );
@@ -1056,13 +1024,7 @@ impl CoreState {
                 );
                 self.pointer_trace_pending = true;
             }
-            InputEvent::PointerAxis {
-                window_id,
-                vertical,
-                horizontal,
-                source,
-                time_ms,
-            } => {
+            InputEvent::PointerAxis { vertical, horizontal, source } => {
                 // The caller has already committed pointer motion in its own
                 // frame. GTK 3 delivers only the motion when a compositor
                 // combines motion and axis in one wl_pointer frame, silently
@@ -1071,7 +1033,7 @@ impl CoreState {
                     crate::input::PointerAxisSource::Wheel => AxisSource::Wheel,
                     crate::input::PointerAxisSource::Finger => AxisSource::Finger,
                 };
-                let scale = self.presentation_scale(&window_id);
+                let scale = self.presentation_scale(window_id);
                 let (vertical, horizontal) = if source == crate::input::PointerAxisSource::Finger {
                     (vertical / scale, horizontal / scale)
                 } else {
@@ -1099,9 +1061,10 @@ impl CoreState {
                             frame.v120(Axis::Horizontal, (horizontal / 8.0 * 120.0).round() as i32);
                     }
                 }
-                pointer.axis(&mut *self, frame);
+                self.pointer.clone().axis(&mut *self, frame);
             }
-            InputEvent::PointerFrame { window_id, time_ms } => {
+            InputEvent::PointerFrame => {
+                let pointer = self.pointer.clone();
                 let trace = self.pointer_trace_pending && tracing::enabled!(tracing::Level::DEBUG);
                 let start = trace.then(Instant::now);
                 pointer.frame(&mut *self);
@@ -1110,7 +1073,7 @@ impl CoreState {
                 let _ = self.dh.flush_clients();
                 if let Some(start) = start {
                     let flushed = Instant::now();
-                    self.last_pointer_flush = Some((self.root_window_id(&window_id), flushed));
+                    self.last_pointer_flush = Some((self.root_window_id(window_id), flushed));
                     debug!(
                         name: "pointer_frame_detail",
                         window_id = window_id.0,
@@ -1122,16 +1085,11 @@ impl CoreState {
                 }
                 self.pointer_trace_pending = false;
             }
-            InputEvent::Key {
-                window_id,
-                scan_code,
-                pressed,
-                time_ms,
-            } => {
+            InputEvent::Key { scan_code, pressed } => {
                 if scan_code <= 0 || scan_code > 255 {
                     return; // KEYCODE_UNKNOWN / out of range: drop
                 }
-                let focus_window = self.preferred_focus_window(&self.root_window_id(&window_id));
+                let focus_window = self.preferred_focus_window(self.root_window_ref(window_id));
                 self.ensure_keyboard_focus(&focus_window);
                 let keycode = smithay::input::keyboard::Keycode::new((scan_code as u32) + 8);
                 let state = if pressed {
@@ -1140,7 +1098,7 @@ impl CoreState {
                     KeyState::Released
                 };
                 let serial = self.next_serial();
-                keyboard.input(
+                self.keyboard.clone().input(
                     self,
                     keycode,
                     state,
@@ -1227,6 +1185,8 @@ impl CoreState {
     /// Smithay's retained buffer; an embedded window uses its root's target.
     pub(crate) fn render_current(&mut self, window_id: &WindowId) {
         if !self.toplevels.contains_key(window_id)
+            || !self.models.get(window_id).is_some_and(ToplevelModel::accepts_commits)
+            || self.callback_pace(window_id).is_none()
             || !self.active_surface_handles.contains_key(self.root_window_ref(window_id))
         {
             return;
@@ -1253,7 +1213,7 @@ impl CoreState {
     pub(crate) fn mark_group_presented(&mut self, window_id: &WindowId) {
         let root_id = self.root_window_id(window_id);
         let real_content = self.models.get(&root_id).is_some_and(|model| {
-            model.has_buffer()
+            model.accepts_commits() && model.has_buffer()
                 && model.configure_acked()
                 && (model.presented() || model.is_mappable())
         });
@@ -1295,12 +1255,12 @@ impl CoreState {
                     let (rw, rh) = self.render_surface_sizes.get(&root_id).copied().unwrap_or((width, height));
                     ([0, 0, width, height], [0, 0, rw, rh])
                 };
-                let submitted = (handle, revision, [content_rect, render_rect]);
-                if self.submitted_surface_handles.get(&root_id) != Some(&submitted) {
-                    let previous = self.submitted_surface_handles.insert(root_id.clone(), submitted);
+                let rects = [content_rect, render_rect];
+                let previous = self.frame_receipts.get(&root_id);
+                if !previous.is_some_and(|frame| frame.covers(handle.0, revision, rects)) {
                     // Trace a new endpoint or client raster, not every step of a display drag.
                     if self.models[&root_id].fixed_render_pixels.is_some()
-                        && previous.is_none_or(|(old, _, rects)| old != handle || rects[1] != render_rect)
+                        && previous.is_none_or(|old| old.handle != handle.0 || old.rects[1] != render_rect)
                     {
                         info!(
                             name: "window_frame_geometry",
@@ -1316,13 +1276,14 @@ impl CoreState {
                             ?render_rect,
                         );
                     }
-                    self.callbacks.on_window_frame_submitted(
-                        root_id.0.clone(),
-                        handle.0,
-                        revision,
-                        content_rect,
-                        render_rect,
-                    );
+                    let serial = previous.map_or(1, |frame| frame.serial.wrapping_add(1));
+                    let mut frame = FrameReceipt::new(handle.0, revision, rects, serial);
+                    if Self::post_frame(self.callbacks.as_ref(), &root_id, &mut frame) {
+                        self.unsent_frames.remove(&root_id);
+                    } else {
+                        self.unsent_frames.insert(root_id.clone());
+                    }
+                    self.frame_receipts.insert(root_id.clone(), frame);
                 }
             }
         }
@@ -1624,6 +1585,34 @@ impl CoreState {
         }
     }
 
+    fn post_frame(callbacks: &dyn CompositorCallbacks, id: &WindowId, frame: &mut FrameReceipt) -> bool {
+        frame.post(|f| callbacks.on_window_frame_submitted(
+            &id.0, f.handle, f.revision, f.serial, f.rects[0], f.rects[1],
+        ))
+    }
+
+    /// Keep only an undelivered receipt, never rerender or synthesize a
+    /// successful swap to retry dispatch for a static client.
+    fn retry_host_receipts(&mut self) {
+        let callbacks = self.callbacks.as_ref();
+        self.unsent_frames.retain(|id| {
+            self.frame_receipts.get_mut(id)
+                .is_some_and(|frame| !Self::post_frame(callbacks, id, frame))
+        });
+        self.pending_attach_failures.retain(|id, (handle, revision)| {
+            !callbacks.on_window_surface_attach_failed(&id.0, *handle, *revision)
+        });
+        self.pending_host_closes.retain(|id| !callbacks.on_window_close(id.0.clone()));
+    }
+
+    fn surface_attach_failed(&mut self, id: WindowId, handle: u64, revision: u32) {
+        if !self.callbacks.on_window_surface_attach_failed(&id.0, handle, revision)
+            && self.host_presentation_revisions.get(&id) == Some(&revision)
+        {
+            self.pending_attach_failures.insert(id, (handle, revision));
+        }
+    }
+
     pub(crate) fn handle_surface_ready(
         &mut self,
         window_id: WindowId,
@@ -1636,12 +1625,20 @@ impl CoreState {
         render_width: i32,
         render_height: i32,
     ) {
-        if self.host_presentation_revisions.get(&window_id) != Some(&presentation_revision) {
+        if self.host_presentation_revisions.get(&window_id) != Some(&presentation_revision)
+            || !self.models.get(&window_id).is_some_and(ToplevelModel::accepts_commits)
+        {
+            self.surface_attach_failed(window_id, handle.0, presentation_revision);
             return;
+        }
+        self.pending_attach_failures.remove(&window_id);
+        if let Some(previous) = self.active_surface_handles.get(&window_id).copied() {
+            self.handle_surface_gone(window_id.clone(), previous);
         }
         let width = width.max(1);
         let height = height.max(1);
         let Some(backend) = self.backend.as_mut() else {
+            self.surface_attach_failed(window_id, handle.0, presentation_revision);
             return;
         };
         let attached = self.vm.attach_current_thread(|env| -> jni::errors::Result<_> {
@@ -1651,6 +1648,7 @@ impl CoreState {
             Ok(result) => result,
             Err(e) => {
                 warn!(name: "jni_attach_failed", detail = format!("{e}"));
+                self.surface_attach_failed(window_id, handle.0, presentation_revision);
                 return;
             }
         };
@@ -1660,6 +1658,7 @@ impl CoreState {
                 window_id = window_id.0,
                 detail = format!("{e}"),
             );
+            self.surface_attach_failed(window_id, handle.0, presentation_revision);
             return;
         }
         self.window_corner_radii.insert(
@@ -1732,7 +1731,10 @@ impl CoreState {
         render_width: i32,
         render_height: i32,
     ) {
-        if !self.toplevels.contains_key(&window_id) || self.is_embedded(&window_id) {
+        if !self.active_surface_handles.contains_key(&window_id)
+            || !self.models.get(&window_id).is_some_and(ToplevelModel::accepts_commits)
+            || self.is_embedded(&window_id)
+        {
             return;
         }
         // The render target always follows the real PICO Surface. The xdg
@@ -1740,21 +1742,18 @@ impl CoreState {
         // fixed client below PICO's planar floor must keep its declared size
         // while the extra host pixels remain transparent.
         let target_size = (width.max(1), height.max(1));
-        let target_changed = self
-            .physical_surface_sizes
-            .insert(window_id.clone(), target_size)
-            != Some(target_size);
+        let target_changed = self.physical_surface_sizes.get(&window_id) != Some(&target_size);
         // A desired logical size may already equal the new Surface size even
         // while EGL still holds the provisional loading target. Resize the
         // real target independently of configure feedback suppression.
         if target_changed {
-            if let Some(backend) = self.backend.as_mut() {
-                if let Err(error) = backend.resize(&window_id, target_size.0, target_size.1) {
-                    warn!(name: "surface_resize_failed", window_id = window_id.0,
-                        detail = format!("{error}"));
-                    return;
-                }
+            let Some(backend) = self.backend.as_mut() else { return };
+            if let Err(error) = backend.resize(&window_id, target_size.0, target_size.1) {
+                warn!(name: "surface_resize_failed", window_id = window_id.0,
+                    detail = format!("{error}"));
+                return;
             }
+            self.physical_surface_sizes.insert(window_id.clone(), target_size);
         }
         let render_size = self.render_budget(&window_id, render_width, render_height);
         let render_changed = self.render_surface_sizes.insert(window_id.clone(), render_size)
@@ -1903,6 +1902,7 @@ impl CoreState {
         self.pending_renders.remove(window_id);
         self.coalesced_renders.remove(window_id);
         self.pending_effect_renders.remove(window_id);
+        self.pending_attach_failures.remove(window_id);
         self.last_callback_tick.remove(window_id);
         self.last_buffer_path_event.remove(window_id);
         self.last_reported_visibility.remove(window_id);
@@ -1927,7 +1927,6 @@ impl CoreState {
         if let Some(handle) = self.active_surface_handles.get(id).copied() {
             self.handle_surface_gone(id.clone(), handle);
         }
-        self.submitted_surface_handles.remove(id);
         self.presentation_attempts.remove(id);
         self.failed_presentation_revisions.remove(id);
         self.clear_presentation(id);
@@ -1960,8 +1959,7 @@ impl CoreState {
 
     /// Shared terminal cleanup for a closed window (single entry point from
     /// surface-gone, host close completion and window destruction paths).
-    /// Buffer ownership moves to the close ticket/drain: the last frame's
-    /// fence and the current buffer are released together, exactly once.
+    /// A late SurfaceGone cannot detach a replacement or discard outstanding GPU work.
     pub(crate) fn finish_closed(&mut self, window_id: &WindowId, by: CloseInitiator) {
         self.cancel_drag_for_window(window_id);
         let was_embedded = self.is_embedded(window_id);
@@ -1977,50 +1975,17 @@ impl CoreState {
         }
         self.models.remove(window_id);
         self.host_presentation_revisions.remove(window_id);
-        let active_handle = self.active_surface_handles.remove(window_id);
-        self.submitted_surface_handles.remove(window_id);
+        if let Some(handle) = self.active_surface_handles.get(window_id).copied() {
+            self.detach_target(window_id, handle);
+        }
         self.presentation_attempts.remove(window_id);
         self.failed_presentation_revisions.remove(window_id);
-        let retired_target_pending = self.retired_target_drains.remove(window_id);
         self.metadata_updates.forget(window_id);
         self.toplevels.remove(window_id);
         self.window_to_client.remove(window_id);
         self.window_ui_scales.remove(window_id);
         self.pending_callbacks.remove(window_id);
         self.clear_presentation(window_id);
-        if let Some(ticket) = self.close_tickets.get_mut(window_id) {
-            ticket.surface_gone = true;
-        }
-        let drained_buffers = match (
-            was_embedded && !retired_target_pending && active_handle.is_none(),
-            self.backend.as_mut(),
-        ) {
-            (true, _) => Some(Vec::new()),
-            (false, Some(backend)) => {
-                // The logical window is gone. Its Android SurfaceGone can arrive later (or
-                // not at all); release this generation now, retaining its GPU fence below.
-                if let Some(handle) = active_handle {
-                    backend.detach(window_id, handle);
-                } else {
-                    backend.begin_window_close(window_id);
-                }
-                match backend.poll_window_drain(window_id) {
-                    DrainState::Drained { buffers } => Some(buffers),
-                    DrainState::Pending => None,
-                }
-            }
-            (false, None) => None,
-        };
-        if let Some(buffers) = drained_buffers {
-            release_window_buffers(buffers);
-            if let Some(ticket) = self.close_tickets.get_mut(window_id) {
-                ticket.renderer_drained = true;
-            }
-        } else if let Some(ticket) = self.close_tickets.get_mut(window_id) {
-            ticket.renderer_drained = false;
-        } else if self.backend.is_some() {
-            self.retired_target_drains.insert(window_id.clone());
-        }
         if self.focused.as_ref() == Some(window_id) {
             self.focused = None;
         }
@@ -2038,35 +2003,34 @@ impl CoreState {
         }
     }
 
+    fn detach_target(&mut self, id: &WindowId, handle: host_renderer::SurfaceHandle) -> bool {
+        if !take_surface(&mut self.active_surface_handles, id, handle) {
+            return false;
+        }
+        self.frame_receipts.remove(id);
+        self.unsent_frames.remove(id);
+        if let Some(backend) = self.backend.as_mut() {
+            backend.detach(id, handle);
+            // The renderer joins overlapping generations. Keep the oldest
+            // outstanding deadline, not the time the guest requested close.
+            self.retirements.entry(id.clone()).or_insert_with(|| Retirement::new(Instant::now()));
+        }
+        true
+    }
+
     pub(crate) fn handle_surface_gone(
         &mut self,
         window_id: WindowId,
         handle: host_renderer::SurfaceHandle,
     ) {
-        if self.active_surface_handles.get(&window_id) != Some(&handle) {
-            return;
-        }
-        self.active_surface_handles.remove(&window_id);
-        if let Some(backend) = self.backend.as_mut() {
-            backend.detach(&window_id, handle);
-        }
-        if self.is_embedded(&window_id) {
-            self.retired_target_drains.insert(window_id);
+        if !self.detach_target(&window_id, handle) || self.is_embedded(&window_id) {
             return;
         }
         let Some(model) = self.models.get_mut(&window_id) else {
-            // A late SurfaceGone may outlive the ticket, but not the submitted GPU work.
-            if let Some(ticket) = self.close_tickets.get_mut(&window_id) {
-                ticket.surface_gone = true;
-            } else if self.backend.is_some() {
-                self.retired_target_drains.insert(window_id);
-            }
             return;
         };
         if let Some(WindowEvent::Closed { by }) = model.on_surface_gone() {
             self.finish_closed(&window_id, by);
-        } else if self.backend.is_some() {
-            self.retired_target_drains.insert(window_id);
         }
     }
 
@@ -2085,7 +2049,7 @@ impl CoreState {
     /// User intent only: the client may open a save dialog or refuse the close.
     /// Do not open an escalation ticket or change model/Surface/input state.
     pub(crate) fn request_application_close(&mut self, window_id: WindowId) {
-        if self.close_tickets.contains_key(&window_id) || !self.models.contains_key(&window_id) {
+        if !self.models.get(&window_id).is_some_and(ToplevelModel::accepts_commits) {
             return;
         }
         if let Some(toplevel) = self.toplevels.get(&window_id) {
@@ -2157,227 +2121,40 @@ impl CoreState {
         });
     }
 
-    /// Terminal container acknowledgement. Unexpected loss is recovered by Host;
-    /// unrecoverable/explicit teardown forces the instance without a save request.
-    /// Guest acknowledgements only finish the existing drain ticket.
+    /// A host acknowledgement only completes a pending guest close. Losing
+    /// an endpoint, including during a remount, never stops an application.
     pub(crate) fn handle_close_window(&mut self, window_id: WindowId) {
-        if self.close_tickets.contains_key(&window_id) {
-            let event = self
-                .models
-                .get_mut(&window_id)
-                .filter(|m| !m.surface_ready())
-                .and_then(|m| m.on_container_close_completed());
-            if let Some(WindowEvent::Closed { by }) = event {
-                self.finish_closed(&window_id, by);
-            }
-            return;
+        if let Some(WindowEvent::Closed { by }) = self.models
+            .get_mut(&window_id)
+            .and_then(ToplevelModel::on_container_close_completed)
+        {
+            self.finish_closed(&window_id, by);
         }
-        if is_late_terminal_host_close(
-            self.models.contains_key(&window_id),
-            self.close_tickets.contains_key(&window_id),
-        ) {
-            // Guest close calls back into Kotlin to close the PICO container.
-            // That container callback is asynchronous and may outlive both
-            // the model and its guest drain ticket.  The window is already
-            // terminal; never turn this acknowledgement into a new client-
-            // wide disconnect ticket.
-            self.window_to_client.remove(&window_id);
-            tracing::debug!(
-                name: "close_request_ignored",
-                window_id = window_id.0,
-                reason = "terminal_window",
-            );
-            return;
-        }
-        self.force_stop_application(window_id.clone());
-        let client_id = self.window_to_client.get(&window_id).cloned();
-        let launch_id = self
-            .models
-            .get(&window_id)
-            .and_then(|m| m.launch_id.clone());
-        let now = Instant::now();
-        let grace_ms = 0;
-        let mut complete_now = false;
-        if let Some(model) = self.models.get_mut(&window_id) {
-            let _ = model.close(CloseInitiator::Host);
-            complete_now = !model.surface_ready();
-        }
-        let Some(client_id) = client_id else {
-            // client already gone: nothing to escalate; the container
-            // teardown path completes the model as before
-            if complete_now {
-                if let Some(model) = self.models.get_mut(&window_id) {
-                    if let Some(WindowEvent::Closed { by }) = model.on_container_close_completed() {
-                        self.finish_closed(&window_id, by);
-                    }
-                }
-            }
-            return;
-        };
-        let mut ticket = CloseTicket::new(
-            CloseInitiator::Host,
-            client_id,
-            launch_id.clone(),
-            now,
-            Some(grace_ms),
-        );
-        info!(
-            name: "close_requested",
-            window_id = window_id.0,
-            initiator = "host",
-            grace_ms = grace_ms,
-            launch_id = launch_id,
-        );
-        if complete_now {
-            // surface never attached (or already gone): the renderer holds
-            // nothing for this window
-            ticket.surface_gone = true;
-            ticket.renderer_drained = true;
-            if let Some(model) = self.models.get_mut(&window_id) {
-                if let Some(WindowEvent::Closed { by }) = model.on_container_close_completed() {
-                    self.finish_closed(&window_id, by);
-                }
-            }
-        }
-        let cascade_id = window_id.clone();
-        self.close_tickets.insert(window_id, ticket);
-        // dialog/parent semantics: children close with their parent
-        self.cascade_close_children(&cascade_id);
     }
 
-    /// Close-ticket sweep: polls renderer drains (non-blocking), advances
-    /// the escalation ladder, applies disconnect/TERM actions and forgets
-    /// completed tickets. Runs on the pacing timer.
-    fn sweep_close_tickets(&mut self) {
-        self.sweep_force_stops();
+    fn sweep_retirements(&mut self) {
+        let Some(backend) = self.backend.as_mut() else { return };
+        let timeout = Duration::from_millis(self.config.renderer_drain_timeout_ms);
         let now = Instant::now();
-        let process_grace = Duration::from_millis(self.config.close_process_grace_ms);
-        let drain_timeout = Duration::from_millis(self.config.renderer_drain_timeout_ms);
-
-        let mut actions: Vec<(WindowId, TicketAction)> = Vec::new();
-        let mut complete: Vec<WindowId> = Vec::new();
-        for (id, ticket) in &mut self.close_tickets {
-            let drained = match self.backend.as_mut() {
-                Some(b) => match b.poll_window_drain(id) {
-                    DrainState::Pending => false,
-                    DrainState::Drained { buffers } => {
-                        release_window_buffers(buffers);
-                        true
+        self.retirements.retain(|id, retirement| {
+            let drained = match backend.poll_window_drain(id) {
+                DrainState::Pending => false,
+                DrainState::Drained { buffers } => {
+                    // Smithay owns the current surface buffer. Only release
+                    // distinct, live leftovers returned by the renderer.
+                    for (index, buffer) in buffers.iter().enumerate() {
+                        if buffer.is_alive() && !buffers[..index].contains(buffer) {
+                            buffer.release();
+                        }
                     }
-                },
-                None => true,
+                    true
+                }
             };
-
-            if !ticket.client_converged {
-                // Err(InvalidId) = the client is gone (wayland-backend
-                // invalidates the id on disconnect)
-                let alive = self
-                    .dh
-                    .backend_handle()
-                    .get_client_data(ticket.client_id.clone())
-                    .is_ok();
-                if !alive {
-                    ticket.client_converged = true;
-                }
-            }
-            if drained {
-                ticket.renderer_drained = true;
-            } else if !ticket.renderer_drained
-                && now.duration_since(ticket.requested_at) >= drain_timeout
-            {
-                warn!(
-                    name: "renderer_drain_timeout",
-                    window_id = id.0,
-                    launch_id = ticket.launch_id,
-                );
-                // Explicit drain timeout: retire this fence, never a newer active target's fence.
-                if let Some(backend) = self.backend.as_mut() {
-                    backend.forget_window(id);
-                }
-                ticket.renderer_drained = true;
-                match ticket.escalation_stage() {
-                    EscalationStage::None => {
-                        ticket.timer.stage = EscalationStage::ClientDisconnected;
-                        ticket.timer.process_deadline = Some(now + process_grace);
-                        actions.push((id.clone(), TicketAction::KillClient));
-                    }
-                    EscalationStage::ClientDisconnected => {
-                        ticket.timer.stage = EscalationStage::TermSent;
-                        ticket.timer.process_deadline = Some(now + process_grace);
-                        actions.push((id.clone(), TicketAction::TermLaunch));
-                    }
-                    EscalationStage::TermSent => {
-                        ticket.timer.stage = EscalationStage::KillSent;
-                        complete.push(id.clone());
-                    }
-                    EscalationStage::KillSent => {}
-                }
-            }
-            if !ticket.client_converged {
-                match ticket.tick(now, self.config.close_process_grace_ms) {
-                    TicketAction::KillClient => {
-                        actions.push((id.clone(), TicketAction::KillClient));
-                    }
-                    TicketAction::TermLaunch => {
-                        actions.push((id.clone(), TicketAction::TermLaunch));
-                    }
-                    TicketAction::None => {}
-                }
-            }
-            if ticket.escalation_stage() == EscalationStage::KillSent || ticket.is_complete() {
-                complete.push(id.clone());
-            }
-        }
-
-        for (id, action) in actions {
-            let Some(ticket) = self.close_tickets.get(&id) else {
-                continue;
-            };
-            match action {
-                TicketAction::KillClient => {
-                    info!(
-                        name: "close_escalated",
-                        window_id = id.0,
-                        launch_id = ticket.launch_id,
-                        stage = "client_disconnect",
-                    );
-                    self.dh
-                        .backend_handle()
-                        .kill_client(ticket.client_id.clone(), DisconnectReason::ConnectionClosed);
-                }
-                TicketAction::TermLaunch => {
-                    info!(
-                        name: "close_escalated",
-                        window_id = id.0,
-                        launch_id = ticket.launch_id,
-                        stage = "term_sent",
-                    );
-                    self.callbacks.on_close_escalated(
-                        id.0.clone(),
-                        ticket.launch_id.clone(),
-                        "term_sent".to_string(),
-                    );
-                }
-                TicketAction::None => {}
-            }
-        }
-
-        for id in complete {
-            let Some(ticket) = self.close_tickets.remove(&id) else {
-                continue;
-            };
-            if !ticket.renderer_drained {
-                if let Some(backend) = self.backend.as_mut() {
-                    backend.forget_window(&id);
-                }
-            }
-            info!(
-                name: "close_ticket_closed",
-                window_id = id.0,
-                initiator = format!("{:?}", ticket.initiator),
-                elapsed_ms = now.duration_since(ticket.requested_at).as_millis(),
-            );
-        }
+            retirement.pending(now, timeout, drained, |elapsed| {
+                warn!(name: "renderer_drain_timeout", window_id = id.0,
+                    elapsed_ms = elapsed.as_millis(), result = "pending");
+            })
+        });
     }
 
     pub(crate) fn handle_readback(&mut self, window_id: WindowId) {
@@ -2624,7 +2401,7 @@ impl CoreState {
         }
     }
 
-    /// Pacing timer: close-ticket sweep + frame callback permissions.
+    /// Pacing timer: endpoint retirement, receipts and frame callback permissions.
     pub(crate) fn drive_timer(&mut self, tick: Instant) {
         self.drive_drag();
         self.current_callback_tick = Some(tick);
@@ -2633,9 +2410,9 @@ impl CoreState {
         for window in self.metadata_updates.due(tick) {
             self.publish_window_metadata(&window);
         }
-        // close tickets first: escalation deadlines are wall-clock facts and
-        // must advance even when no client data is inbound
-        self.sweep_close_tickets();
+        self.sweep_force_stops();
+        self.sweep_retirements();
+        self.retry_host_receipts();
         self.settle_resizes();
         self.reconcile_presentations();
         // Hidden targets retain the newest state until visible; detached

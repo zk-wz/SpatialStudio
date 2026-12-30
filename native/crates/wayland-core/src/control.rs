@@ -4,7 +4,7 @@ use jni::objects::JObject;
 use jni::refs::Global;
 use runtime_ipc::WindowId;
 
-use crate::input::InputEvent;
+use crate::input::{InputEvent, PointerAxisSource};
 use host_renderer::SurfaceHandle;
 
 #[derive(Debug)]
@@ -108,13 +108,30 @@ pub enum ControlMsg {
         token: u64,
         reply: std::sync::mpsc::SyncSender<bool>,
     },
-    /// Host closed the container (PICO close button / close API): enter the
-    /// close state machine; the subsequent SurfaceGone completes it.
+    /// The Main-thread presentation accepted or rejected an exact swap.
+    FramePresented {
+        window_id: WindowId,
+        handle: u64,
+        serial: u64,
+        accepted: bool,
+    },
+    /// Terminal guest-close acknowledgement, not permission to stop a client.
     CloseWindow {
         window_id: WindowId,
     },
     /// Input event from the Android pipeline.
-    Input(InputEvent),
+    Input {
+        window_id: WindowId,
+        time_ms: u32,
+        event: InputEvent,
+    },
+    /// One routed sample, one queue entry, separate motion and axis frames.
+    PointerAt {
+        window_id: WindowId,
+        time_ms: u32,
+        motion: Option<(f64, f64)>,
+        axis: Option<(f64, f64, PointerAxisSource)>,
+    },
     /// Version 1 in-app Host DnD routing; MIME negotiation/data remain in Wayland.
     DragEvent {
         drag_id: String,

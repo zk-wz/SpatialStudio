@@ -58,6 +58,12 @@ interface LinuxSurfaceSink {
     /** Explicit instance termination; must not send a normal close/save request. */
     fun forceStopApplication(windowId: WindowId) {}
 
+    /** Resolve the motion target and end its frame, then send any scroll in a second frame. */
+    fun onPointerAt(
+        windowId: WindowId, x: Float, y: Float, timeMs: Long,
+        vertical: Float = 0f, horizontal: Float = 0f, source: PointerAxisSource? = null,
+    )
+
     /** Absolute pointer motion in the current window's logical coordinates. */
     fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long)
 

@@ -1,5 +1,43 @@
 //! Distinguish a committed resize response from an autonomous geometry change.
 
+use std::collections::HashMap;
+
+use super::{ToplevelModel, WindowId};
+
+pub struct GeometryCommit<G> {
+    pub previous: Option<G>,
+    pub resize_response: bool,
+    pub resize_applied: bool,
+}
+
+impl ToplevelModel {
+    /// The stored geometry and serial must describe the same commit, even
+    /// when the buffer is retained for a later reveal without a new frame.
+    pub fn commit_geometry<G: Copy + PartialEq>(
+        &self,
+        geometries: &mut HashMap<WindowId, G>,
+        feedback: Option<&mut ResizeFeedback>,
+        geometry: G,
+        serial: Option<u32>,
+    ) -> GeometryCommit<G> {
+        let previous = geometries.get(&self.window_id).copied();
+        if previous != Some(geometry) {
+            geometries.insert(self.window_id.clone(), geometry);
+        }
+        let mut resize_applied = false;
+        let resize_response = feedback.is_some_and(|state| {
+            let response = state.committed_response(serial);
+            resize_applied = response && !state.awaiting_reply();
+            response
+        });
+        GeometryCommit {
+            previous,
+            resize_response,
+            resize_applied,
+        }
+    }
+}
+
 /// A time-based resize debounce cannot identify delayed configure responses.
 /// The reply must be applied by a surface commit, not just an ack.
 /// A static client can keep its buffer when applying a configure.
@@ -44,6 +82,53 @@ impl ResizeFeedback {
 #[cfg(test)]
 mod tests {
     use super::ResizeFeedback;
+
+    #[test]
+    fn hidden_commit_applies_final_serial_and_preserves_geometry_for_reveal() {
+        use crate::{client_geometry_resize, ToplevelModel, VisibilityLevel, WindowId};
+        let id = WindowId("editor".into());
+        let mut role = ToplevelModel::new(id.clone(), "editor".into(), None, None, 1);
+        role.request_presentation();
+        role.on_surface_ready();
+        role.on_configure_acked();
+        role.on_buffer_committed();
+        role.mark_presented();
+        role.set_visibility(VisibilityLevel::Hidden);
+        assert!(role.accepts_commits());
+        let mut geometry = std::collections::HashMap::from([(id.clone(), ((0, 0), (800, 600)))]);
+        let mut feedback = ResizeFeedback::default();
+        feedback.configured(17);
+        let size = (992, 696);
+        let response =
+            role.commit_geometry(&mut geometry, Some(&mut feedback), ((8, 9), size), Some(17));
+        assert!(response.resize_applied);
+        assert!(!feedback.awaiting_reply());
+        let requested = Some((1000, 700));
+        assert_eq!(
+            client_geometry_resize(
+                response.previous.map(|r| r.1),
+                size,
+                requested,
+                response.resize_response
+            ),
+            None
+        );
+
+        // A new autonomous size under the same serial must not be swallowed.
+        let next = ((10, 12), (900, 720));
+        let commit = role.commit_geometry(&mut geometry, Some(&mut feedback), next, Some(17));
+        assert_eq!(
+            client_geometry_resize(
+                commit.previous.map(|r| r.1),
+                next.1,
+                requested,
+                commit.resize_response
+            ),
+            Some((size, next.1))
+        );
+        role.set_visibility(VisibilityLevel::Visible);
+        assert_eq!(geometry[&id], next);
+    }
 
     #[test]
     fn delayed_reply_is_not_an_autonomous_resize() {

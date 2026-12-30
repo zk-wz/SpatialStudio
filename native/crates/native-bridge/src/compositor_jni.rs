@@ -7,7 +7,7 @@
 //! the listener (Kotlin marshals to the main thread itself).
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use crate::with_caller_env;
 use jni::ids::JMethodID;
@@ -18,18 +18,19 @@ use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jstring};
 use jni::{jni_sig, jni_str, Env, EnvUnowned, JValue, JavaVM};
 use runtime_ipc::WindowId;
 use serde_json::json;
-use wayland_core::{CompositorCallbacks, CompositorConfig, ControlMsg, InputEvent};
+use wayland_core::{CompositorCallbacks, CompositorConfig, CompositorSlot, ControlMsg, InputEvent, PointerAxisSource};
 
 use host_renderer::SurfaceHandle;
 
-static COMPOSITOR: OnceLock<Mutex<Option<wayland_core::CompositorHandle>>> = OnceLock::new();
+type Slot = CompositorSlot<wayland_core::CompositorHandle>;
+static COMPOSITOR: Mutex<Slot> = Mutex::new(CompositorSlot::Vacant);
+static LIFECYCLE_CHANGED: Condvar = Condvar::new();
 static STOP_TOKEN_SERIAL: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_STOP_TOKEN: AtomicU64 = AtomicU64::new(0);
 static COMPOSITOR_GENERATION: AtomicU64 = AtomicU64::new(1);
-static SURFACE_HANDLE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-fn compositor_lock() -> &'static Mutex<Option<wayland_core::CompositorHandle>> {
-    COMPOSITOR.get_or_init(|| Mutex::new(None))
+fn compositor_lock() -> &'static Mutex<Slot> {
+    &COMPOSITOR
 }
 
 /// Reuse the compositor thread's attachment until it exits. Each upcall gets
@@ -38,10 +39,26 @@ fn with_env<T>(f: impl FnOnce(&mut Env) -> jni::errors::Result<T>) -> jni::error
     JavaVM::singleton()?.attach_current_thread(f)
 }
 
+/// No Java caller is waiting on this native thread to catch a listener
+/// exception. Clear it before attempting any subsequent receipt.
+fn post_receipt<T: Default>(f: impl FnOnce(&mut Env) -> jni::errors::Result<T>) -> T {
+    with_env(|env| {
+        let result = f(env);
+        if result.is_err() && env.exception_check() {
+            env.exception_clear();
+        }
+        result
+    }).unwrap_or_else(|error| {
+        tracing::warn!(name: "window_receipt_failed", detail = %error);
+        T::default()
+    })
+}
+
 /// The global reference keeps the listener and its cached method IDs live.
 struct JniCompositorCallbacks {
     listener: Global<JObject<'static>>,
     on_window_request: JMethodID,
+    on_window_surface_attach_failed: JMethodID,
     on_window_frame_submitted: JMethodID,
     on_window_resize_request: JMethodID,
     on_window_close: JMethodID,
@@ -78,8 +95,8 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         max_height: i32,
         presentation_revision: u32,
         preparing: bool,
-    ) -> bool {
-        with_env(|env| {
+    ) -> Option<bool> {
+        post_receipt(|env| {
             let wid = env.new_string(window_id)?;
             let aid = env.new_string(app_id)?;
             let wid_obj: JObject = wid.into();
@@ -107,36 +124,61 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 JValue::Int(presentation_revision as i32).as_jni(),
                 JValue::Bool(preparing).as_jni(),
             ];
+            // SAFETY: load() verifies the listener's request signature. Int
+            // separates queue rejection from an accepted dynamic raster.
             unsafe {
                 env.call_method_unchecked(
                     &self.listener,
                     self.on_window_request,
-                    ReturnType::Primitive(Primitive::Boolean),
+                    ReturnType::Primitive(Primitive::Int),
                     &args,
                 )
-                .and_then(|value| value.z())
+                .and_then(|value| value.i())
+                .map(|policy| match policy {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                })
             }
         })
-        .unwrap_or_else(|error| {
-            tracing::warn!(name: "window_request_failed", detail = %error);
-            false
+    }
+
+    fn on_window_surface_attach_failed(&self, window_id: &str, handle: u64, revision: u32) -> bool {
+        post_receipt(|env| {
+            let wid = env.new_string(window_id)?;
+            let args = [
+                JValue::Object(&wid).as_jni(),
+                JValue::Long(handle as i64).as_jni(),
+                JValue::Int(revision as i32).as_jni(),
+            ];
+            // SAFETY: the cached method is (String, long, int) -> boolean.
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_surface_attach_failed,
+                    ReturnType::Primitive(Primitive::Boolean),
+                    &args,
+                )?.z()
+            }
         })
     }
 
     fn on_window_frame_submitted(
         &self,
-        window_id: String,
+        window_id: &str,
         handle: u64,
         revision: u32,
+        serial: u64,
         content_rect: [i32; 4],
         render_rect: [i32; 4],
-    ) {
-        let _ = with_env(|env| {
+    ) -> bool {
+        post_receipt(|env| {
             let wid: JObject = env.new_string(window_id)?.into();
             let args = [
                 JValue::Object(&wid).as_jni(),
                 JValue::Long(handle as i64).as_jni(),
                 JValue::Int(revision as i32).as_jni(),
+                JValue::Long(serial as i64).as_jni(),
                 JValue::Int(content_rect[0]).as_jni(),
                 JValue::Int(content_rect[1]).as_jni(),
                 JValue::Int(content_rect[2]).as_jni(),
@@ -146,16 +188,17 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 JValue::Int(render_rect[2]).as_jni(),
                 JValue::Int(render_rect[3]).as_jni(),
             ];
+            // SAFETY: matches the checked String, handle, revision, serial
+            // and two four-int rects in load(). The boolean acknowledges post only.
             unsafe {
                 env.call_method_unchecked(
                     &self.listener,
                     self.on_window_frame_submitted,
-                    ReturnType::Primitive(Primitive::Void),
+                    ReturnType::Primitive(Primitive::Boolean),
                     &args,
-                )
-                .map(|_| ())
+                )?.z()
             }
-        });
+        })
     }
 
     fn on_window_resize_request(
@@ -224,21 +267,21 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         });
     }
 
-    fn on_window_close(&self, window_id: String) {
-        let _ = with_env(|env| {
+    fn on_window_close(&self, window_id: String) -> bool {
+        post_receipt(|env| {
             let wid = env.new_string(window_id)?;
             let wid_obj: JObject = wid.into();
             let args = [JValue::Object(&wid_obj).as_jni()];
+            // SAFETY: load() checks (String) -> boolean on this listener.
             unsafe {
                 env.call_method_unchecked(
                     &self.listener,
                     self.on_window_close,
-                    ReturnType::Primitive(Primitive::Void),
+                    ReturnType::Primitive(Primitive::Boolean),
                     &args,
-                )
-                .map(|_| ())
+                )?.z()
             }
-        });
+        })
     }
 
     fn on_close_escalated(&self, window_id: String, launch_id: Option<String>, stage: String) {
@@ -558,7 +601,7 @@ impl JniCompositorCallbacks {
                 .get_method_id(
                     class,
                     jni_str!("onWindowRequest"),
-                    jni_sig!("(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIIIIIIZ)Z"),
+                    jni_sig!("(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIIIIIIZ)I"),
                 )
                 .map_err(missing)?,
             on_window_resize_request: env
@@ -569,7 +612,7 @@ impl JniCompositorCallbacks {
                 )
                 .map_err(missing)?,
             on_window_close: env
-                .get_method_id(class, jni_str!("onWindowClose"), jni_sig!("(Ljava/lang/String;)V"))
+                .get_method_id(class, jni_str!("onWindowClose"), jni_sig!("(Ljava/lang/String;)Z"))
                 .map_err(missing)?,
             on_close_escalated: env
                 .get_method_id(
@@ -629,11 +672,18 @@ impl JniCompositorCallbacks {
                     jni_sig!("(Ljava/lang/String;I)V"),
                 )
                 .map_err(|_| "minimize listener missing")?,
+            on_window_surface_attach_failed: env
+                .get_method_id(
+                    class,
+                    jni_str!("onWindowSurfaceAttachFailed"),
+                    jni_sig!("(Ljava/lang/String;JI)Z"),
+                )
+                .map_err(|_| "surface failure listener missing")?,
             on_window_frame_submitted: env
                 .get_method_id(
                     class,
                     jni_str!("onWindowFrameSubmitted"),
-                    jni_sig!("(Ljava/lang/String;JIIIIIIIII)V"),
+                    jni_sig!("(Ljava/lang/String;JIJIIIIIIII)Z"),
                 )
                 .map_err(|_| "frame listener missing")?,
             on_window_presentation_changed: env
@@ -706,14 +756,44 @@ fn start(env: &mut Env, config_json: &JString, listener: JObject) -> Result<(), 
     if ACTIVE_STOP_TOKEN.load(Ordering::SeqCst) != 0 {
         return Err("session stop in progress".into());
     }
-    if lock.is_some() {
-        return Err("compositor already running".into());
+    if !lock.reserve_start() {
+        return Err("compositor already running or changing state".into());
     }
+    drop(lock);
     tracing::info!(name: "native_start_progress", step = "spawn");
-    let handle = wayland_core::start(config, vm, callbacks).map_err(|e| e.to_string())?;
+    let started = wayland_core::start(config, vm, callbacks);
+    let mut lock = compositor_lock().lock().unwrap();
+    let result = match started {
+        Ok(handle) => {
+            COMPOSITOR_GENERATION.fetch_add(1, Ordering::SeqCst);
+            *lock = CompositorSlot::Running(handle);
+            Ok(())
+        }
+        Err(error) => {
+            *lock = CompositorSlot::Vacant;
+            Err(error.to_string())
+        }
+    };
+    LIFECYCLE_CHANGED.notify_all();
+    result
+}
+
+fn stop_compositor(mut lock: MutexGuard<'_, Slot>) {
+    // Only IO lifecycle callers wait. Surface/input lookups see no owner
+    // during either transition and never wait behind EGL shutdown.
+    while matches!(*lock, CompositorSlot::Starting) {
+        lock = LIFECYCLE_CHANGED.wait(lock).unwrap();
+    }
+    if matches!(*lock, CompositorSlot::Stopping) {
+        drop(LIFECYCLE_CHANGED.wait_while(lock, |slot| matches!(slot, CompositorSlot::Stopping)).unwrap());
+        return;
+    }
+    let Some(handle) = lock.take_for_stop() else { return };
     COMPOSITOR_GENERATION.fetch_add(1, Ordering::SeqCst);
-    *lock = Some(handle);
-    Ok(())
+    drop(lock);
+    handle.stop();
+    *compositor_lock().lock().unwrap() = CompositorSlot::Vacant;
+    LIFECYCLE_CHANGED.notify_all();
 }
 
 /// nativeStop(): stops and joins the compositor thread.
@@ -722,12 +802,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     _env: EnvUnowned,
     _this: JObject,
 ) {
-    tracing::info!(name: "native_start_progress", step = "lock");
-    let mut lock = compositor_lock().lock().unwrap();
-    if let Some(handle) = lock.take() {
-        COMPOSITOR_GENERATION.fetch_add(1, Ordering::SeqCst);
-        handle.stop();
-    }
+    stop_compositor(compositor_lock().lock().unwrap());
 }
 
 /// >0 is an owned stop permit; -1 means live shell roles; 0 means unknown/busy.
@@ -756,6 +831,10 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
             fail();
             return 0;
         };
+        if lock.changing() {
+            fail();
+            return 0;
+        }
         let Some(compositor) = lock.as_ref() else {
             return token as jlong;
         };
@@ -796,16 +875,13 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         return false;
     }
     let token = token as u64;
-    let mut lock = compositor_lock().lock().unwrap();
+    let lock = compositor_lock().lock().unwrap();
     if ACTIVE_STOP_TOKEN.load(Ordering::SeqCst) != token {
         return false;
     }
     if stopped {
-        if let Some(handle) = lock.take() {
-            COMPOSITOR_GENERATION.fetch_add(1, Ordering::SeqCst);
-            handle.stop();
-        }
         ACTIVE_STOP_TOKEN.store(0, Ordering::SeqCst);
+        stop_compositor(lock);
         return true;
     }
     let sender = lock.as_ref().map(|c| c.control_sender());
@@ -840,6 +916,9 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         let Ok(lock) = compositor_lock().try_lock() else {
             return -1;
         };
+        if lock.changing() {
+            return -1;
+        }
         let Some(compositor) = lock.as_ref() else {
             return 0;
         };
@@ -880,23 +959,40 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }) else {
         return 0;
     };
-    let handle = SurfaceHandle(SURFACE_HANDLE_COUNTER.fetch_add(1, Ordering::Relaxed));
     let lock = compositor_lock().lock().unwrap();
-    if let Some(compositor) = lock.as_ref() {
+    let Some(compositor) = lock.as_ref() else { return 0 };
+    wayland_core::enqueue_surface(|handle| {
         compositor.send(ControlMsg::SurfaceReady {
             window_id,
             surface,
-            handle,
+            handle: SurfaceHandle(handle),
             width,
             height,
             content_corner_radius,
             presentation_revision: presentation_revision as u32,
             render_width,
             render_height,
+        })
+    }) as jlong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeFramePresented(
+    env: EnvUnowned,
+    _this: JObject,
+    window_id: JString,
+    handle: jlong,
+    serial: jlong,
+    accepted: jboolean,
+) {
+    let Some(window_id) = parse_window_id(env, &window_id) else { return };
+    if let Some(compositor) = compositor_lock().lock().unwrap().as_ref() {
+        compositor.send(ControlMsg::FramePresented {
+            window_id,
+            handle: handle as u64,
+            serial: serial as u64,
+            accepted,
         });
-        handle.0 as jlong
-    } else {
-        0
     }
 }
 
@@ -1196,6 +1292,32 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
+fn axis_source(source: jint) -> PointerAxisSource {
+    if source == 1 { PointerAxisSource::Finger } else { PointerAxisSource::Wheel }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativePointerAt(
+    env: EnvUnowned,
+    _this: JObject,
+    window_id: JString,
+    time_ms: jint,
+    motion: jboolean,
+    x: jdouble,
+    y: jdouble,
+    vertical: jdouble,
+    horizontal: jdouble,
+    source: jint,
+) {
+    let Some(window_id) = parse_window_id(env, &window_id) else { return; };
+    send_input(ControlMsg::PointerAt {
+        window_id,
+        time_ms: time_ms as u32,
+        motion: motion.then_some((x, y)),
+        axis: (source != -1).then(|| (vertical, horizontal, axis_source(source))),
+    });
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativePointerMotion(
     env: EnvUnowned,
@@ -1208,11 +1330,10 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let Some(window_id) = parse_window_id(env, &window_id) else {
         return;
     };
-    send_input(InputEvent::PointerMotion {
+    send_input(ControlMsg::Input {
         window_id,
-        x,
-        y,
         time_ms: time_ms as u32,
+        event: InputEvent::PointerMotion { x, y },
     });
 }
 
@@ -1228,11 +1349,10 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let Some(window_id) = parse_window_id(env, &window_id) else {
         return;
     };
-    send_input(InputEvent::PointerButton {
+    send_input(ControlMsg::Input {
         window_id,
-        button: button as u32,
-        pressed,
         time_ms: time_ms as u32,
+        event: InputEvent::PointerButton { button: button as u32, pressed },
     });
 }
 
@@ -1269,7 +1389,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
 }
 
 /// nativeCloseWindow(windowId: String)
-/// Host-side container close observed (PICO button or close API).
+/// Terminal container receipt; never permission to force-stop the client.
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeCloseWindow(
     env: EnvUnowned,
@@ -1322,16 +1442,10 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let Some(window_id) = parse_window_id(env, &window_id) else {
         return;
     };
-    send_input(InputEvent::PointerAxis {
+    send_input(ControlMsg::Input {
         window_id,
-        vertical,
-        horizontal,
-        source: if source == 1 {
-            wayland_core::PointerAxisSource::Finger
-        } else {
-            wayland_core::PointerAxisSource::Wheel
-        },
         time_ms: time_ms as u32,
+        event: InputEvent::PointerAxis { vertical, horizontal, source: axis_source(source) },
     });
 }
 
@@ -1345,9 +1459,10 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let Some(window_id) = parse_window_id(env, &window_id) else {
         return;
     };
-    send_input(InputEvent::PointerFrame {
+    send_input(ControlMsg::Input {
         window_id,
         time_ms: time_ms as u32,
+        event: InputEvent::PointerFrame,
     });
 }
 
@@ -1363,11 +1478,10 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let Some(window_id) = parse_window_id(env, &window_id) else {
         return;
     };
-    send_input(InputEvent::Key {
+    send_input(ControlMsg::Input {
         window_id,
-        scan_code,
-        pressed,
         time_ms: time_ms as u32,
+        event: InputEvent::Key { scan_code, pressed },
     });
 }
 
@@ -1607,10 +1721,10 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
-fn send_input(event: InputEvent) {
+fn send_input(event: ControlMsg) {
     let lock = compositor_lock().lock().unwrap();
     if let Some(compositor) = lock.as_ref() {
-        compositor.send(ControlMsg::Input(event));
+        compositor.send(event);
     }
 }
 
@@ -1675,18 +1789,15 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         #[cfg(unix)]
         let payload = match dest_path.try_to_string(env) {
             Ok(dest) => {
-                let cancel = std::sync::atomic::AtomicBool::new(false);
-                let mut progress = |_written: u64, _total: u64, _entry: &str| {};
                 // SAFETY: the caller keeps the borrowed asset fd open for this call.
-                let stats = unsafe {
-                    rootfs_extract::extract_fd(
-                        fd,
-                        std::path::Path::new(&dest),
-                        None,
-                        &mut progress,
-                        &cancel,
-                    )
-                };
+                let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+                let stats = rootfs_extract::extract_fd(
+                    borrowed,
+                    0,
+                    std::path::Path::new(&dest),
+                    None,
+                    &mut |_| Ok(()),
+                );
                 match stats {
                     Ok(s) => json!({
                         "ok": true,

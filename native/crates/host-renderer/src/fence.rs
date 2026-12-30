@@ -10,7 +10,7 @@
 //!
 //! Direct import may rely on implicit fences. A separate Vulkan transfer
 //! must instead defer sampling until its own fence signals if EGL cannot wait.
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::egl::ffi;
@@ -78,17 +78,18 @@ pub fn acquire_wait(
             export_ok: false,
         };
     }
-    wait_native_fd(display, exp.fd)
+    // SAFETY: EXPORT_SYNC_FILE returned a fresh sync_file descriptor.
+    wait_native_fd(display, unsafe { OwnedFd::from_raw_fd(exp.fd) })
 }
 
 /// Consume an exported sync_file, including on EGL import failure.
-pub(crate) fn wait_native_fd(display: ffi::egl::types::EGLDisplay, fd: i32) -> DmabufAcquire {
-
-    // Attribute list: [EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence_fd, EGL_NONE].
-    // The sync object takes ownership of the fence fd on success.
+pub(crate) fn wait_native_fd(display: ffi::egl::types::EGLDisplay, fd: OwnedFd) -> DmabufAcquire {
+    // EGL_ANDROID_native_fence_sync issue 2: passing the fd transfers
+    // ownership, not just creating a valid sync. It may already be reused
+    // by another thread when eglCreateSyncKHR reports failure.
     let attribs: [ffi::egl::types::EGLint; 3] = [
         ffi::egl::SYNC_NATIVE_FENCE_FD_ANDROID as ffi::egl::types::EGLint,
-        fd,
+        fd.into_raw_fd(),
         ffi::egl::NONE as ffi::egl::types::EGLint,
     ];
     // SAFETY: display handle from the loaded system libEGL; attribs is a
@@ -102,8 +103,6 @@ pub(crate) fn wait_native_fd(display: ffi::egl::types::EGLDisplay, fd: i32) -> D
     };
     if sync.is_null() {
         debug!(name: "dmabuf_acquire", result = "create_sync_failed");
-        // SAFETY: fence fd was not consumed by the failed sync creation.
-        unsafe { libc::close(fd) };
         return DmabufAcquire {
             mode: AcquireMode::KernelImplicit,
             export_ok: false,

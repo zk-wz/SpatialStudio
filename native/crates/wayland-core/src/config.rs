@@ -24,12 +24,8 @@ pub struct CompositorConfig {
     /// Fixed frame on each side. Scale the outer startup budget before subtracting it.
     #[serde(default)]
     pub initial_window_transparent_edge_px: i32,
-    /// After a client disconnect, grace before the supervisor TERM/KILLs the
-    /// associated launch (guest-init handles its own TERM->KILL ladder).
-    #[serde(default = "default_close_process_grace_ms")]
-    pub close_process_grace_ms: u64,
-    /// How long the compositor polls the closing window's last-frame fence
-    /// before escalating (non-blocking polls on the pacing tick).
+    /// Report an overdue fence once. It remains pending until the renderer
+    /// observes completion, regardless of the client's lifetime.
     #[serde(default = "default_renderer_drain_timeout_ms")]
     pub renderer_drain_timeout_ms: u64,
     /// Session id (`s-…`) of the owning spatial session, recorded on every
@@ -44,10 +40,6 @@ pub struct CompositorConfig {
     /// Visible matches Focused (16 ms); Hidden windows hold callbacks.
     #[serde(default = "default_visible_pace_ms")]
     pub visible_pace_ms: u64,
-}
-
-pub fn default_close_process_grace_ms() -> u64 {
-    1500
 }
 
 pub fn default_renderer_drain_timeout_ms() -> u64 {

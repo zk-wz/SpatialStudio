@@ -35,13 +35,12 @@ use smithay::wayland::text_input::{TextInputActivation, TextInputSeat};
 
 use tracing::{info, warn};
 use window_model::{
-    client_geometry_resize, CloseInitiator, RateVerdict, ToplevelModel, WindowEvent,
+    client_geometry_resize, CloseInitiator, GuestClose, RateVerdict, ToplevelModel, WindowEvent,
 };
 
 use host_renderer::RenderBackend as _;
 
 use super::state::{ClientState, CoreState};
-use crate::close::CloseTicket;
 
 // ---------------------------------------------------------------------------
 // compositor handler
@@ -122,16 +121,9 @@ impl CompositorHandler for CoreState {
                 (damaged, std::mem::take(&mut attrs.frame_callbacks))
             })
         };
-        // closing windows: never render new content. Buffer lifecycle is
-        // smithay's (update_buffer above already ran); only the frame
-        // callbacks converge right away so the client event loop keeps
-        // processing the close.
-        let closing = self
-            .models
-            .get(&window_id)
-            .map(|m| matches!(m.lifecycle(), window_model::Lifecycle::Closing { .. }))
-            .unwrap_or(false);
-        if closing {
+        // Smithay owns the buffers; a rejected or closing role only takes
+        // part in protocol cleanup, even if it acknowledged its configure.
+        if !self.models.get(&window_id).is_some_and(ToplevelModel::accepts_commits) {
             for cb in take_update().1 {
                 cb.done(self.now_ms());
             }
@@ -168,17 +160,6 @@ impl CompositorHandler for CoreState {
         };
 
         let (damage_nonempty, frame_callbacks) = take_update();
-        // Hidden windows hold frame callbacks until visible again.
-        let hidden = self.callback_pace(&window_id).is_none();
-        if hidden && self.models.get(&window_id).is_some_and(|m| m.presented())
-            && !self.is_embedded(&window_id)
-        {
-            if is_toplevel && has_buffer {
-                self.pace_hidden_dmabuf(&window_id, surface);
-            }
-            self.queue_frame_callbacks(window_id, frame_callbacks);
-            return;
-        }
         self.update_surface_output(surface, has_buffer, Some(&window_id));
         // The initial empty commit has published parent/metadata. Prepare only
         // independent windows now; embedded dialogs never get a loading container.
@@ -201,9 +182,7 @@ impl CompositorHandler for CoreState {
                     self.config.initial_window_transparent_edge_px,
                 );
                 let model = &self.models[&window_id];
-                self.host_presentation_revisions
-                    .insert(window_id.clone(), model.presentation_revision);
-                self.callbacks.on_window_request(
+                let queued = self.callbacks.on_window_request(
                     window_id.0.clone(),
                     model.app_id.clone(),
                     model.pid,
@@ -218,6 +197,12 @@ impl CompositorHandler for CoreState {
                     model.presentation_revision,
                     true,
                 );
+                if queued.is_none() {
+                    self.queue_frame_callbacks(window_id, frame_callbacks);
+                    return;
+                }
+                self.host_presentation_revisions
+                    .insert(window_id.clone(), model.presentation_revision);
                 self.publish_window_metadata(&window_id);
                 info!(name: "window_loading_requested", window_id = window_id.0);
             }
@@ -256,15 +241,15 @@ impl CompositorHandler for CoreState {
                             .map(|configure| u32::from(configure.serial)),
                     )
                 });
-            let previous_geometry = self.window_geometries.get(&window_id).copied();
-            if previous_geometry != Some(geometry) {
-                self.window_geometries.insert(window_id.clone(), geometry);
-            }
-            let resize_response = self.resize_feedback.get_mut(&window_id).is_some_and(|feedback| {
-                let response = feedback.committed_response(committed_serial);
-                resize_applied = response && !feedback.awaiting_reply();
-                response
-            });
+            let commit = self.models[&window_id].commit_geometry(
+                &mut self.window_geometries,
+                self.resize_feedback.get_mut(&window_id),
+                geometry,
+                committed_serial,
+            );
+            let previous_geometry = commit.previous;
+            let resize_response = commit.resize_response;
+            resize_applied = commit.resize_applied;
             if resize_response
                 && previous_geometry.is_some_and(|previous| previous.size != geometry.size)
                 && !self.resize_settle_deadlines.contains_key(&window_id)
@@ -279,15 +264,11 @@ impl CompositorHandler for CoreState {
                     target_height = self.window_sizes.get(&window_id).map(|size| size.h),
                 );
             }
-            let request = self
-                .models
-                .get_mut(&window_id)
-                .and_then(|model| model.request_presentation());
-            if request == Some(WindowEvent::OpenContainerRequested)
-                || (previous_geometry.is_none()
-                    && self.models[&window_id].presentation
-                        == window_model::PresentationMode::HostContainer
-                    && self.models[&window_id].parent_id.is_none())
+            if self.models.get_mut(&window_id).is_some_and(|model| {
+                let retry_geometry = !model.presentation_pending()
+                    && self.failed_presentation_revisions.get(&window_id) == Some(&model.presentation_revision);
+                model.request_geometry(previous_geometry.is_none() || retry_geometry)
+            })
             {
                 let scale = self.ui_scale(&window_id);
                 let suggested = if self.window_ui_scales.contains_key(&window_id) {
@@ -307,8 +288,6 @@ impl CompositorHandler for CoreState {
                 let display_size = (scale.pixels(suggested.0), scale.pixels(suggested.1));
                 let natural = (scale.pixels(geometry.size.w), scale.pixels(geometry.size.h));
                 let model = self.models.get_mut(&window_id).expect("model still present");
-                self.host_presentation_revisions
-                    .insert(window_id.clone(), model.presentation_revision);
                 let fixed = self.callbacks.on_window_request(
                     window_id.0.clone(),
                     model.app_id.clone(),
@@ -324,6 +303,17 @@ impl CompositorHandler for CoreState {
                     model.presentation_revision,
                     false,
                 );
+                let Some(fixed) = fixed else {
+                    // Keep the client's committed facts even if the listener
+                    // failed. No phantom endpoint is added to the host map.
+                    model.on_buffer_committed();
+                    self.failed_presentation_revisions.insert(window_id.clone(), model.presentation_revision);
+                    self.queue_frame_callbacks(window_id, frame_callbacks);
+                    return;
+                };
+                self.failed_presentation_revisions.remove(&window_id);
+                self.host_presentation_revisions
+                    .insert(window_id.clone(), model.presentation_revision);
                 model.fixed_render_pixels = fixed.then_some(natural);
                 let target = if fixed {
                     // The loading Surface may already be attached. Fit the whole
@@ -438,6 +428,16 @@ impl CompositorHandler for CoreState {
             );
         }
 
+        // Hidden clients can change their input origin or answer a final
+        // configure without submitting another frame after reveal.
+        if self.callback_pace(&window_id).is_none() {
+            if is_toplevel && has_buffer && !self.is_embedded(&window_id) {
+                self.pace_hidden_dmabuf(&window_id, surface);
+            }
+            self.queue_frame_callbacks(window_id, frame_callbacks);
+            return;
+        }
+
         // new-buffer commits consumed their damage into smithay's surface
         // state: the commit counter change is the render trigger; same-buffer
         // damage commits keep their damage in attrs (checked below)
@@ -464,13 +464,10 @@ impl CompositorHandler for CoreState {
         // even when the parent's commit counter did not move. New-buffer
         // commits have their attrs.damage consumed by on_commit_buffer_handler,
         // so relying on damage_nonempty alone misses the first popup map.
-        // Hidden dialogs still track geometry and parent capacity for the
-        // root's reveal. Only suppress their steady-state presentation.
         // A static client may accept the new size without attaching new
         // pixels. Render the existing buffer once for this target revision.
         let should_render = map_event.is_some()
-            || (!hidden
-                && presented
+            || (presented
                 && surface_ok
                 && (resize_applied || damage_nonempty || commit_changed || (is_popup && has_buffer)));
 
@@ -556,122 +553,23 @@ impl CompositorHandler for CoreState {
     }
 }
 
-fn close_guest_presentation(
-    model: &mut ToplevelModel,
-    host_requested: bool,
-    close_host: impl FnOnce(),
-) -> Option<CloseInitiator> {
-    let event = model.close(CloseInitiator::Guest)?;
-    // A pending promotion already owns a host request. Conversely, unmap and
-    // reparent advance the revision and can retire that request before destroy.
-    // Kotlin still owns the window's session until this terminal notification.
-    if host_requested || model.presentation_revision != 0 {
-        close_host();
-    }
-    match event {
-        WindowEvent::Closed { by } => Some(by),
-        _ => None,
-    }
-}
-
-#[test]
-fn destroying_embedded_child_distinguishes_initial_embedding_from_pending_promotion() {
-    let mut child = ToplevelModel::new(
-        WindowId("child".into()),
-        "dialog".into(),
-        Some(WindowId("parent".into())),
-        None,
-        7,
-    );
-    child.request_presentation();
-    child.on_configure_acked();
-    child.on_buffer_committed();
-    child.mark_presented();
-    close_guest_presentation(&mut child.clone(), false, || panic!("no host requested"));
-
-    child.set_parent(None);
-    assert!(child.presentation_pending());
-    let mut closes = 0;
-    let closed = close_guest_presentation(&mut child, true, || closes += 1);
-    assert_eq!(closed, Some(CloseInitiator::Guest));
-    close_guest_presentation(&mut child, true, || closes += 1);
-    assert_eq!(closes, 1);
-}
-
-#[test]
-fn destroying_a_retired_presentation_finishes_the_host_session_once() {
-    let mut root = ToplevelModel::new(WindowId("root".into()), "editor".into(), None, None, 7);
-    root.request_presentation();
-    root.on_surface_ready();
-    root.on_configure_acked();
-    root.on_buffer_committed();
-    root.mark_presented();
-
-    let mut unmapped = root.clone();
-    unmapped.unmap();
-    root.set_parent(Some(WindowId("parent".into())));
-    root.apply_presentation();
-    for mut model in [unmapped, root] {
-        let mut closes = 0;
-        let closed = close_guest_presentation(&mut model, false, || closes += 1);
-        assert_eq!(closed, Some(CloseInitiator::Guest));
-        close_guest_presentation(&mut model, false, || closes += 1);
-        assert_eq!(closes, 1);
-    }
-}
-
 impl CoreState {
     fn guest_toplevel_destroyed(&mut self, window_id: WindowId) {
-        // protocol-level convergence: an open ticket stops escalating (the
-        // toplevel it was closing is gone)
-        if let Some(ticket) = self.close_tickets.get_mut(&window_id) {
-            ticket.client_converged = true;
-        }
-        let mut failed = false;
-        let mut closed_embedded = None;
-        if let Some(model) = self.models.get_mut(&window_id) {
-            failed = matches!(model.lifecycle(), window_model::Lifecycle::Failed(_));
-            closed_embedded = close_guest_presentation(
-                model,
-                self.host_presentation_revisions.contains_key(&window_id),
-                || self.callbacks.on_window_close(window_id.0.clone()),
-            );
-        }
-        if let Some(by) = closed_embedded {
-            self.cascade_close_children(&window_id);
-            self.finish_closed(&window_id, by);
+        let requested = self.host_presentation_revisions.contains_key(&window_id);
+        let Some(close) = self.models.get_mut(&window_id)
+            .and_then(|role| role.guest_destroyed(requested))
+        else {
             return;
+        };
+        if matches!(close, GuestClose::AwaitContainer | GuestClose::Retire { notify_host: true })
+            && !self.callbacks.on_window_close(window_id.0.clone())
+        {
+            self.pending_host_closes.insert(window_id.clone());
         }
-        if failed {
-            // rejected window (cap/etc.): no container exists, drop the model
-            self.models.remove(&window_id);
-            self.metadata_updates.forget(&window_id);
-        }
-        // ensure a ticket exists for the drain bookkeeping (guest-initiated
-        // closes get a converged, no-escalation ticket; the container side
-        // completes via SurfaceGone as before)
-        if !self.close_tickets.contains_key(&window_id) {
-            let client_id = self.window_to_client.get(&window_id).cloned();
-            let launch_id = self
-                .models
-                .get(&window_id)
-                .and_then(|m| m.launch_id.clone());
-            if let Some(client_id) = client_id {
-                let mut ticket = CloseTicket::new(
-                    CloseInitiator::Guest,
-                    client_id,
-                    launch_id,
-                    Instant::now(),
-                    None, // guest-initiated: no escalation deadlines
-                );
-                ticket.client_converged = true;
-                self.close_tickets.insert(window_id.clone(), ticket);
-            }
-        }
-        // dialog/parent semantics: children close with their parent
         self.cascade_close_children(&window_id);
-        // buffer lifecycle is smithay's: the per-surface state releases the
-        // last buffer via its destruction hook (reset on surface destroy)
+        if matches!(close, GuestClose::Retire { .. }) {
+            self.finish_closed(&window_id, CloseInitiator::Guest);
+        }
     }
 }
 
@@ -836,12 +734,7 @@ impl CoreState {
         let Some(window_id) = self.surface_to_window.get(&surface.wl_surface().id()) else {
             return;
         };
-        if !self.models.get(window_id).is_some_and(|model| {
-            matches!(
-                model.lifecycle(),
-                window_model::Lifecycle::Creating | window_model::Lifecycle::Active
-            )
-        }) {
+        if !self.models.get(window_id).is_some_and(ToplevelModel::accepts_commits) {
             return;
         }
         let size = self.window_sizes.get(window_id).copied();
@@ -1039,6 +932,9 @@ impl XdgShellHandler for CoreState {
         else {
             return;
         };
+        if !self.models.get(&window_id).is_some_and(ToplevelModel::accepts_commits) {
+            return;
+        }
         let attrs_parent =
             smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
                 states
@@ -1102,6 +998,7 @@ impl XdgShellHandler for CoreState {
         if let Some(id) = self
             .surface_to_window
             .get(&surface.wl_surface().id())
+            .filter(|id| self.models.get(*id).is_some_and(ToplevelModel::accepts_commits))
             .cloned()
         {
             self.refresh_app_id(&id);
@@ -1116,6 +1013,9 @@ impl XdgShellHandler for CoreState {
         else {
             return;
         };
+        if !self.models.get(&window_id).is_some_and(ToplevelModel::accepts_commits) {
+            return;
+        }
         let title = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
             states
                 .data_map
@@ -1321,7 +1221,7 @@ impl XdgDialogHandler for CoreState {
         else {
             return;
         };
-        let Some(model) = self.models.get_mut(&window_id) else {
+        let Some(model) = self.models.get_mut(&window_id).filter(|model| model.accepts_commits()) else {
             return;
         };
         model.modal = is_modal;

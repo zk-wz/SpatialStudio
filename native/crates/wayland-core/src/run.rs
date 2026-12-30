@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::mpsc::Sender as ReadySender;
+use std::sync::mpsc::SyncSender as ReadySender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -347,8 +347,10 @@ pub fn run(
         effect_flush_scheduled: false,
         host_presentation_revisions: HashMap::new(),
         active_surface_handles: HashMap::new(),
-        submitted_surface_handles: HashMap::new(),
-        retired_target_drains: std::collections::HashSet::new(),
+        frame_receipts: HashMap::new(),
+        unsent_frames: std::collections::HashSet::new(),
+        pending_attach_failures: HashMap::new(),
+        pending_host_closes: std::collections::HashSet::new(),
         presentation_attempts: HashMap::new(),
         failed_presentation_revisions: HashMap::new(),
         last_callback_tick: HashMap::new(),
@@ -366,7 +368,7 @@ pub fn run(
         last_pointer: (0.0, 0.0),
         pointer_trace_pending: false,
         last_pointer_flush: None,
-        close_tickets: HashMap::new(),
+        retirements: HashMap::new(),
         force_stops: Vec::new(),
         window_to_client: HashMap::new(),
         last_ime_enabled: false,
@@ -382,7 +384,6 @@ pub fn run(
         client_drag: None,
         last_input_time_ms: 0,
         pressed_pointer_buttons: std::collections::HashSet::new(),
-        fatal: None,
     };
 
     // 1. client accept source
@@ -442,6 +443,7 @@ pub fn run(
     let weak_loop = loop_handle.downgrade();
     let display_token = display_token.ok();
     let effect_loop = loop_handle.downgrade();
+    let stop_signal = event_loop.get_signal();
     let _ = loop_handle.insert_source(control_rx, move |msg, _, state| {
         let calloop::channel::Event::Msg(msg) = msg else {
             return; // channel closed: source auto-removes
@@ -468,9 +470,14 @@ pub fn run(
                 render_width,
                 render_height,
             ),
+            ControlMsg::FramePresented { window_id, handle, serial, accepted } => {
+                if let Some(frame) = state.frame_receipts.get_mut(&window_id) {
+                    frame.acknowledge(handle, serial, accepted);
+                }
+            }
             ControlMsg::FreezeFrame { window_id, handle, revision, width, height,
                 full, thumbnail, thumbnail_width, thumbnail_height, reply } => {
-                let certified = state.submitted_surface_handles.get(&window_id).is_some_and(|(h, r, _)| *h == handle && *r == revision) &&
+                let certified = state.frame_receipts.get(&window_id).is_some_and(|frame| frame.certifies(handle.0, revision)) &&
                     state.active_surface_handles.get(&window_id) == Some(&handle) &&
                     state.physical_surface_sizes.get(&window_id) == Some(&(width, height));
                 let unavailable = host_renderer::RenderError::FrameDeferred("snapshot backend unavailable");
@@ -625,7 +632,12 @@ pub fn run(
                 window_id,
                 launch_id,
             } => state.handle_set_launch_id(window_id, launch_id),
-            ControlMsg::Input(event) => state.handle_input(event),
+            ControlMsg::Input { window_id, time_ms, event } => {
+                state.handle_input(&window_id, time_ms, event)
+            }
+            ControlMsg::PointerAt { window_id, time_ms, motion, axis } => {
+                crate::input::pointer_at(motion, axis, |event| state.handle_input(&window_id, time_ms, event));
+            }
             ControlMsg::DragEvent {
                 drag_id,
                 target,
@@ -663,9 +675,7 @@ pub fn run(
             ControlMsg::ReadPrimarySelection { window_id, reply } => {
                 state.read_primary_selection(window_id, reply)
             }
-            ControlMsg::Stop => {
-                state.fatal = Some((ErrorCode::OK.0, "stopped".into()));
-            }
+            ControlMsg::Stop => stop_signal.stop(),
         }
         if !state.pending_effect_renders.is_empty() && !state.effect_flush_scheduled {
             if let Some(handle) = effect_loop.upgrade() {
@@ -722,11 +732,9 @@ pub fn run(
         return;
     }
 
-    let _ = event_loop.run(None, &mut state, |state| {
-        if let Some((code, detail)) = state.fatal.take() {
-            state.callbacks.on_fatal(code, detail);
-        }
-    });
+    if let Err(error) = event_loop.run(None, &mut state, |_| {}) {
+        state.callbacks.on_fatal(ErrorCode::COMPOSITOR_START_FAILED.0, error.to_string());
+    }
 
     // a stopped compositor must not leave a bound socket behind
     let _ = std::fs::remove_file(&socket_path);

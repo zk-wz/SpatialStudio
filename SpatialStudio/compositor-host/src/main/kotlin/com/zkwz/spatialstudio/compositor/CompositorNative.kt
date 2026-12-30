@@ -11,6 +11,10 @@ import android.view.Surface
  * `libspatial_native.so` first (single library, single class-loader).
  */
 object CompositorNative {
+    const val REQUEST_NOT_QUEUED = -1
+    const val REQUEST_DYNAMIC = 0
+    const val REQUEST_FIXED = 1
+
     init {
         System.loadLibrary("spatial_native")
     }
@@ -28,7 +32,7 @@ object CompositorNative {
     /** Stops and joins the compositor thread (idempotent). */
     external fun nativeStop()
 
-    /** Attaches an Android Surface; returns a monotonically increasing handle. */
+    /** Positive handles mean queued, not attached. Zero means no message was sent. */
     external fun nativeSurfaceReady(
         windowId: String,
         surface: Surface,
@@ -39,6 +43,8 @@ object CompositorNative {
         renderWidth: Int,
         renderHeight: Int,
     ): Long
+    /** Reports adoption by the actual presenter, not just a successful Handler.post. */
+    external fun nativeFramePresented(windowId: String, handle: Long, serial: Long, accepted: Boolean)
 
     /** IO-only, completes after both immutable GPU outputs reach their fences. */
     external fun nativeFreezeFrame(windowId: String, handle: Long, revision: Int, width: Int, height: Int,
@@ -60,7 +66,7 @@ object CompositorNative {
 
     /** User close intent; keep the container alive while the client decides. */
     external fun nativeRequestApplicationClose(windowId: String)
-    /** Host-side container close observed (PICO button or close API). */
+    /** Terminal acknowledgement for a destroyed role, never a stop request. */
     external fun nativeCloseWindow(windowId: String)
     external fun nativeForceStopApplication(windowId: String)
     /** IO-only: live protocol role count, or -1 on unknown/timeout/lifecycle change. */
@@ -72,6 +78,11 @@ object CompositorNative {
     /** Launch registry association (host resolved the peer pid). */
     external fun nativeSetLaunchId(windowId: String, launchId: String)
 
+    /** Source -1 finishes motion without emitting an axis frame. */
+    external fun nativePointerAt(
+        windowId: String, timeMs: Int, motion: Boolean, x: Double, y: Double,
+        vertical: Double, horizontal: Double, source: Int,
+    )
     external fun nativePointerMotion(windowId: String, x: Double, y: Double, timeMs: Int)
     external fun nativePointerButton(windowId: String, button: Int, pressed: Boolean, timeMs: Int)
     external fun nativePointerAxis(
@@ -116,7 +127,7 @@ object CompositorNative {
      * implementation (CompositorHost) marshals to the main thread itself.
      */
     interface CompositorListener {
-        /** Returns the fixed-raster policy for this request before native sends a size configure. */
+        /** REQUEST_NOT_QUEUED or the raster policy actually enqueued on Main. */
         fun onWindowRequest(
             windowId: String,
             appId: String,
@@ -132,17 +143,18 @@ object CompositorNative {
             maxHeight: Int,
             presentationRevision: Int,
             preparing: Boolean,
-        ): Boolean
-        fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int,
+        ): Int
+        fun onWindowSurfaceAttachFailed(windowId: String, surfaceHandle: Long, presentationRevision: Int): Boolean
+        fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int, serial: Long,
             contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int,
-            renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int)
+            renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int): Boolean
         fun onWindowResizeRequest(
             windowId: String,
             width: Int,
             height: Int,
             transientOverflow: Boolean,
         )
-        fun onWindowClose(windowId: String)
+        fun onWindowClose(windowId: String): Boolean
         fun onWindowUnmapped(windowId: String, revision: Int)
         fun onWindowMinimizeRequest(windowId: String, presentationRevision: Int)
         fun onCloseEscalated(windowId: String, launchId: String?, stage: String)

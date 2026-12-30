@@ -16,8 +16,8 @@ Own Android EGL lifecycle and `EglBackend`: L0 wl_shm, L1 linear copies and L2 E
 
 ## Synchronization and shutdown
 
-- Track `last_sync` per window. Defer dma-buf release one frame via `deferred_release`; release at frame start after the fence completes.
-- On `detach`, move both sync and deferred buffers into `closing` via idempotent `begin_window_close`, never dropping or releasing them immediately. `poll_window_drain` uses nonblocking `SyncPoint::is_reached()`. The compositor deduplicates releases from `Drained{buffers}`; pacing polls `Pending` again. Only on timeout, record `renderer_drain_timeout` before discarding via `forget_window`. Never call `wait()` on the compositor thread.
+- Track GLES reads and Vulkan transfers by window generation. Keep the prior fence and its buffers across a deferred or failed frame. An unconfirmed submission or failed completion query is not a release signal.
+- On detach, transfer the generation to closing via idempotent `begin_window_close`. Use nonblocking `poll_window_drain` and deduplicate released buffers on the compositor. A timeout is diagnostic only: never discard outstanding GPU work or wait for it on the compositor thread. Let retirement finish outside that thread.
 - L1 and L2 share `src/dmabuf_sync.rs`. The `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` UAPI is exactly 8 bytes (`u32 flags + i32 fd`), ioctl `0xC0086202`. Never duplicate constants or pass flags=0. For L2 acquire fences use this export with `EGL_ANDROID_native_fence_sync` and eglWaitSyncKHR; on any failure fall back and log only at DEBUG.
 
 ## L1 upload

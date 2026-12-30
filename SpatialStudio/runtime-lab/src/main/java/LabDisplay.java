@@ -18,8 +18,9 @@ final class LabDisplay implements CompositorNative.CompositorListener, AutoClose
     private final AtomicReference<String> window = new AtomicReference<>();
     private volatile int revision;
     private volatile int fatal;
-    private ImageReader reader;
+    private volatile ImageReader reader;
     private long handle;
+    private volatile long failedHandle;
     private int frames;
     private boolean pixels;
     private boolean greenProbe;
@@ -101,6 +102,7 @@ final class LabDisplay implements CompositorNative.CompositorListener, AutoClose
             if (id != null && reader == null) {
                 reader = ImageReader.newInstance(1920, 1080, PixelFormat.RGBA_8888, 3);
                 handle = compositor.nativeSurfaceReady(id, reader.getSurface(), 1920, 1080, 0, revision, 1920, 1080);
+                if (handle == 0) throw new Exception("SurfaceReady not queued");
                 compositor.nativeSetWindowVisibility(id, 2);
                 compositor.nativeFocus(id, true);
             }
@@ -195,7 +197,7 @@ final class LabDisplay implements CompositorNative.CompositorListener, AutoClose
                 Bitmap.createScaledBitmap(frame, 960, 540, true).compress(Bitmap.CompressFormat.PNG, 100, stream);
             }
         }
-        String timing = "requested=" + (id != null) + " attached=" + (handle > 0) + " frames=" + frames
+        String timing = "requested=" + (id != null) + " attached=" + (handle > 0 && handle != failedHandle && frames > 0) + " frames=" + frames
                 + " clicked=" + (action != 0) + " changeNs=" + (changed == 0 ? -1 : changed - action)
                 + " pixels=" + pixels + " firstNs=" + firstFrame;
         if (id != null && (terminal || name.equals("foot")) && sent) {
@@ -233,16 +235,29 @@ final class LabDisplay implements CompositorNative.CompositorListener, AutoClose
         if (reader != null) reader.close();
     }
 
-    public boolean onWindowRequest(String id, String appId, int pid, String parent, int width, int height,
+    public int onWindowRequest(String id, String appId, int pid, String parent, int width, int height,
             int naturalWidth, int naturalHeight, int minW, int minH, int maxW, int maxH, int rev, boolean preparing) {
         revision = rev;
         window.compareAndSet(null, id);
-        return false; // The offscreen lab has no application catalog.
+        return CompositorNative.REQUEST_DYNAMIC; // The offscreen lab has no application catalog.
     }
     public void onFatal(int code, String detail) { fatal = code; }
-    public void onWindowFrameSubmitted(String id, long handle, int rev, int x, int y, int w, int h, int l, int t, int rw, int rh) {}
+    public boolean onWindowSurfaceAttachFailed(String id, long handle, int rev) {
+        if (id.equals(window.get()) && rev == revision) {
+            failedHandle = handle;
+            fatal = 5003;
+        }
+        return true;
+    }
+    public boolean onWindowFrameSubmitted(String id, long handle, int rev, long serial, int x, int y, int w, int h, int l, int t, int rw, int rh) {
+        compositor.nativeFramePresented(id, handle, serial, id.equals(window.get()) && rev == revision && reader != null);
+        return true;
+    }
     public void onWindowResizeRequest(String id, int w, int h, boolean overflow) {}
-    public void onWindowClose(String id) {}
+    public boolean onWindowClose(String id) {
+        compositor.nativeCloseWindow(id);
+        return true;
+    }
     public void onWindowUnmapped(String id, int rev) {}
     public void onWindowMinimizeRequest(String id, int rev) {}
     public void onCloseEscalated(String id, String launch, String stage) {}

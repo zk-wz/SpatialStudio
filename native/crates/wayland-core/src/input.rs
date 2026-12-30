@@ -1,10 +1,6 @@
-//! Input events from the Android input pipeline (already translated by the
-//! Kotlin `LinuxSurfaceSink` into Wayland terms).
-//!
-//! Every event carries the target window: routing is per-window, never a
-//! global "whatever is focused" fallback.
-
-use runtime_ipc::WindowId;
+//! A control message owns one target and timestamp. Dispatch only borrows them,
+//! including when one motion sample expands to two separate Wayland frames.
+#![forbid(unsafe_code)]
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointerAxisSource {
@@ -12,37 +8,88 @@ pub enum PointerAxisSource {
     Finger,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InputEvent {
-    /// Absolute pointer motion in buffer coordinates (1920x1080 space).
     PointerMotion {
-        window_id: WindowId,
         x: f64,
         y: f64,
-        time_ms: u32,
     },
-    /// Button press/release (BTN_LEFT=0x110, BTN_RIGHT=0x111, BTN_MIDDLE=0x112).
     PointerButton {
-        window_id: WindowId,
         button: u32,
         pressed: bool,
-        time_ms: u32,
     },
-    /// Scroll axis; one vertical/horizontal delta pair per frame.
     PointerAxis {
-        window_id: WindowId,
         vertical: f64,
         horizontal: f64,
         source: PointerAxisSource,
-        time_ms: u32,
     },
-    /// End of a pointer frame (after motion/buttons/axis).
-    PointerFrame { window_id: WindowId, time_ms: u32 },
-    /// Keyboard event; scan_code is the Linux evdev code (xkb keycode = +8).
+    PointerFrame,
     Key {
-        window_id: WindowId,
         scan_code: i32,
         pressed: bool,
-        time_ms: u32,
     },
+}
+
+/// GTK 3 consumes only motion if the axis shares its frame. An active Android
+/// drag suppresses motion but still completes the pending frame as before.
+pub(crate) fn pointer_at(
+    motion: Option<(f64, f64)>,
+    axis: Option<(f64, f64, PointerAxisSource)>,
+    mut emit: impl FnMut(InputEvent),
+) {
+    if let Some((x, y)) = motion {
+        emit(InputEvent::PointerMotion { x, y });
+    }
+    emit(InputEvent::PointerFrame);
+    if let Some((vertical, horizontal, source)) = axis {
+        emit(InputEvent::PointerAxis {
+            vertical,
+            horizontal,
+            source,
+        });
+        emit(InputEvent::PointerFrame);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pointer_at, InputEvent::*, PointerAxisSource::*};
+
+    #[test]
+    fn resolve_hit_before_a_dedicated_scroll_frame() {
+        let mut events = Vec::new();
+        pointer_at(Some((848.0, 385.0)), Some((8.0, -16.0, Wheel)), |e| {
+            events.push(e)
+        });
+        assert_eq!(
+            events,
+            [
+                PointerMotion { x: 848.0, y: 385.0 },
+                PointerFrame,
+                PointerAxis {
+                    vertical: 8.0,
+                    horizontal: -16.0,
+                    source: Wheel
+                },
+                PointerFrame
+            ]
+        );
+        events.clear();
+        pointer_at(None, Some((0.0, 0.0, Finger)), |e| events.push(e));
+        assert_eq!(
+            events,
+            [
+                PointerFrame,
+                PointerAxis {
+                    vertical: 0.0,
+                    horizontal: 0.0,
+                    source: Finger
+                },
+                PointerFrame
+            ]
+        );
+        events.clear();
+        pointer_at(Some((1.0, 2.0)), None, |e| events.push(e));
+        assert_eq!(events, [PointerMotion { x: 1.0, y: 2.0 }, PointerFrame]);
+    }
 }

@@ -70,6 +70,8 @@ data class WindowRecord(
     val onboardingOwned: Boolean = false,
     val widgetMenu: WidgetMenuTarget? = null,
     val parkedInFull: Boolean = false,
+    /** Only the current Android endpoint failed. The guest document is still live. */
+    val surfaceAttachFailed: Boolean = false,
 )
 
 internal val WindowRecord.sharedCapable get() = !onboardingOwned && when (contentSource) {
@@ -109,7 +111,8 @@ class WindowContainerRegistry {
     private fun WindowRecord.nextPresentation(): WindowRecord {
         val next = generation + 1
         return copy(generation = next, state = if (recovering) WindowState.OPEN else state,
-            recovering = false, contentReady = false, tag = tag.substringBefore("/generation-") + "/generation-$next")
+            recovering = false, contentReady = false, surfaceAttachFailed = false,
+            tag = tag.substringBefore("/generation-") + "/generation-$next")
     }
 
     internal fun advancePresentation(id: WindowId) {
@@ -125,7 +128,7 @@ class WindowContainerRegistry {
         _windows.update { windows -> windows.mapValues { (id, record) ->
             when {
                 id !in sharedWindows || !record.sharedCapable ->
-                    record.copy(parkedInFull = true, contentReady = false, visibility = 0)
+                    record.copy(parkedInFull = true, contentReady = false, surfaceAttachFailed = false, visibility = 0)
                 record.state == WindowState.OPEN && !record.parkedInFull -> record.nextPresentation()
                 else -> record
             }
@@ -203,7 +206,7 @@ class WindowContainerRegistry {
                 r.state == WindowState.CLOSING || (r.recovering && !explicitRetry)) return null
             val next = r.copy(generation = generation + 1, state = WindowState.OPENING,
                 tag = r.tag.substringBefore("/generation-") + "/generation-${generation + 1}", recovering = true,
-                contentReady = false)
+                contentReady = false, surfaceAttachFailed = false)
             if (_windows.compareAndSet(m, m + (windowId to next))) return next
         }
     }
@@ -263,12 +266,20 @@ class WindowContainerRegistry {
         _windows.value[windowId]?.let { it.generation == generation && it.presentationRevision == revision } == true
 
     fun setContentReady(windowId: WindowId, generation: Int, revision: Int, ready: Boolean) {
+        updateSurface(windowId, generation, revision, ready, failed = false)
+    }
+
+    internal fun surfaceAttachFailed(windowId: WindowId, generation: Int, revision: Int) {
+        updateSurface(windowId, generation, revision, ready = false, failed = true)
+    }
+
+    private fun updateSurface(windowId: WindowId, generation: Int, revision: Int, ready: Boolean, failed: Boolean) {
         _windows.update { current ->
             val record = current[windowId] ?: return@update current
             if (record.generation != generation ||
                 record.presentationRevision != revision || record.state == WindowState.CLOSING ||
-                record.contentReady == ready) return@update current
-            current + (windowId to record.copy(contentReady = ready))
+                (record.contentReady == ready && record.surfaceAttachFailed == failed)) return@update current
+            current + (windowId to record.copy(contentReady = ready, surfaceAttachFailed = failed))
         }
     }
 

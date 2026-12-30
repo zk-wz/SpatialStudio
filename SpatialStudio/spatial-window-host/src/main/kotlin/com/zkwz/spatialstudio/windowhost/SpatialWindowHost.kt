@@ -79,8 +79,6 @@ class SpatialWindowHost(
     internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds-v11.json"))
     internal val noteWindows = NoteWindows(this, context)
     val noteClipboard = NoteClipboard(context.applicationContext as android.app.Application)
-    suspend fun publishGuestClipboard(bytes: ByteArray, mime: String, copiedAt: Long) =
-        ClipboardBridge.publishGuestCopy(context.applicationContext, bytes, mime, copiedAt)
     internal val calendarWidgetMonths by lazy { CalendarWidgetMonths(context.applicationContext) }
     internal val audioDiscSettings by lazy { AudioDiscSettings(context.applicationContext) }
     val savedNotes get() = noteWindows.store.notes
@@ -456,8 +454,8 @@ class SpatialWindowHost(
     }
 
     init {
-        // host-side container closes (user button / close API / open failure)
-        // reach the compositor so the model can enter Closing and converge
+        // Only the compositor knows if a guest close is pending. A container
+        // receipt is never a request to stop an application.
         registry.onClosed = { windowId ->
             forgetWindow(windowId)
             surfaceSink()?.onWindowContainerClosed(windowId)
@@ -613,31 +611,34 @@ class SpatialWindowHost(
         PicoWindowSizing.updateSizing(id)
     }
 
-    fun onLinuxFrameSubmitted(id: WindowId, revision: Int,
+    fun onLinuxFrameSubmitted(id: WindowId, generation: Int, revision: Int,
         contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int,
-            renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int) {
-        val record = registry.windows.value[id] ?: return
-        if (record.presentationRevision != revision) return
+        renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int): Boolean {
+        val record = registry.windows.value[id] ?: return false
+        if (record.generation != generation || record.presentationRevision != revision ||
+            record.state == WindowState.CLOSING || record.surfaceAttachFailed) return false
         // Only a frame the presentation really accepted certifies the body; a rejected or
         // out-of-target rect leaves the previous committed display in place.
         val presenter = workspace.presenter
         if (presenter == null) {
-            val activity = linuxSurfaces[id]?.get()?.context as? LinuxContainerActivity
-            activity?.onCommittedSurfaceViewport(
+            val activity = linuxSurfaces[id]?.get()?.context as? LinuxContainerActivity ?: return false
+            activity.onCommittedSurfaceViewport(
                 modelContentViewport(contentLeft, contentTop, contentWidth, contentHeight),
                 modelContentViewport(renderLeft, renderTop, renderWidth, renderHeight),
             )
             if (fixedLinuxRenderSize(id) == null && contentWidth > 0 && contentHeight > 0)
-                rememberLinuxDisplaySize(id, activity?.renderSizeForOutput(IntSize(contentWidth,contentHeight))
-                    ?: IntSize(contentWidth,contentHeight))
-            registry.setContentReady(id, record.generation, revision, true)
-            applySavedWindowZoom(id)
-            return
+                rememberLinuxDisplaySize(id, activity.renderSizeForOutput(IntSize(contentWidth, contentHeight)))
+        } else {
+            val committed = presenter.frameReady(id, contentLeft, contentTop, contentWidth, contentHeight) ?: return false
+            rememberLinuxDisplaySize(id, IntSize(committed.width, committed.height))
         }
-        val committed = presenter.frameReady(id, contentLeft, contentTop, contentWidth, contentHeight) ?: return
-        rememberLinuxDisplaySize(id, IntSize(committed.width, committed.height))
-        registry.setContentReady(id, record.generation, revision, true)
+        if (registry.onRecoveredSurface(id, generation)) {
+            StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_recovered", windowId = id.raw,
+                fields = mapOf("generation" to generation.toString()))
+        }
+        registry.setContentReady(id, generation, revision, true)
         applySavedWindowZoom(id)
+        return true
     }
 
     private fun applySavedWindowZoom(id: WindowId) {
@@ -655,10 +656,14 @@ class SpatialWindowHost(
         if (!ownsLinuxEndpoint(id, generation, revision)) return
         linuxSizing[id]?.renderSurfaceSize = IntSize(width,height)
         if (fixedLinuxRenderSize(id) == null) linuxSizing[id]?.onSurfaceSize(width, height)
-        if (registry.onRecoveredSurface(id, generation)) {
-            StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_recovered", windowId = id.raw,
-                fields = mapOf("generation" to generation.toString()))
-        }
+    }
+
+    fun onLinuxSurfaceAttachFailed(id: WindowId, generation: Int, revision: Int) {
+        if (!ownsLinuxEndpoint(id, generation, revision)) return
+        registry.surfaceAttachFailed(id, generation, revision)
+        StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, "surface_attach_failed", windowId = id.raw,
+            result = "error", errorCode = ErrorCode.COMPOSITOR_SURFACE_INVALID,
+            fields = mapOf("generation" to generation.toString(), "revision" to revision.toString()))
     }
 
     /** A lost Android endpoint is not permission to destroy the Linux window or its parent model. */
@@ -1407,6 +1412,10 @@ class SpatialWindowHost(
             record = registry.beginRecovery(windowId, record.generation, explicitRetry = true) ?: return false
             return launchRecovery(record)
         }
+        if (record.surfaceAttachFailed) {
+            val activity = linuxSurfaces[windowId]?.get()?.context as? LinuxContainerActivity
+            activity?.retrySurfaceAttach()
+        }
         return try {
             val bundle = if (record.contentSource == WindowContentSource.LINUX) {
                 linuxBundle(windowId, record.parentId, linuxSizing[windowId]?.effective ?: error("missing Linux sizing"),
@@ -1466,6 +1475,15 @@ class SpatialWindowHost(
             throw e
         }
         return true
+    }
+
+    /** Only a destroyed guest role takes this path. A deferred request may
+     * have been withdrawn before any registry entry, Surface or SDK close
+     * callback existed. Display-only retirements never acknowledge a close. */
+    fun finishGuestWindow(id: WindowId, acknowledgeMissing: (WindowId) -> Unit) {
+        val missing = id !in registry.windows.value
+        closeWindow(id)
+        if (missing) acknowledgeMissing(id)
     }
 
     /** Closes the window for [windowId]. Actual registry removal is activity-driven (onDestroy). */
