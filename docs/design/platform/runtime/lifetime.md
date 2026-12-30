@@ -54,7 +54,7 @@ ARM64 的 [set_robust_list](https://man7.org/linux/man-pages/man2/set_robust_lis
 
 ### 会话消息队列
 
-SRT 在会话内提供 [System V 消息队列](../../../../SpatialStudio/spatial-runtime/src/messages.h)。按 [msgget](https://man7.org/linux/man-pages/man2/msgget.2.html)、[msgsnd 和 msgrcv](https://man7.org/linux/man-pages/man2/msgop.2.html) 及 [msgctl](https://man7.org/linux/man-pages/man2/msgctl.2.html) 维护会话私有的队列键、身份、权限、容量和收发统计。选择消息时保留顺序、类型和截断语义。空队列或容量不足时，非阻塞调用得到对应错误，阻塞调用释放锁，按[共享 futex](https://man7.org/linux/man-pages/man2/futex.2.html)等待状态变化。删除使等待者收到 EIDRM，会话结束释放私有数据。不记录消息内容。沿用共享段的宿主过滤器边界，应用附加策略不由兼容层覆盖。
+SRT 在会话内提供 [System V 消息队列](../../../../native/crates/spatial-runtime/src/messages.rs)。按 [msgget](https://man7.org/linux/man-pages/man2/msgget.2.html)、[msgsnd 和 msgrcv](https://man7.org/linux/man-pages/man2/msgop.2.html) 及 [msgctl](https://man7.org/linux/man-pages/man2/msgctl.2.html) 维护会话私有的队列键、身份、权限、容量和收发统计。选择消息时保留顺序、类型和截断语义。空队列或容量不足时，非阻塞调用得到对应错误，阻塞调用释放锁，按[共享 futex](https://man7.org/linux/man-pages/man2/futex.2.html)等待状态变化。删除使等待者收到 EIDRM，会话结束释放私有数据。不记录消息内容。沿用共享段的宿主过滤器边界，应用附加策略不由兼容层覆盖。
 
 ### 初始信号掩码
 

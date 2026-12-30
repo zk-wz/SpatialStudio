@@ -65,7 +65,7 @@ Mac 键盘用 `Control + Option` 代替 `Ctrl + Alt`。如果程序收进了系�
 | 改窗口布局、点击或缩放 | [一次窗口交接](docs/design/ARCHITECTURE.md) | [空间窗口宿主](SpatialStudio/spatial-window-host) |
 | 适配一款 Linux 软件 | [应用属性](AppCenterServer/apps/APP-ATTRIBUTES.md) | [现有配方](AppCenterServer/apps) |
 | 排查一帧画面或一次输入 | [跨模块路径](docs/engineering/README.md) | [合成器与渲染器](native/crates) |
-| 改运行环境或会话 | [运行时设计](docs/design/platform/runtime/README.md) | [Spatial Runtime](SpatialStudio/spatial-runtime) · [会话监督器](SpatialStudio/runtime-supervisor) |
+| 改运行环境或会话 | [运行时设计](docs/design/platform/runtime/README.md) | [Rust 运行时](native/crates/spatial-runtime) · [会话监督器](SpatialStudio/runtime-supervisor) |
 
 ## 首次配置
 

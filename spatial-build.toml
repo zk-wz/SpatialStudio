@@ -4,7 +4,7 @@ android = "SpatialStudio"
 producer_inputs = [
     "native", "upstream", "versions", "environment-patches", "wine-patches",
     "AppCenterServer/apps", "AppCenterServer/bootstrap/gitcode-app.json",
-    "SpatialStudio/spatial-runtime", "SpatialStudio/codec-bridge/src/main/c",
+    "SpatialStudio/codec-bridge/src/main/c",
     "SpatialStudio/*/development.gradle.kts", "SpatialStudio/development.gradle.kts",
     "SpatialStudio/gradle/libs.versions.toml", "SpatialStudio/gradle/wrapper/gradle-wrapper.properties",
     "scripts/guest-*", "scripts/initial-software", "scripts/mesa/build-gpuclients-in-wsl.sh",

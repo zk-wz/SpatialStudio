@@ -4,8 +4,8 @@ set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
 component="${1:-}"
-[[ "$component" == "guest-init" || "$component" == "guest-clients" ]] || \
-    die "usage: $0 guest-init|guest-clients"
+[[ "$component" == "spatial-runtime" || "$component" == "guest-init" || "$component" == "guest-clients" ]] || \
+    die "usage: $0 spatial-runtime|guest-init|guest-clients"
 
 require_file "$ZIG_DIR/zig"
 require_command cargo-zigbuild
@@ -17,8 +17,17 @@ mkdir -p "$out_dir" "$asset_dir"
 build_one() {
     local name="$1"
     local staged_name="$2"
-    cargo zigbuild --target aarch64-unknown-linux-musl --release --locked \
-        --manifest-path "$REPO_ROOT/native/crates/$name/Cargo.toml"
+    local args=(--target aarch64-unknown-linux-musl --release --locked
+        --manifest-path "$REPO_ROOT/native/crates/$name/Cargo.toml")
+    if [[ "$name" == "spatial-runtime" ]]; then
+        # The inherited seccomp filter must see the same RX span during exec.
+        # Only SRT uses this address, not guest-init or guest applications.
+        cargo rustc "${args[@]}" --features loader --bin "$name" -- \
+            -C linker=rust-lld -C link-self-contained=yes -C relocation-model=static \
+            -C link-arg=--image-base=0x4000000000 -C link-arg=-z -C link-arg=max-page-size=65536
+    else
+        cargo zigbuild "${args[@]}"
+    fi
     local built="$CARGO_TARGET_DIR/aarch64-unknown-linux-musl/release/$name"
     require_file "$built"
     local elf_header elf_dynamic
@@ -31,7 +40,9 @@ build_one() {
     cp "$built" "$out_dir/$staged_name"
 }
 
-if [[ "$component" == "guest-init" ]]; then
+if [[ "$component" == "spatial-runtime" ]]; then
+    build_one spatial-runtime libspatial_runtime.so
+elif [[ "$component" == "guest-init" ]]; then
     build_one guest-init libspatial_guestinit.so
 else
     for name in guest-shm-client guest-window-probe; do

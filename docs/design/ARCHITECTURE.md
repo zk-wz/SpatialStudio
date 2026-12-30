@@ -71,7 +71,7 @@ Linux 侧的 Vulkan 使用 Mesa Turnip / KGSL，OpenGL 经 Zink 转到 Vulkan。
 
 Spatial Runtime（SRT）在 Android 应用权限内装载 ARM64 Linux 程序，处理系统调用、路径、身份与文件系统视图。多进程共享一个受监督会话和持久的用户目录。SRT 不提供另一套内核，也不能凭空获得宿主不授予的设备访问权。宿主以 `libspatial_runtime.so session` 启动 `guest-init`，它接收结构化启动请求、管理后代进程，并在会话关闭时完成回收。
 
-看[装载与系统调用](../../SpatialStudio/spatial-runtime/src)、[宿主监督器](../../SpatialStudio/runtime-supervisor)、[客体初始化](../../native/crates/guest-init/src)和[运行时设计](platform/runtime/README.md)。
+看[装载与系统调用](../../native/crates/spatial-runtime/src)、[宿主监督器](../../SpatialStudio/runtime-supervisor)、[客体初始化](../../native/crates/guest-init/src)和[运行时设计](platform/runtime/README.md)。
 
 ### 空间能力底座（PICO Spatial SDK）
 

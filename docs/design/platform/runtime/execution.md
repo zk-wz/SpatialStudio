@@ -46,7 +46,7 @@ Rust 实现将客户指针、信号帧和原始系统调用留在内核接口处
 
 ## 当前实现
 
-正式 APK 使用 [Spatial Runtime](../../../../SpatialStudio/spatial-runtime) 提供的 `libspatial_runtime.so`，由[会话监督器](../../../../SpatialStudio/runtime-supervisor)启动 `guest-init`。产品启动、身份与文件系统约定见[产品路线](identity.md#产品路线)。
+正式 APK 与 Runtime Lab 共用 [Rust 运行时](../../../../native/crates/spatial-runtime)生成的 `libspatial_runtime.so`，由[会话监督器](../../../../SpatialStudio/runtime-supervisor)启动 `guest-init`。产品启动、身份与文件系统约定见[产品路线](identity.md#产品路线)。
 
 以下说明独立构建的[实验模块](../../../../SpatialStudio/runtime-lab)如何复现特定输入。Java 控制器选择固定 ELF 和参数，加载器处理固定的 ET_EXEC、PIE、PT_INTERP 与单层脚本解释器。用只读文件映射承载可执行段，私有匿名映射承载可写段，传入参数、测试环境与辅助向量。动态程序和依赖由发行版 ld.so 加载。Linux 程序接管线程本地存储后，处理器只使用原始系统调用和当前信号帧。路径调度覆盖 openat、openat2、newfstatat、statx、readlinkat、faccessat 和 faccessat2。进程内过滤器识别自身转发指令，内核继续执行 Android 继承策略。固定镜像无客户过滤器，宿主对 set_robust_list、rseq、faccessat2 和 io_uring_setup 的零标记 TRAP 返回 ENOSYS。客户注册的 SIGSYS 处理器可接收其他外部事件，无处理器时记录并终止。尚未覆盖任意自设过滤器、并发注册及任意信号嵌套。
 

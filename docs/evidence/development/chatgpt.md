@@ -35,7 +35,7 @@
 | 临时 SRT 信号定位 | 104 ms | SIGSEGV，未映射地址 0x40，指令地址 0xdf10720 |
 | 移除定位处理器，仅修正程序头地址的临时 SRT | 105 ms | 0，返回上述启动结构，标准错误为空 |
 
-程序为 ET_EXEC，没有 PT_PHDR。首个 PT_LOAD 的文件偏移为 0，虚拟地址为 0x400000，e_phoff 为 0x40。当前 [加载器](../../../SpatialStudio/spatial-runtime/src/loader.c) 以加载偏移加 e_phoff 初始化 AT_PHDR，本例加载偏移为零，未能从 PT_PHDR 覆盖。崩溃指令在遍历程序头时从 0x40 读取首项类型，尚未完成本地启动。[Linux 6.12 ELF 装载实现](https://github.com/torvalds/linux/blob/v6.12/fs/binfmt_elf.c#L1110-L1119)按覆盖 e_phoff 的可加载段计算地址。临时构建使用已重定位的段虚拟地址加 e_phoff 减段文件偏移，得到 0x400040。单项改动恢复启动，已定位 SRT 加载问题。各组单次耗时只用于区分启动阶段。
+程序为 ET_EXEC，没有 PT_PHDR。首个 PT_LOAD 的文件偏移为 0，虚拟地址为 0x400000，e_phoff 为 0x40。当时的[加载器](../../../native/crates/spatial-runtime/src/loader.rs)以加载偏移加 e_phoff 初始化 AT_PHDR，本例加载偏移为零，未能从 PT_PHDR 覆盖。崩溃指令在遍历程序头时从 0x40 读取首项类型，尚未完成本地启动。[Linux 6.12 ELF 装载实现](https://github.com/torvalds/linux/blob/v6.12/fs/binfmt_elf.c#L1110-L1119)按覆盖 e_phoff 的可加载段计算地址。临时构建使用已重定位的段虚拟地址加 e_phoff 减段文件偏移，得到 0x400040。单项改动恢复启动，已定位 SRT 加载问题。各组单次耗时只用于区分启动阶段。
 
 已清理专用目录、临时诊断代码和实验库，重新构建无探针实验包并保留数据恢复原 Runtime Lab APK 及库路径。未修改产品加载器或安装 Next，尚未复验用户账户下的组织设置、登录和联网，未测 Release。
 

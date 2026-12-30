@@ -36,7 +36,7 @@ env DOTNET_GCHeapHardLimit=10000000 /usr/bin/code --user-data-dir=/home/spatiald
 
 2026-12-13，Swan Android 16 增量 20261204022939，SpatialStudio Next Debug，code 1.140.0-9。用户打开 SSH 后，11:33:59 的 sharedprocess.log 中 Remote Explorer、SSH Config Editor 和 Remote SSH 均报 UnknownError、Executed: false，无数字内部码。包内 vsce-sign 入口和原厂程序均可执行，入口仍为子进程设置 DOTNET_GCHeapHardLimit=10000000。
 
-经 scripts/adb-linux.sh 和 RuntimeProbeService 在已有 SRT 会话以普通用户调用一次原入口 --help，零窗口。标准错误记录 external SIGSYS nr=0236 data=00000，Bash 报错误的系统调用，状态 159。按 [Linux 6.12 调用表](https://raw.githubusercontent.com/torvalds/linux/v6.12/include/uapi/asm-generic/unistd.h) 对应 get_mempolicy。SRT [信号分派](../../../SpatialStudio/spatial-runtime/src/dispatch.c) 没有为该调用返回 ENOSYS，本次进入未处理信号终止分支。PRoot 的 默认处理（`upstream/proot/src/tracee/seccomp.c`） 对进入该分支的宿主受限调用返回 ENOSYS。此次未在 PRoot 重跑。微软模块只在收到数字退出码时设置 didExecute，信号终止与界面日志一致。直接复现确认校验器启动受阻，未取得原 GUI 子进程的信号现场，未验证修复、扩展安装或远端连接。已清理临时脚本、输出及目录，未改用户配置，Release 不在范围内。
+经 scripts/adb-linux.sh 和 RuntimeProbeService 在已有 SRT 会话以普通用户调用一次原入口 --help，零窗口。标准错误记录 external SIGSYS nr=0236 data=00000，Bash 报错误的系统调用，状态 159。按 [Linux 6.12 调用表](https://raw.githubusercontent.com/torvalds/linux/v6.12/include/uapi/asm-generic/unistd.h) 对应 get_mempolicy。当时 SRT [信号分派](../../../native/crates/spatial-runtime/src/dispatch.rs)没有为该调用返回 ENOSYS，本次进入未处理信号终止分支。PRoot 的 默认处理（`upstream/proot/src/tracee/seccomp.c`） 对进入该分支的宿主受限调用返回 ENOSYS。此次未在 PRoot 重跑。微软模块只在收到数字退出码时设置 didExecute，信号终止与界面日志一致。直接复现确认校验器启动受阻，未取得原 GUI 子进程的信号现场，未验证修复、扩展安装或远端连接。已清理临时脚本、输出及目录，未改用户配置，Release 不在范围内。
 
 ### Next 扩展校验器修复复验
 

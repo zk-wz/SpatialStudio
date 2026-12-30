@@ -47,7 +47,7 @@
 - 通过的路径包括 visudo 语法检查、版本查询、sudo -v、同一 PTY 的 -n 缓存命中、-l、-k 和 -K 后拒绝、另一 PTY 不复用、-S 正确与错误密码、非 wheel 拒绝。未测自然过期。
 - whoami、id、-i 和 -s 带命令、-u、-g、-H、-E 保留测试变量、管道、TTY、子命令退出码 37、未知用户和命令的拒绝、pacman -Q sudo 均符合预期，调用方仍为 UID 1000。当前策略拒绝任意 -D 目录，符合 [sudoers 工作目录规则](https://man.archlinux.org/man/sudoers.5.en)，命令内切换目录成功。
 - sudo -n su -c 'id -u' 在有效缓存下仍额外提示一次，输入临时 root 密码后得到 0。默认 su 指向 guest-init，其 su_mode 仍要求 root 密码。直接 sudo -i 带命令无需第二次认证。
-- sudoedit 和 sudo -e 分别对隔离的 /root、/etc 测试文件拒绝编辑，提示目录可写。真实环境只读检查也显示普通身份下 /etc、/root 可写，未尝试写入。临时普通文件由 sudo 创建，root 读取为 0:0，普通用户读取为 1000:1000，再经 sudo 读取为 0:0。符合 [SRT 保存身份映射](../../../SpatialStudio/spatial-runtime/src/identity.h)的局限，不能当作标准 Linux 文件权限隔离。未放宽 sudoedit 的保护。
+- sudoedit 和 sudo -e 分别对隔离的 /root、/etc 测试文件拒绝编辑，提示目录可写。真实环境只读检查也显示普通身份下 /etc、/root 可写，未尝试写入。临时普通文件由 sudo 创建，root 读取为 0:0，普通用户读取为 1000:1000，再经 sudo 读取为 0:0。符合 [SRT 保存身份映射](../../../native/crates/spatial-runtime/src/identity.rs)的局限，不能当作标准 Linux 文件权限隔离。未放宽 sudoedit 的保护。
 
 ## 原生 sudo 交互认证
 
@@ -67,7 +67,7 @@
 
 在 Debug 私有 rootfs 使用 APK 自带 libspatial_runtime.so 的独立命令入口，以模拟普通 UID/GID 1000 启动无配置 Bash，绑定 proc、dev 和 sys。依次运行 `id -u`、`stat -c %u:%g:%a /usr/bin/sudo`、`sudo -n /usr/bin/id -u`。前两项返回 1000 和 1000:1000:755。sudo 报 /etc/sudo.conf 属主为 1000、应为 0，随后报告 no new privileges，未执行目标命令。未进入认证，不能据此判断密码、PAM 或授权规则。未开窗、未提交密码、未改账户或安装软件，无临时文件待清理。未验证正式版或交互 su。
 
-[解包器](../../../native/crates/rootfs-extract/src/lib.rs)去除宿主 setuid/setgid，[身份映射](../../../SpatialStudio/spatial-runtime/src/identity.h)按当前保存身份呈现属主，[调度器](../../../SpatialStudio/spatial-runtime/src/dispatch.c)继承当前身份执行子程序并在启用 seccomp 过滤前设置 no_new_privs。[内核文档](https://docs.kernel.org/userspace-api/no_new_privs.html)说明该标志阻止 execve 通过 setuid 获取宿主权限。[sudo 手册](https://man.archlinux.org/man/sudo.8)说明启动权限要求。此记录仅描述修改前的基线，后续见[交互认证](#原生-sudo-交互认证)。
+[解包器](../../../native/crates/rootfs-extract/src/lib.rs)去除宿主 setuid/setgid，[身份映射](../../../native/crates/spatial-runtime/src/identity.rs)按当前保存身份呈现属主，[调度器](../../../native/crates/spatial-runtime/src/exec.rs)继承当前身份执行子程序并在启用 seccomp 过滤前设置 no_new_privs。[内核文档](https://docs.kernel.org/userspace-api/no_new_privs.html)说明该标志阻止 execve 通过 setuid 获取宿主权限。[sudo 手册](https://man.archlinux.org/man/sudo.8)说明启动权限要求。此记录仅描述修改前的基线，后续见[交互认证](#原生-sudo-交互认证)。
 
 ---
 

@@ -25,7 +25,8 @@ COMPOSITOR = 'com/zkwz/spatialstudio/compositor/CompositorNative'
 PIXELS = 'com/zkwz/spatialstudio/codec/CodecPixels'
 NATIVE = 'libspatial_native.so'
 CODEC = 'libspatial_codec_pixels.so'
-PROJECT_LIBS = {NATIVE, CODEC, 'libspatial_runtime.so', 'libspatial_guestinit.so', 'libxkbcommon.so'}
+RUNTIME = 'libspatial_runtime.so'
+PROJECT_LIBS = {NATIVE, CODEC, RUNTIME, 'libspatial_guestinit.so', 'libxkbcommon.so'}
 AAR_LIBS = {
     'libandroidx.graphics.path.so', 'libc++_shared.so', 'libopencv_java5.so',
     'libmlkit_google_ocr_pipeline.so', 'libonnxruntime.so', 'libonnxruntime4j_jni.so',
@@ -223,6 +224,8 @@ def verify_elf(root, archive, readelf):
                 region = slice(max(offset, 64), offset + size)
                 check(memoryview(data)[region] == memoryview(original)[region],
                       f'{name} 在 {row[1]} 的 PT_LOAD 内容与输入不符')
+        if name == RUNTIME:
+            print(f'SRT：{len(loads)} 个加载段与生产输入一致，起始地址 {loads[0][2]}，对齐 {loads[0][-1]}')
         if name in (NATIVE, CODEC):
             symbols = output(readelf, '--dyn-syms', '--wide', '-', data=data)
             exports[name] = set(re.findall(r'\bFUNC\s+GLOBAL\s+DEFAULT\s+\d+\s+(Java_com_zkwz_spatialstudio_\w+)', symbols))

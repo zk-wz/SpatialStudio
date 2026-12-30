@@ -65,7 +65,7 @@ You can build a Debug APK without a headset. For a first contribution, pick a vi
 | Change window layout, hit testing, or resizing | [A window handoff](docs/design/ARCHITECTURE.md) | [Window host](SpatialStudio/spatial-window-host) |
 | Bring a Linux app to App Center | [App attributes](AppCenterServer/apps/APP-ATTRIBUTES.md) | [Existing recipes](AppCenterServer/apps) |
 | Trace a frame or an input event | [Cross-module contracts](docs/engineering/README.md) | [Compositor and renderer](native/crates) |
-| Work on Linux execution or session lifetime | [Runtime design](docs/design/platform/runtime/README.md) | [Runtime](SpatialStudio/spatial-runtime) · [Supervisor](SpatialStudio/runtime-supervisor) |
+| Work on Linux execution or session lifetime | [Runtime design](docs/design/platform/runtime/README.md) | [Rust runtime](native/crates/spatial-runtime) · [Supervisor](SpatialStudio/runtime-supervisor) |
 
 ## First-time setup
 

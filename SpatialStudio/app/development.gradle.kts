@@ -30,15 +30,6 @@ if (!selectedNdkProperties.isFile) {
     throw GradleException("Selected Android NDK is missing source.properties: $selectedNdkHome")
 }
 val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
-val buildSpatialRuntime by tasks.registering(Exec::class) {
-    val runtime = rootProject.file("spatial-runtime")
-    val binary = nativeBinariesDir.get().file("arm64-v8a/libspatial_runtime.so").asFile
-    inputs.dir(runtime.resolve("src"))
-    inputs.file(runtime.resolve("build.sh"))
-    outputs.file(binary)
-    doFirst { binary.parentFile.mkdirs() }
-    commandLine("bash", runtime.resolve("build.sh"), binary)
-}
 val initializationGate = providers.gradleProperty("initializationGate").orElse("false").get().let {
     it.toBooleanStrictOrNull() ?: throw GradleException("initializationGate must be true or false")
 }
@@ -152,24 +143,25 @@ val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
     outputs.file(spatialNativeSo)
 }
 
-val buildGuestInit = tasks.register<Exec>("buildGuestInit") {
+fun guestExecutable(task: String, crate: String, binary: String) = tasks.register<Exec>(task) {
     dependsOn(prepareUsvg)
     group = "build"
-    description = "Builds guest-init (static musl) with the Linux toolchain"
+    description = "Builds $crate (static musl) with the Linux toolchain"
     workingDir = rootProject.file("..")
-    linuxScript(
-        "../scripts/build-guest-rust.sh",
-        "guest-init",
-    )
+    linuxScript("../scripts/build-guest-rust.sh", crate)
     inputs.files(
         rootProject.file("../scripts/build-guest-rust.sh"),
-        rootProject.file("../native/crates/guest-init/Cargo.toml"),
-        rootProject.file("../native/crates/guest-init/src"),
+        rootProject.file("../native/crates/$crate/Cargo.toml"),
+        rootProject.file("../native/crates/$crate/src"),
+        rootProject.file("../native/rust-toolchain.toml"),
         rootProject.file("../native/Cargo.toml"),
         rootProject.file("../native/Cargo.lock"),
     )
-    outputs.file(layout.buildDirectory.file("nativeBinaries/arm64-v8a/libspatial_guestinit.so"))
+    outputs.file(nativeBinariesDir.map { it.file("arm64-v8a/$binary") })
 }
+val buildSpatialRuntime = guestExecutable("buildSpatialRuntime", "spatial-runtime", "libspatial_runtime.so")
+val buildGuestInit = guestExecutable("buildGuestInit", "guest-init", "libspatial_guestinit.so")
+
 val buildXkbCommon = tasks.register<Exec>("buildXkbCommon") {
     group = "build"
     description = "Cross-compiles the pinned libxkbcommon with the Linux toolchain"
@@ -266,7 +258,7 @@ val rustRemaps = listOf(
     "--remap-path-prefix=${System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"}=/cargo",
     "--remap-path-prefix=${System.getenv("RUSTUP_HOME") ?: "${System.getProperty("user.home")}/.rustup"}=/rustup",
 ).joinToString("\u001f")
-listOf(cargoBuildNative, buildGuestInit, buildGuestClient).forEach { producer ->
+listOf(cargoBuildNative, buildSpatialRuntime, buildGuestInit, buildGuestClient).forEach { producer ->
     producer.configure {
         inputs.property("rustRemaps", rustRemaps)
         environment("CARGO_ENCODED_RUSTFLAGS", rustRemaps)

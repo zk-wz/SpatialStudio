@@ -91,7 +91,7 @@ class Project:
         if llvm:
             if not re.search(r'Machine:\s+AArch64\b', run(llvm / 'llvm-readelf', '-h', src)):
                 raise ValueError(f'不是 AArch64：{origin}')
-            # Zig 的 DWARF 含构建机路径。只移除调试节，不改变 SRT 映射布局。
+            # 只移除可能含构建机路径的调试节，不改变 SRT 映射布局。
             data = subprocess.check_output([llvm / 'llvm-strip', '--strip-debug', '-o', '-', src])
         else:
             data = src.read_bytes()
@@ -113,7 +113,7 @@ class Project:
             src = ROOT / name
             if name.startswith('benchmarks/assets/benchmark-kit/') and not src.name.startswith('.'):
                 self.copy(src, f'{ASSETS}/{src.relative_to(ROOT / "benchmarks/assets")}')
-            elif name.startswith(('native/', 'SpatialStudio/spatial-runtime/', 'scripts/guest-audio/',
+            elif name.startswith(('native/', 'scripts/guest-audio/',
                                   'upstream/patches/smithay/', 'upstream/patches/usvg/', 'SpatialStudio/codec-bridge/src/main/c/')) or name == 'versions/manifest.json':
                 self.copy(src, f'{REPRO}/{name}')
             elif name.startswith('SpatialStudio/'):
