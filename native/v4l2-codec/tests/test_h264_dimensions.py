@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Independent SPS bitstreams: dimensions/crop and bounded rejection."""
 import ctypes
+import errno
 from pathlib import Path
 import random
 import sys
@@ -51,11 +52,21 @@ def main():
         assert check(packet) == (1,width,height)
         assert check(b'\x00\x00\x01\x09\xf0' + packet) == (1,width,height)
     assert check(sps(1920,1080,high_depth=2))[0] == -1
+    assert ctypes.get_errno() == errno.ENOTSUP
     assert check(sps(1920,1080,interlaced=True))[0] == -1
     assert check(sps(48,64))[0] == -1
     assert check(sps(3840,2176))[0] == -1
     assert check(b'\x00\x00\x01\x67\xff')[0] == -1
     assert check(b'\x00\x00\x01\x09\xf0')[0] == 0
+    # Even an escape beyond the crop fields must have a valid following byte.
+    for suffix in (b'\x00\x00\x03', b'\x00\x00\x03\x04'):
+        assert check(sps(64, 64) + suffix) == (-1, 0, 0)
+        assert ctypes.get_errno() == errno.EINVAL
+    packet = sps(64, 64, high_depth=0)
+    assert check(packet + b'\x00\x00\x03\x01') == (1, 64, 64)
+    assert check(packet.ljust(65536 + 5, b'\xff')) == (1, 64, 64)
+    assert check(packet.ljust(65536 + 6, b'\xff')) == (-1, 0, 0)
+    assert ctypes.get_errno() == errno.EINVAL
     rng = random.Random(17)
     for _ in range(5000):
         result, width, height = check(b'\x00\x00\x01\x67' + rng.randbytes(rng.randrange(128)))

@@ -16,8 +16,38 @@ static void setup(struct sv4l2_device *d,unsigned type,unsigned pixel) {
  assert(sv4l2_ioctl(d,VIDIOC_S_FMT,&f)==0);
  struct v4l2_requestbuffers r={.type=type,.memory=V4L2_MEMORY_MMAP,.count=2};assert(sv4l2_ioctl(d,VIDIOC_REQBUFS,&r)==0);
 }
+static void missing_sps(const char *name, unsigned uid) {
+    struct sv4l2_device *d = sv4l2_create(name, uid, 60);
+    assert(d);
+    unsigned type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+    struct v4l2_format f = {.type = type, .fmt.pix_mp.pixelformat = V4L2_PIX_FMT_H264};
+    assert(sv4l2_ioctl(d, VIDIOC_S_FMT, &f) == 0);
+    struct v4l2_event_subscription sub = {.type = V4L2_EVENT_SOURCE_CHANGE};
+    assert(sv4l2_ioctl(d, VIDIOC_SUBSCRIBE_EVENT, &sub) == 0);
+    struct v4l2_requestbuffers r = {.type = type, .memory = V4L2_MEMORY_MMAP, .count = 2};
+    assert(sv4l2_ioctl(d, VIDIOC_REQBUFS, &r) == 0);
+    assert(sv4l2_ioctl(d, VIDIOC_STREAMON, &type) == 0);
+    struct v4l2_plane p = {.bytesused = 4};
+    struct v4l2_buffer b = {.type = type, .memory = r.memory, .length = 1, .m.planes = &p};
+    b.timestamp.tv_sec = INT64_MAX / 1000000;
+    b.timestamp.tv_usec = INT64_MAX % 1000000 + 1;
+    assert(sv4l2_ioctl(d, VIDIOC_QBUF, &b) == -1 && errno == EINVAL);
+    b.timestamp.tv_usec--;
+    assert(sv4l2_ioctl(d, VIDIOC_QBUF, &b) == 0);
+    assert(sv4l2_poll(d, 0) == 0);
+    struct v4l2_event event;
+    assert(sv4l2_ioctl(d, VIDIOC_DQEVENT, &event) == -1 && errno == EAGAIN);
+    b.index = 1;
+    assert(sv4l2_ioctl(d, VIDIOC_QBUF, &b) == 0);
+    assert(sv4l2_poll(d, 0) == -1 && errno == ENODATA);
+    assert(sv4l2_ioctl(d, VIDIOC_DQEVENT, &event) == -1 && errno == ENODATA);
+    assert(sv4l2_ioctl(d, VIDIOC_STREAMOFF, &type) == 0);
+    assert(sv4l2_ioctl(d, VIDIOC_DQBUF, &b) == -1 && errno == EAGAIN);
+    sv4l2_destroy(d);
+}
 int main(int argc,char **argv) {
  assert(argc==3);struct sv4l2_device *d=sv4l2_create(argv[1],(unsigned)strtoul(argv[2],NULL,10),60);assert(d);
+ missing_sps(argv[1], (unsigned)strtoul(argv[2], NULL, 10));
  struct v4l2_capability caps;assert(sv4l2_ioctl(d,VIDIOC_QUERYCAP,&caps)==0);assert(caps.device_caps&V4L2_CAP_VIDEO_M2M_MPLANE);
  struct v4l2_queryctrl control={.id=V4L2_CID_MIN_BUFFERS_FOR_CAPTURE};
  assert(sv4l2_ioctl(d,VIDIOC_QUERYCTRL,&control)==0&&control.minimum==4&&control.maximum==4&&(control.flags&V4L2_CTRL_FLAG_READ_ONLY));

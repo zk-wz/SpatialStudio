@@ -1,0 +1,9 @@
+{
+  global:
+    sv4l2_create; sv4l2_destroy; sv4l2_ioctl; sv4l2_memory_fd; sv4l2_mmap;
+    sv4l2_poll; sv4l2_ready; sv4l2_active; sv4l2_child_detach;
+    sv4l2_io_yield; sv4l2_codec_name; spatial_h264_dimensions;
+    open*; __open*; close*; readdir*; dup*; ioctl*; fcntl*; mmap*;
+    epoll_ctl*; poll*; ppoll*; spatial_ioctl_dispatch*; spatial_fcntl_dispatch*;
+  local: *;
+};

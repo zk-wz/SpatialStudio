@@ -14,12 +14,12 @@ mkdir -p "$out"
 gcc_dir=$(dirname "$(find /usr/lib/gcc/aarch64-linux-gnu -name crtbeginS.o -print -quit)")
 [[ -f "$gcc_dir/crtbeginS.o" ]] || exit 2
 cc=("$llvm/clang" --target=aarch64-linux-gnu --sysroot="$sysroot" --gcc-install-dir="$gcc_dir" -L"$sysroot/usr/lib" -B"$sysroot/usr/lib/" -O2 -Wall -Wextra)
-"${cc[@]}" -Werror -fPIC -shared native/v4l2-codec/codec_device.c native/v4l2-codec/h264_dimensions.c -Wl,-soname,libspatial-v4l2.so.1 -o "$out/libspatial-v4l2.so.1"
+source native/v4l2-codec/build-libraries.sh
+build_libraries aarch64-unknown-linux-gnu "$out" "${cc[@]}"
 wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$out/xdg-shell-client-protocol.h"
 wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$out/xdg-shell-client-protocol.c"
 "${cc[@]}" -I"$ffmpeg/usr/include" -I"$out" native/v4l2-codec/tests/video_consumer.c "$out/xdg-shell-client-protocol.c" "$out/libspatial-v4l2.so.1" -L"$ffmpeg/usr/lib" -Wl,-rpath,'$ORIGIN:/usr/lib/spatialstudio-codec' -lavformat -lavcodec -lavutil -lEGL -lGLESv2 -lwayland-client -lwayland-egl -pthread -o "$out/video-consumer"
 
-"${cc[@]}" -Werror -fPIC -shared native/v4l2-codec/codec_device.c native/v4l2-codec/h264_dimensions.c native/v4l2-codec/posix_diagnostic.c -pthread -ldl -Wl,-soname,libspatial-v4l2-posix.so -o "$out/libspatial-v4l2-posix.so"
 "${cc[@]}" -Werror -I"$ffmpeg/usr/include" native/v4l2-codec/tests/ffmpeg_consumer.c -L"$ffmpeg/usr/lib" -Wl,-rpath,'/usr/lib/spatialstudio-codec' -lavformat -lavcodec -lavutil -o "$out/ffmpeg-consumer"
 "${cc[@]}" -Werror native/v4l2-codec/tests/ffmpeg_exec.c -o "$out/ffmpeg-exec"
 "${cc[@]}" -Werror native/v4l2-codec/tests/consumer_preflight.c -o "$out/consumer-preflight"

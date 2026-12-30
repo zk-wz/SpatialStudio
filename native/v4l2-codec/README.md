@@ -36,16 +36,11 @@ Host实际UID通过SO_PEERCRED核验，断连/超时显式失败；v2每五秒�
 
 ## 构建与检查
 
-路径均在仓库内，输出仅放tmp或tools。构建使用冻结Android NDK29 clang及项目Arch工具链；队列库只依赖libc/Linux UAPI，诊断入口增加pthread/dl。FFmpeg9.0.2前缀只用于自编译消费者及解复用，不要求修改其标准V4L2后端；可复用已有Moonlight工作区，但不能把私有decoder称为标准消费。
+路径均在仓库内，输出仅放tmp或tools。先按[原生工作区说明](../AGENTS.md)准备usvg，再用工作区锁定依赖构建[Rust队列与协议库](../crates/v4l2-codec)，Guest交叉构建需要aarch64-unknown-linux-gnu目标、冻结Android NDK29 clang及项目Arch工具链；UAPI使用目标Linux头文件，诊断入口增加pthread/dl。FFmpeg9.0.2前缀只用于自编译消费者及解复用，不要求修改其标准V4L2后端；可复用已有Moonlight工作区，但不能把私有decoder称为标准消费。
 
 ```bash
 scripts/run-arch-linux.sh native/v4l2-codec/build-in-arch.sh AppCenterServer/apps/moonlight/workspace/6.1.0-9/sysroot AppCenterServer/apps/moonlight/workspace/6.1.0-9/install tmp/v4l2-posix
-cc -O1 -UNDEBUG -Wall -Wextra -Werror native/v4l2-codec/codec_device.c native/v4l2-codec/h264_dimensions.c native/v4l2-codec/tests/contract_client.c -o tmp/v4l2-posix/contract-test
-python3 native/v4l2-codec/tests/test_contract.py tmp/v4l2-posix/contract-test
-cc -O1 -Wall -Wextra -Werror -fPIC -shared native/v4l2-codec/codec_device.c native/v4l2-codec/h264_dimensions.c native/v4l2-codec/posix_diagnostic.c -pthread -ldl -o tmp/v4l2-posix/posix-host.so
-cc -O1 -UNDEBUG -Wall -Wextra -Werror native/v4l2-codec/tests/posix_contract_client.c -o tmp/v4l2-posix/posix-contract-test
-python3 native/v4l2-codec/tests/test_contract.py tmp/v4l2-posix/posix-contract-test tmp/v4l2-posix/posix-host.so
-python3 native/v4l2-codec/tests/test_h264_dimensions.py tmp/v4l2-posix/posix-host.so
+bash native/v4l2-codec/tests/run-host.sh
 ```
 
 本机mock检查包顺序、NV12字节、负PTS、队列所有权、独立分配、混合poll、FD别名、续期、EOS/LAST、fork拒绝及重分配，不证明硬件。 consumer-preflight使用普通libc/UAPI核对固定Chromium153 stateful初始化合同；UNSUPPORTED是完成检查后的兼容性结果，不是程序失败或硬解通过，PARTIAL也不声明完整兼容。它不扫描真实video/DRM设备、不调用Host解码或创建窗口。Debug真机入口使用既有RuntimeProbeService和配置化Adb helper，不换装APK或改变应用默认环境；只提交测试源码，不提交本机制品或实际设备参数。
