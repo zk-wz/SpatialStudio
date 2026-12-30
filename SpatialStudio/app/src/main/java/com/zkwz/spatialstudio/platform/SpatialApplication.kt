@@ -610,8 +610,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     RootfsPaths(File(filesDir, "linux"))
                         .rootfsDir(rootfsManager.installedVersion())
                 },
-                readTestClient = { name -> readGuestBinAsset(name) },
-                readGpuProbe = { name -> readGpuProbeAsset(name) },
+                readGuestBin = ::readGuestBinAsset,
                 // Historical 261105 installs its own driver; only a committed incremental
                 // payload changes the expected identity for subsequent preparation.
                 mesaProvision = {
@@ -917,24 +916,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     internal val environmentDownloads by lazy { EnvironmentDownloads(this) }
     private lateinit var remoteEnvironment: RemoteEnvironment
 
-    /**
-     * Reads a packaged guest test client binary (guest-bin/guest-shm-client or
-     * guest-bin/guest-window-probe) for the provision step (staged into the
-     * guest /usr/local/bin).
-     */
     private fun readGuestBinAsset(name: String): ByteArray? {
-        return try {
-            assets.open("guest-bin/$name").use { it.readBytes() }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /**
-     * Reads a packaged GPU probe binary (guest-bin/guest-vk-probe or
-     * guest-bin/guest-egl-probe) for the GPU probe staging step.
-     */
-    private fun readGpuProbeAsset(name: String): ByteArray? {
         return try {
             assets.open("guest-bin/$name").use { it.readBytes() }
         } catch (e: Exception) {

@@ -32,8 +32,7 @@ data class EnvironmentPatchSource(val directory: File, val sourceVersion: String
 class GuestProvisioner(
     private val supervisor: RuntimeSupervisor,
     private val rootfsDir: () -> File,
-    private val readTestClient: (name: String) -> ByteArray?,
-    private val readGpuProbe: (name: String) -> ByteArray?,
+    private val readGuestBin: (name: String) -> ByteArray?,
     private val openMesaAsset: () -> InputStream?,
     private val prepareApplicationDefaults: (File) -> Unit = {},
     private val environmentUpdatesAllowed: () -> Boolean = { true },
@@ -198,7 +197,7 @@ class GuestProvisioner(
     private suspend fun ensureGpuProbesStagedWithLease(): Boolean {
         return try {
             for (name in listOf("guest-vk-probe", "guest-egl-probe")) {
-                val bytes = readGpuProbe(name)
+                val bytes = readGuestBin(name)
                 if (bytes == null) {
                     StructuredLog.event(
                         LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
@@ -331,7 +330,7 @@ class GuestProvisioner(
         if (argv.firstOrNull() == "/usr/bin/pacman") {
             // Fresh environments reach package installation before the final GUI/tool stage.
             // The repository preparer must already exist before its first invocation.
-            val service = checkNotNull(readTestClient("package-service")) { "Package service asset missing" }
+            val service = checkNotNull(readGuestBin("package-service")) { "Package service asset missing" }
             stageGuestExecutable(File(rootfsBase, "usr/local/bin/package-service"), service)
             val config = File(rootfsBase, "etc/spatialdesktop/appcenter-pacman.conf")
             val source = File(rootfsBase, "etc/spatialdesktop/appcenter-source").readText().trim()
@@ -559,7 +558,7 @@ class GuestProvisioner(
         val binDir = File(rootfsBase, "usr/local/bin")
         binDir.mkdirs()
         for (name in listOf("guest-shm-client", "guest-window-probe", "package-service")) {
-            readTestClient(name)?.let { bytes ->
+            readGuestBin(name)?.let { bytes ->
                 val bin = File(binDir, name)
                 stageGuestExecutable(bin,bytes)
             }
@@ -573,7 +572,7 @@ class GuestProvisioner(
         val root = rootfsBase.canonicalFile
         val wine = File(root, "usr/local/bin/spatial-wine")
         if (wine.isFile && wine.canonicalFile == wine && wineLauncherHeader(wine).startsWith(WINE_MANAGED_HEADER)) {
-            readTestClient("spatial-wine")?.let { stageGuestExecutable(wine, it) }
+            readGuestBin("spatial-wine")?.let { stageGuestExecutable(wine, it) }
         }
     }
 

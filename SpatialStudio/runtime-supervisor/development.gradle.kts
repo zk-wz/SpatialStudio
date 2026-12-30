@@ -6,14 +6,9 @@ val buildFileAssociations = tasks.register<Exec>("buildFileAssociations") {
         rootProject.file("../tools/arch-arm-sysroot/usr/lib/libgio-2.0.so"), rootProject.file("../tools/arch-arm-sysroot/usr/lib/libgobject-2.0.so"), rootProject.file("../tools/arch-arm-sysroot/usr/lib/libglib-2.0.so"))
     outputs.file(layout.buildDirectory.file("generated/file-associations/guest-tools/file-associations"))
 }
-tasks.named("preBuild").configure { dependsOn(buildFileAssociations) }
-
-tasks.named("preBuild").configure { dependsOn(":app:buildGuestServices") }
-
-val buildCredentialKeyring = tasks.register("buildCredentialKeyring") {
-    dependsOn(":app:prepareInitialSoftware")
+tasks.named("preBuild").configure {
+    dependsOn(buildFileAssociations, ":app:buildGuestServices", ":app:prepareInitialSoftware")
 }
-tasks.named("preBuild").configure { dependsOn(buildCredentialKeyring) }
 
 val prepareGuestAudio = tasks.register<Exec>("prepareGuestAudio") {
     workingDir(rootProject.file(".."))

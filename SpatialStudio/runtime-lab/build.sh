@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 set -eu
-out="$2/arm64-v8a"
+runtime="$1"
+checker="$2"
+destination="$3"
+shift 3
+out="$destination/arm64-v8a"
 mkdir -p "$out"
-cp "$1/guest-shm-client" "$out/libchecker.so"
+cp "$checker" "$out/libchecker.so"
 cp ../../native/target/aarch64-linux-android/release/libspatial_native.so ../../tools/xkbcommon-android/lib/libxkbcommon.so "$out/"
 zig cc -target aarch64-linux-musl -static -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 src/main/c/workload.c -o "$out/libworkload.so"
 zig cc -target aarch64-linux-musl -static -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 src/main/c/linkinterrupt.c -o "$out/liblinkinterrupt.so"
 zig cc -target aarch64-linux-musl -static -fno-pie -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 src/main/c/imagecase.c -o "$out/libimagecase.so"
-cp "$1/libspatial_runtime.so" "$out/"
+cp "$runtime" "$out/"
 zig cc -target aarch64-linux-gnu.2.38 -pthread -O2 -Wall -Wextra -Werror src/main/c/process.c -o "$out/libprocesscase.so"
 zig cc -target aarch64-linux-gnu.2.38 -O2 -Wall -Wextra -Werror src/main/c/terminal.c -o "$out/libterminal.so"
 zig cc -target aarch64-linux-gnu.2.38 -O2 -Wall -Wextra -Werror src/main/c/socketcase.c -o "$out/libsocketcase.so"
@@ -41,10 +45,10 @@ row = json.loads(Path('versions/rootfs-download.json').read_text())['artifact']
 print(download(row, Path('downloads/archlinuxarm') / row['fileName'], verify_patch=True).resolve())
 PY
 )
-if [[ $# == 4 ]]; then
-    stage="$2/../lab-guest"
+if [[ $# == 2 ]]; then
+    stage="$destination/../lab-guest"
     mkdir -p "$stage"
-    tar -xf "$3" -C "$stage" ./usr/bin/udevadm ./usr/lib/systemd/libsystemd-shared-262.1-1.so ./usr/bin/bash ./usr/lib/libreadline.so.8.3
+    tar -xf "$1" -C "$stage" ./usr/bin/udevadm ./usr/lib/systemd/libsystemd-shared-262.1-1.so ./usr/bin/bash ./usr/lib/libreadline.so.8.3
     cp "$stage/usr/bin/udevadm" "$out/libudevadm.so"
     cp "$stage/usr/bin/bash" "$out/libbash.so"
     cp "$stage/usr/lib/libreadline.so.8.3" "$out/libreadlineguest.so"
@@ -54,7 +58,7 @@ if [[ $# == 4 ]]; then
     cp "$stage/usr/lib/libncursesw.so.6.6" "$out/libncursesguest.so"
     cp "$libs/libm.so.6" "$out/libmguest.so"
     cp "$stage/usr/bin/find" "$out/libfind.so"
-    cp "$4" "$out/librg.so"
+    cp "$2" "$out/librg.so"
 else
     systemd=libsystemd-shared-261.2-1.so
     tar -xOzf "$archive" "./usr/lib/systemd/$systemd" > "$out/$systemd"

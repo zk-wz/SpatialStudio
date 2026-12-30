@@ -31,17 +31,19 @@ val appCases = providers.gradleProperty("runtimeLabApps").orNull == "true"
 val binaries = layout.buildDirectory.dir(if (appCases) "lab-apps" else "lab")
 val buildLab by tasks.registering(Exec::class) {
     dependsOn(":app:cargoBuildNative", ":app:buildGuestClient", ":app:prepareInitialBuildSysroot", ":app:buildXkbCommon", ":app:buildSpatialRuntime")
-    val reference = rootProject.file("app/build/nativeBinaries/arm64-v8a")
+    val runtime = rootProject.file("app/build/nativeBinaries/arm64-v8a/libspatial_runtime.so")
+    val checker = rootProject.file("app/guest-bin-asset/guest-bin/guest-shm-client")
     inputs.dir("src/main/c")
-    inputs.file(reference.resolve("libspatial_runtime.so"))
-    inputs.files(reference.resolve("guest-shm-client"), rootProject.file("../native/target/aarch64-linux-android/release/libspatial_native.so"), rootProject.file("../tools/xkbcommon-android/lib/libxkbcommon.so"))
+    inputs.files(runtime, checker, rootProject.file("../native/target/aarch64-linux-android/release/libspatial_native.so"), rootProject.file("../tools/xkbcommon-android/lib/libxkbcommon.so"))
     val libs = rootProject.file("../tools/arch-arm-sysroot/usr/lib")
     inputs.files(listOf("ld-linux-aarch64.so.1", "libc.so.6", "libgcc_s.so.1").map { libs.resolve(it) })
     inputs.files(rootProject.file("../versions/rootfs-download.json"), rootProject.file("../scripts/lib/artifact.py"))
     inputs.file("build.sh")
     outputs.dir(binaries)
-    commandLine("bash", "build.sh", reference, binaries.get().asFile)
+    commandLine("bash", "build.sh", runtime, checker, binaries.get().asFile)
     if (appCases) {
+        // prepare-desktop.sh stages the Vulkan and EGL clients from the app's Guest assets.
+        dependsOn(":app:buildGpuClients")
         // The initial image supplies the tools; subsequent deltas need not contain a guest base.
         val selection = JsonSlurper().parse(rootProject.file("../versions/environment-patches.json")) as Map<*, *>
         val patch = (selection["selectedPatches"] as List<*>).first()

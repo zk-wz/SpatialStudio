@@ -9,7 +9,7 @@
 ## Build
 
 - No Termux or Android binaries. Link dynamically against glibc. Depend only on wayland-client, xdg-shell protocol headers and the guest-provided Vulkan loader or glvnd EGL. Generate xdg-shell protocol code at build time with wayland-scanner; never commit it.
-- `scripts/build-gpuclients-linux.sh` uses the project's Arch build environment and `scripts/mesa/build-gpuclients-in-wsl.sh`, then runs the ELF gate. Outputs: `tools/gpu-probes/` (Git-ignored), `app/build/nativeBinaries/arm64-v8a/` and `app/guest-bin-asset/guest-bin/`.
+- `scripts/build-gpuclients-linux.sh` uses the project's Arch build environment and `scripts/mesa/build-gpuclients-in-wsl.sh`, then runs the ELF gate. Outputs: `tools/gpu-probes/` (Git-ignored) and `app/guest-bin-asset/guest-bin/`.
 - Prepare isolated build dependencies only when a compiler, scanner or protocol file is missing. Reuse complete tools without forcing remote host database synchronization for routine source rebuilds. Check AArch64 and NEEDED on every build. This does not waive official source or signature checks.
 
 ## Device invariants

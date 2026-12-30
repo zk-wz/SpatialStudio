@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Prepare the pinned headless keyring component without changing package databases."""
-import base64
 import hashlib
 import json
 from pathlib import Path
-import subprocess
 import tarfile
 import urllib.request
 import zipfile
@@ -14,18 +12,17 @@ OUTPUT = ROOT / 'SpatialStudio/runtime-supervisor/build/generated/credential-key
 
 
 def main():
-    manifest = ROOT / 'scripts/guest-keyring/packages.json'
-    rows = json.loads(manifest.read_text())['packages']
+    manifest = (ROOT / 'scripts/guest-keyring/packages.json').read_bytes()
+    metadata = json.loads(manifest)
     cache = ROOT / 'downloads/guest-keyring'
     cache.mkdir(parents=True, exist_ok=True)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     selected = {}
-    for row in rows:
+    for row in metadata['packages']:
         package = cache / row['filename']
         if not package.exists():
             with urllib.request.urlopen(row['url'], timeout=60) as source:
                 package.write_bytes(source.read())
-        pass
         with tarfile.open(package) as archive:
             for member in archive:
                 name = member.name.removeprefix('./')
@@ -33,15 +30,13 @@ def main():
                     if member.isfile() or member.issym() or member.islnk():
                         with archive.extractfile(member) as source:
                             selected[name] = (source.read(), bool(member.mode & 0o111))
-    selected['packages.json'] = (manifest.read_bytes(), False)
-    for license in json.loads(manifest.read_text()).get('licenses', []):
+    selected['packages.json'] = (manifest, False)
+    for license in metadata.get('licenses', []):
         path = cache / license['filename']
         if not path.exists():
             with urllib.request.urlopen(license['url'], timeout=30) as source:
                 path.write_bytes(source.read())
-        body = path.read_bytes()
-        pass
-        selected['licenses/' + license['filename']] = (body, False)
+        selected['licenses/' + license['filename']] = (path.read_bytes(), False)
     selected['keyring-helper'] = ((OUTPUT / 'keyring-helper').read_bytes(), True)
     record = {'schemaVersion': 1, 'files': {name: {'sha256': hashlib.sha256(body).hexdigest(), 'bytes': len(body), 'executable': executable}
               for name, (body, executable) in sorted(selected.items())}}

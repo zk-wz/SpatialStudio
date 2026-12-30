@@ -113,7 +113,7 @@ class Project:
             src = ROOT / name
             if name.startswith('benchmarks/assets/benchmark-kit/') and not src.name.startswith('.'):
                 self.copy(src, f'{ASSETS}/{src.relative_to(ROOT / "benchmarks/assets")}')
-            elif name.startswith(('native/', 'scripts/guest-audio/',
+            elif name.startswith(('native/', 'scripts/guest-audio/', 'scripts/wine-audio/',
                                   'upstream/patches/smithay/', 'upstream/patches/usvg/', 'SpatialStudio/codec-bridge/src/main/c/')) or name == 'versions/manifest.json':
                 self.copy(src, f'{REPRO}/{name}')
             elif name.startswith('SpatialStudio/'):

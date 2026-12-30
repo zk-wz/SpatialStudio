@@ -5,13 +5,12 @@ source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
 component="${1:-}"
 case "$component" in
-    spatial-runtime|guest-init|guest-clients|guest-services) ;;
+    spatial-runtime|guest-init) out_dir="$REPO_ROOT/SpatialStudio/app/build/nativeBinaries/arm64-v8a" ;;
+    guest-clients|guest-services) out_dir="$REPO_ROOT/SpatialStudio/app/guest-bin-asset/guest-bin" ;;
     *) die "usage: $0 spatial-runtime|guest-init|guest-clients|guest-services" ;;
 esac
 readelf_bin="$(ndk_bin llvm-readelf)"
-out_dir="$REPO_ROOT/SpatialStudio/app/build/nativeBinaries/arm64-v8a"
-asset_dir="$REPO_ROOT/SpatialStudio/app/guest-bin-asset/guest-bin"
-mkdir -p "$out_dir" "$asset_dir"
+mkdir -p "$out_dir"
 
 if [[ "$component" == guest-services ]]; then
     export ARCH_ARM_SYSROOT="$TOOLS_DIR/arch-arm-sysroot"
@@ -34,7 +33,7 @@ if [[ "$component" == guest-services ]]; then
         built="$CARGO_TARGET_DIR/$target/release/$name"
         elf_header=$("$readelf_bin" -h "$built")
         grep -q 'Machine:.*AArch64' <<< "$elf_header" || die "$name is not AArch64"
-        if [[ "$name" == mpris ]]; then cp "$built" "$media_dir/"; else cp "$built" "$asset_dir/"; fi
+        if [[ "$name" == mpris ]]; then cp "$built" "$media_dir/"; else cp "$built" "$out_dir/"; fi
     done
     log "$component build complete"
     exit 0
@@ -76,7 +75,6 @@ elif [[ "$component" == "guest-init" ]]; then
 else
     for name in guest-shm-client guest-window-probe; do
         build_one "$name" "$name"
-        cp "$out_dir/$name" "$asset_dir/$name"
     done
 fi
 log "$component build complete"

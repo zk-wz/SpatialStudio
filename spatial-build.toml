@@ -2,12 +2,12 @@ repository = "zk-wz/SpatialStudio"
 kit = "3cfdf560f7fd8d24b77305e003cf3eb9090ec0c2"
 android = "SpatialStudio"
 producer_inputs = [
-    "native", "upstream", "versions", "environment-patches", "wine-patches",
+    "native", "upstream", "versions", "environment-patches",
     "AppCenterServer/apps", "AppCenterServer/bootstrap/gitcode-app.json",
     "SpatialStudio/codec-bridge/src/main/c",
     "SpatialStudio/*/development.gradle.kts", "SpatialStudio/development.gradle.kts",
     "SpatialStudio/gradle/libs.versions.toml", "SpatialStudio/gradle/wrapper/gradle-wrapper.properties",
-    "scripts/guest-*", "scripts/initial-software", "scripts/mesa/build-gpuclients-in-wsl.sh",
+    "scripts/guest-*", "scripts/wine-audio", "scripts/initial-software", "scripts/mesa/build-gpuclients-in-wsl.sh",
     "scripts/build-*.sh", "scripts/prepare-*.sh", "scripts/vibelab/export.py", "scripts/spatial-build.sh",
     "scripts/prepare-arm-sysroot.py", "scripts/package-arm-sysroot.py", "scripts/fetch-xkbdata-linux.sh",
     "scripts/lib/linux-common.sh", "scripts/lib/arch-build-common.sh", "scripts/lib/bootstrap-linux-common.sh",

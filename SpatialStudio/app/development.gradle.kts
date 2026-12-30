@@ -20,7 +20,7 @@ val selectedNdkProperties = selectedNdkHome.resolve("source.properties")
 if (!selectedNdkProperties.isFile) {
     throw GradleException("Selected Android NDK is missing source.properties: $selectedNdkHome")
 }
-val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
+val nativeBinariesDir = layout.projectDirectory.dir("build/nativeBinaries/arm64-v8a")
 val initializationGate = providers.gradleProperty("initializationGate").orElse("false").get().let {
     it.toBooleanStrictOrNull() ?: throw GradleException("initializationGate must be true or false")
 }
@@ -147,7 +147,7 @@ fun guestExecutable(task: String, crate: String, binary: String) = tasks.registe
         rootProject.file("../native/Cargo.toml"),
         rootProject.file("../native/Cargo.lock"),
     )
-    outputs.file(nativeBinariesDir.map { it.file("arm64-v8a/$binary") })
+    outputs.file(nativeBinariesDir.file(binary))
 }
 val buildSpatialRuntime = guestExecutable("buildSpatialRuntime", "spatial-runtime", "libspatial_runtime.so")
 val buildGuestInit = guestExecutable("buildGuestInit", "guest-init", "libspatial_guestinit.so")
@@ -207,7 +207,7 @@ tasks.register<Sync>("syncLibmpvJni") {
     outputs.dir(mediaJniDir)
 }
 
-// nativeBinaries also contains probes and can retain outputs from older builds.
+// Sync only the current task outputs, not stale binaries from older builds.
 val runtimeJniDir = layout.buildDirectory.dir("runtimeJniLibs")
 val syncRuntimeJni by tasks.registering(Sync::class) {
     group = "build"
@@ -231,13 +231,12 @@ val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
         rootProject.file("../native/crates/guest-window-probe/Cargo.toml"),
         rootProject.file("../native/crates/guest-window-probe/src"),
         rootProject.file("../native/crates/guest-window-probe/wl_subcompositor.xml"),
+        rootProject.file("../native/rust-toolchain.toml"),
         rootProject.file("../native/Cargo.toml"),
         rootProject.file("../native/Cargo.lock"),
     )
     outputs.files(
-        layout.buildDirectory.file("nativeBinaries/arm64-v8a/guest-shm-client"),
         file("guest-bin-asset/guest-bin/guest-shm-client"),
-        layout.buildDirectory.file("nativeBinaries/arm64-v8a/guest-window-probe"),
         file("guest-bin-asset/guest-bin/guest-window-probe"),
     )
 }
@@ -265,9 +264,6 @@ tasks.withType<Exec>().configureEach {
     }
 }
 
-
-val buildMesa = tasks.register("buildMesa") { dependsOn(prepareInitialSoftware, prepareInitialBuildSysroot) }
-
 val fetchRootfs = tasks.register<Exec>("fetchRootfs") {
     group = "build"
     description = "Fetches and transcodes the Arch Linux ARM rootfs with Linux tools"
@@ -282,13 +278,10 @@ val fetchRootfs = tasks.register<Exec>("fetchRootfs") {
     outputs.dir(file("rootfs-asset/rootfs"))
 }
 
-val fetchXkbData = tasks.register("fetchXkbData") { dependsOn(prepareInitialSoftware) }
-
-val fetchSharedFonts = tasks.register("fetchSharedFonts") { dependsOn(prepareInitialSoftware) }
-
 val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     group = "build"
     description = "Cross-builds the GPU probe clients with the Linux toolchain"
+    dependsOn(prepareInitialSoftware, prepareInitialBuildSysroot)
     workingDir = rootProject.file("..")
     linuxScript("../scripts/build-gpuclients-linux.sh")
     inputs.files(
@@ -303,8 +296,6 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
         file("guest-bin-asset/guest-bin/guest-egl-probe"),
     )
 }
-buildGpuClients.configure { dependsOn(buildMesa) }
-val fetchGuestBase = tasks.register("fetchGuestBase") { dependsOn(prepareInitialSoftware) }
 
 val buildGuestServices = tasks.register<Exec>("buildGuestServices") {
     group = "build"
@@ -366,11 +357,7 @@ tasks.named("preBuild") {
         "syncNativeJni",
         syncRuntimeJni,
         buildGuestClient,
-        buildMesa,
         buildGpuClients,
-        fetchXkbData,
-        fetchSharedFonts,
-        fetchGuestBase,
         buildGuestServices,
     )
 }
@@ -428,8 +415,7 @@ extensions.configure<ApplicationExtension> {
     // Only the download descriptors enter the APK, never the environment payload.
     sourceSets["main"].assets.srcDir(file("environment-patch-asset"))
     sourceSets["main"].assets.srcDir(spatialEnvironmentAssets)
-    // xkb data + guest test client are generated assets (gitignored); both are
-    // guaranteed present by preBuild (fetch/build tasks + gates above).
+    // Guest clients and services are staged directly by their preBuild producers.
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))
     sourceSets["main"].assets.srcDir(rootProject.file("../benchmarks/assets"))
 }
