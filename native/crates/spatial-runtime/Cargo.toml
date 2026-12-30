@@ -1,0 +1,25 @@
+[package]
+name = "spatial-runtime"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# Keep the AArch64 image out of host test builds and the Linux fixture
+# out of Android and non-Unix workspaces.
+loader = []
+linux-fixture = []
+
+[dependencies]
+libc = { version = "0.2", default-features = false }
+
+# The product entry replaces the process image, not a host test harness.
+[[bin]]
+name = "spatial-runtime"
+path = "src/main.rs"
+required-features = ["loader"]
+test = false
+bench = false
+
+[[example]]
+name = "home_links"
+required-features = ["linux-fixture"]
