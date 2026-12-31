@@ -37,7 +37,7 @@ Mac 键盘用 `Control + Option` 代替 `Ctrl + Alt`。如果程序收进了系�
 
 ## 当前版本与兼容性
 
-项目面向 **PICO Space Pro**（PICO OS 6.3 及以上，Android 16，ARM64）。当前[源码版本](versions/manifest.json)为 **1.3.0**。Spatial SDK 版本是构建依赖，不是头显固件版本。各版本的使用变化见[更新日志](docs/guides/CHANGELOG.md)。
+项目面向 **PICO Space Pro**（PICO OS 6.3 及以上，Android 16，ARM64）。当前[源码版本](versions/manifest.json)为 **2.0.0**。Spatial SDK 版本是构建依赖，不是头显固件版本。各版本的使用变化见[更新日志](docs/guides/CHANGELOG.md)。
 
 - 应用中心里还可以点刷新按钮旁的「＋」，从 Android 文件管理器或 Linux 主目录导入可信的 **ARM64 Type 2 AppImage**。应用需要提供有效的桌面入口。
 - 部分 Windows 软件可以通过可选的 Wine 扩展运行。架构、权限、图形和输入都会影响兼容性，请按[具体软件和版本](docs/work/apps/README.md)查看已测范围和已知问题。
