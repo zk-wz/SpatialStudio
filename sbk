@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Run the pinned SpatialBuildKit from an adjacent checkout or a private local cache."""
+import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,6 +39,22 @@ if not matches(kit):
     if not matches(kit):
         raise SystemExit(f'Unexpected build kit checkout: {kit}')
 command = [sys.executable, str(kit / 'sbk'), *sys.argv[1:]]
-if os.name == 'nt':
-    sys.exit(subprocess.call(command))
-os.execv(sys.executable, command)
+args = sys.argv[2:] if sys.argv[1:2] == ['--local'] else sys.argv[1:]
+if args[:1] != ['debug'] or any(
+    arg in ('-h', '--help', '-m', '--dry-run', '-PinitializationGate=true', '-PfullStageEnvironmentDemo=true')
+    or arg.startswith(('-I', '--init-script')) for arg in args[1:]
+):
+    if os.name == 'nt':
+        sys.exit(subprocess.call(command))
+    os.execv(sys.executable, command)
+
+result = subprocess.run(command)
+if result.returncode:
+    raise SystemExit(result.returncode)
+
+# Keep SBK's fixed install path and name the user-facing copy from the same version as Gradle.
+version = json.loads((ROOT / 'versions/manifest.json').read_text(encoding='utf-8'))['android']['versionName']
+apk = ROOT / 'dist/apk/debug' / f'SpatialStudio-debug-{version}.apk'
+apk.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(ROOT / 'tmp/sbk/app-debug.apk', apk)
+print(apk)

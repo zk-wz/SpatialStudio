@@ -93,7 +93,7 @@ Windows 直接用 PowerShell，不需要进入 WSL。若由 uv 管理 Python 3.1
 
 Docker 构建共享 `sbk-builder` 和缓存。已停止的容器由 `debug` 自动启动，当前引擎尚无 Builder 时才执行 `init`。版本冲突先对照 `sbk status` 和[项目锁](spatial-build.toml)，不要自行[切换版本](docs/guides/CONFIGURATION.md#docker-构建)。
 
-三种方式都会导出 **`tmp/sbk/app-debug.apk`**。上述命令不运行单元测试，也不把整个 Linux 系统打进 APK。需要自定义路径或遇到下载问题，见[本机配置](docs/guides/CONFIGURATION.md)和 [ARM 编译输入](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入)。
+三种方式都将标准调试版保存到 **`dist/apk/debug/SpatialStudio-debug-<versionName>.apk`**。安装脚本使用同一次构建的 `tmp/sbk/app-debug.apk`。版本号只加在文件名里。上述命令不运行单元测试，也不把整个 Linux 系统打进 APK。需要自定义路径或遇到下载问题，见[本机配置](docs/guides/CONFIGURATION.md)和 [ARM 编译输入](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入)。
 
 ### Debug 真机
 
@@ -104,6 +104,6 @@ Docker 构建共享 `sbk-builder` 和缓存。已停止的容器由 `debug` 自�
 | Windows | `python sbk adb devices -l` | `python sbk adb -s SERIAL install -r tmp/sbk/app-debug.apk` |
 | Linux | `./scripts/adb-linux.sh devices -l` | `./scripts/install-linux.sh --configuration Debug --no-launch` |
 
-在头显里手动打开 **Spatial Studio Debug**。初始化完成后，试着在终端输入文字，再带着终端切换空间。Debug 与正式版使用独立的应用数据和 Linux 主目录。如果提示签名冲突，**不要直接卸载**，卸载会删除该应用的数据。
+在头显里手动打开 **空间工作台调试版**（`com.zkwz.spatialstudio.debug`）。初始化完成后，试着在终端输入文字，再带着终端切换空间。Debug 与正式版使用独立的应用数据和 Linux 主目录。如果提示签名冲突，**不要直接卸载**，卸载会删除该应用的数据。
 
 [按改动选择检查](docs/guides/DEVELOPMENT.md) · [当前进展](docs/progress/progress.md) · [已知问题](docs/work/README.md) · [第三方材料与分发边界](docs/guides/SOURCE-DISTRIBUTION.md) · [文档地图](docs/README.md)

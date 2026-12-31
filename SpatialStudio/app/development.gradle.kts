@@ -394,7 +394,7 @@ extensions.configure<ApplicationExtension> {
                 manifestPlaceholders["applicationLabel"] = "@string/initialization_gate_label"
             } else {
                 applicationIdSuffix = ".debug"
-                resValue("string", "debug_app_label", "Spatial Studio Debug")
+                resValue("string", "debug_app_label", "空间工作台调试版")
                 manifestPlaceholders["applicationLabel"] = "@string/debug_app_label"
             }
         }

@@ -7,7 +7,7 @@ Apply the linked rules relevant to the task. Module instructions never grant per
 ## Before editing
 
 1. Read and apply the [validation policy](.agents/skills/development-validation-policy/SKILL.md) before any modification. Do not add defensive validation to a new feature on your own. If necessary, explain the check, what it rejects, and the consequences, then obtain explicit approval. Preserve existing validation unless the user specifically authorizes its removal, relaxation, or replacement.
-2. Work in English. Report to the user and write commit messages in Simplified Chinese. Check the worktree and index before editing. Keep other people's changes intact. Follow the [workspace rules](docs/maintenance/WORKSPACE.md) for collaboration, tools, WSL2, browser sessions, and temporary files. If the user suspends subagents, do not start or reuse them until explicitly allowed again.
+2. Work in English. Use Simplified Chinese for reports and commits. Check the worktree and index before editing. Preserve others' changes. Follow the [workspace rules](docs/maintenance/WORKSPACE.md) for collaboration, tools, WSL2, browser sessions, and temporary files. If the user suspends subagents, do not start or reuse them until explicitly allowed again.
 3. Check [compatibility](README.md#version-and-compatibility), [progress](docs/progress/progress.md), [designs](docs/design/README.md), [plans](docs/plans/README.md), and [issues](docs/work/README.md). Verify [device evidence](docs/evidence/README.md) against firmware, build, signing variant, and steps. SDK and firmware versions differ.
 4. Analysis alone does not authorize edits. When asked to implement, research, update the design and a plan citing it, implement, and deliver in the same session. Work by topic, not numbered phases. Discuss changes to agreed behavior, data retention, or permissions first. See [decision practices](docs/maintenance/DECISIONS.md).
 
@@ -22,7 +22,13 @@ Apply the linked rules relevant to the task. Module instructions never grant per
 
 ## Build and delivery
 
-Use the [repository root](README.md#first-time-setup), not `SpatialStudio/`. Windows + Docker: `python sbk debug checkModuleBoundaries` (PowerShell with uv: `& (uv python find 3.12) sbk debug checkModuleBoundaries`); Linux + Docker: `./sbk debug checkModuleBoundaries`; native Linux: `./sbk --local debug checkModuleBoundaries`. Do not switch Windows to WSL. Reuse `sbk-builder`: `debug` starts it if stopped. Only initialize a missing builder on a running engine. Report mismatched pins; do not recreate containers, clear volumes or change locks.
+Default Debug uses `com.zkwz.spatialstudio.debug` and launcher label `空间工作台调试版`. Deliver `dist/apk/debug/SpatialStudio-debug-<versionName>.apk`. Keep Gradle's `app-debug.apk`. Scope explicit overrides to the requested variant.
+
+Build from the [repository root](README.md#first-time-setup). Do not switch Windows to WSL. Reuse `sbk-builder`. `debug` starts it if stopped. Initialize only a missing builder on a running engine. Report pin mismatches. Do not recreate containers, clear volumes or change locks.
+
+- Windows + Docker uses `python sbk debug checkModuleBoundaries` (PowerShell with uv uses `& (uv python find 3.12) sbk debug checkModuleBoundaries`).
+- Linux + Docker uses `./sbk debug checkModuleBoundaries`.
+- Native Linux uses `./sbk --local debug checkModuleBoundaries`.
 
 | Scope | Action |
 | --- | --- |
@@ -53,11 +59,11 @@ The [delivery policy](docs/maintenance/DELIVERY.md) applies across modules, scri
 
 ## Documentation and commits
 
-Follow [documentation maintenance](docs/maintenance/DOCUMENTATION.md). The four root documents are `README.md` (English), `README.zh-CN.md` (Simplified Chinese), `PHILOSOPHY.md`, and `AGENTS.md`. Write the philosophy and every `AGENTS.md` in English; keep the two READMEs in sync. Other project documentation uses Simplified Chinese. Limit each `AGENTS.md` to 10,000 characters, each document to 15,000 characters, and each directory to 15 direct documents. Split by topic and link from an index. Use one line per paragraph, list item, or Bash command. Preserve historical experiments, development records, unresolved issues, and acceptance status.
+Follow [documentation maintenance](docs/maintenance/DOCUMENTATION.md). Keep four root documents. Sync English `README.md` and Simplified Chinese `README.zh-CN.md`. Write `PHILOSOPHY.md` and all `AGENTS.md` in English, other docs in Simplified Chinese. Limit `AGENTS.md` to 10,000 characters, other docs to 15,000 and each directory to 15 direct documents. Split by topic and link from an index. Use one line per paragraph, list item, or Bash command. Preserve historical experiments, development records, unresolved issues, and acceptance status.
 
-Commit only when explicitly asked to organize the work for commit or to commit. Include only this session's changes unless asked to include all work. Reorganizing documentation does not authorize a commit. Do not push, upload, publish, submit for review, remove remote assets, or clear user data without explicit permission.
+Commit only on explicit request to commit or prepare a commit. Include only this session's changes unless asked for all work. Documentation cleanup alone does not authorize commits. Do not push, upload, publish, submit for review, remove remote assets, or clear user data without explicit permission.
 
-Read the following local context only when the corresponding PICO plugins are installed.
+Read local context only for installed PICO plugins.
 
 <!-- pico-cli:plugin-context:pico-spatial-agentic-tools:start -->
 ## Plugin Context
