@@ -38,9 +38,9 @@ internal fun microphoneVolumeStep(percent: Float): Int = (percent / 10f).roundTo
 data class AppPreferences(
     val linuxFontSize: GuestFontSize = GuestFontSize.MEDIUM,
     val displayLanguage: DisplayLanguage? = null,
-    val linuxKeyboardMode: LinuxKeyboardMode = LinuxKeyboardMode.HIDDEN,
+    val linuxKeyboardMode: LinuxKeyboardMode = InputMethodSettings.DEFAULT_SHARED_KEYBOARD,
     val linuxTouchpadScrollPercent: Int = TouchpadScrollSpeed.DEFAULT,
-    val linuxInputMethod: LinuxInputMethod = LinuxInputMethod.SYSTEM,
+    val linuxInputMethod: LinuxInputMethod = InputMethodSettings.DEFAULT_SHARED_METHOD,
     val linuxBuiltinInputMethod: String = InputMethodSettings.DEFAULT_BUILTIN,
     val linuxInputMethodScalePercent: Int = InputMethodSettings.DEFAULT_SCALE,
     val screenshot: ScreenshotPreferences = ScreenshotPreferences(),
@@ -50,7 +50,7 @@ data class AppPreferences(
     val windowDragScroll: Boolean = false,
     val fileBrowser: com.zkwz.spatialstudio.windowhost.FileBrowserPreferences = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(),
     val immersiveGazeCursorEnabled: Boolean = false,
-    val immersiveKeyboardEntryVisible: Boolean = false,
+    val immersiveKeyboardEntryVisible: Boolean = InputMethodSettings.DEFAULT_IMMERSIVE_KEYBOARD_ENTRY_VISIBLE,
     val mouseWheelMode: MouseWheelMode = MouseWheelMode.WINDOWS,
     val navigationQuickActions: List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned,
     val microphoneVolumePercent: Int = 100,
@@ -102,11 +102,19 @@ internal object SettingsCodec {
             } else {
                 val storedFont = doc.opt("linux.fontSize")
                 val font = GuestFontSize.entries.firstOrNull { it.name == storedFont }
-                val keyboard = LinuxKeyboardMode.entries.firstOrNull { it.wireValue == doc.opt("linux.keyboardMode") }
-                    ?: LinuxKeyboardMode.HIDDEN
-                val requestedMethod = LinuxInputMethod.entries.firstOrNull { it.wireValue == doc.opt("linux.inputMethod") }
+                val storedMethod = doc.opt("linux.inputMethod") ?: InputMethodSettings.DEFAULT_SHARED_METHOD.wireValue
+                val requestedMethod = LinuxInputMethod.entries.firstOrNull { it.wireValue == storedMethod }
                     ?: LinuxInputMethod.SYSTEM
+                val storedKeyboard = doc.opt("linux.keyboardMode")
+                val keyboard = when {
+                    storedKeyboard != null -> LinuxKeyboardMode.entries.firstOrNull { it.wireValue == storedKeyboard }
+                        ?: LinuxKeyboardMode.HIDDEN
+                    // Preserve an explicit system IME when no keyboard was saved with it.
+                    requestedMethod == LinuxInputMethod.SYSTEM -> LinuxKeyboardMode.HIDDEN
+                    else -> InputMethodSettings.DEFAULT_SHARED_KEYBOARD
+                }
                 val method = InputMethodSettings.effectiveMethod(keyboard, requestedMethod)
+                val keyboardEntry = doc.opt("shell.keyboardEntryVisible") ?: InputMethodSettings.DEFAULT_IMMERSIVE_KEYBOARD_ENTRY_VISIBLE
                 val translationBindings = readTranslationBindings(doc)
                 val screenshotDefaults = ScreenshotPreferences()
                 val reservedShortcuts = listOf(
@@ -143,7 +151,7 @@ internal object SettingsCodec {
                                 com.zkwz.spatialstudio.windowhost.FileBrowserPreferences.paths((0 until rows.length().coerceAtMost(64)).mapNotNull { rows.opt(it) as? String })
                             }),
                         immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: false,
-                        immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: false,
+                        immersiveKeyboardEntryVisible = keyboardEntry == true,
                         mouseWheelMode = if (doc.opt("input.mouseWheelMode") == MouseWheelMode.MAC.wireValue)
                             MouseWheelMode.MAC else MouseWheelMode.WINDOWS,
                         microphoneVolumePercent = microphoneVolumeStep(doc.optInt("input.microphoneVolumePercent", 100).coerceIn(0, 200).toFloat()),

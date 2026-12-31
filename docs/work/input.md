@@ -2,7 +2,7 @@
 
 [维护事项](README.md) · [清单格式](../progress/todo-format.md)
 
-> 更新：2026-12-10
+> 更新：2027-01-01
 > 专题状态：进行中
 
 组合输入、候选显示与应用快捷键是不同的验收项。定位时区分 Shared / Full、原生 / Linux 窗口、当前焦点及软硬键盘；不得把一种入口或一个应用的通过结果推广到其它路径。路径栏和翻译面板的输入交接另见[文件与翻译](tools.md)。
@@ -51,8 +51,9 @@
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-028、P6-029
-  - 验收：设置提供默认系统、含实际名称的内置和英文输入法，支持发现已安装Fcitx引擎；显示普通入口仅系统可选并自动切系统，隐藏入口三者可选，全功能键盘禁选系统并默认内置；联动在UI/保存/读取一致，候选大小以缩小/放大/恢复默认调节，大小与Tips只在内置输入法出现，中英文切换实际有效；Full仅提供内置Fcitx5拼音和英文两个选项，不显示PICO；进入默认拼音，退出恢复Shared输入法选择。
-  - 进展：2026-11-16｜按用户最新要求Full仅列内置拼音/英文，PICO入口已移除；设置与实际路由共用工作区选择、不写Shared输入法，键盘入口显隐独立保存。Debug/静态及仅安装通过，选项显隐/输入/恢复待用户手测。
+  - 验收：Shared 首次使用默认选中内置键盘和内置输入法（Fcitx5 拼音），可发现已安装的 Fcitx 引擎。PICO 默认键盘仅可用系统输入法，物理键盘可选全部三种，PICO 全功能键盘和内置键盘仅可选内置或英文。界面、保存和读取的联动一致。仅内置输入法显示候选大小和提示，可调大小、恢复默认并切换中英文。Full 默认显示内置键盘入口，进入时默认拼音，可切换英文。退出后恢复 Shared 选择，已保存的键盘和入口设置保持不变。
+  - 进展：2027-01-01｜[两种空间的初始输入设置](../plans/input/ime/keyboard.md#两种空间的初始输入设置)已完成静态检查、Debug 构建和保留数据安装。首次使用及改选后的恢复待手动验证。
+    2026-11-16｜按用户最新要求Full仅列内置拼音/英文，PICO入口已移除；设置与实际路由共用工作区选择、不写Shared输入法，键盘入口显隐独立保存。Debug/静态及仅安装通过，选项显隐/输入/恢复待用户手测。
     2026-11-18｜修订侧栏关闭翻译后源 Linux 窗口绕过 Fcitx 的问题。Debug 与保留数据仅安装完成，拼音与 Shift 切换待用户复验。见[交付记录](../evidence/input/focus.md#关闭附属翻译后恢复-linux-输入法)。
     2026-11-18｜修订 Linux 与原生窗口之间的输入交接。Debug 已保留数据仅安装，原操作待复验。见[交付记录](../evidence/input/focus.md#原生窗口与-linux-窗口之间的输入交接)。
   - 证据：[Full灰显及固件链路](../evidence/input/system.md#full禁用pico输入法与指定固件键盘链路静态交付)；[候选复验与能力划界](../evidence/input/system.md#full系统候选再次失败与键盘能力划界)；[Full Linux浏览器定位](../evidence/input/system.md#full-linux浏览器系统键盘未弹出反馈与定位)；[Full原生静态交付](../evidence/input/system.md#full-space原生系统输入与全功能键盘静态交付)；[Shared用户确认](../evidence/input/caret.md#shared-space键盘适配用户确认通过)；[Shared原生编辑器统一输入](../evidence/input/caret.md#shared原生编辑器统一输入静态交付)；[Shared英文直通](../evidence/input/ime-3.md#shared英文选项直通与候选层距改为二分之一)；[Shared系统候选残留](../evidence/input/ime-3.md#shared内置输入法仍出现pico候选)；[Full输入法生效规则](../evidence/input/ime-3.md#沉浸模式文件编辑与中文候选缺失)；[PICO互斥修复](../evidence/input/ime.md#pico输入法与fcitx侧车互斥)；[键盘输入法联动](../evidence/home/manage.md#设置紧凑侧栏与键盘联动)；[输入法设置与候选验证](../evidence/input/ime-2.md#全功能键盘中文候选浮层)

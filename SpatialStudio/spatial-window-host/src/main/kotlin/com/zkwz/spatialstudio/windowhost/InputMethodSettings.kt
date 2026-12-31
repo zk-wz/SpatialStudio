@@ -5,6 +5,9 @@ enum class LinuxInputMethod(val wireValue: String) { SYSTEM("system"), BUILTIN("
 data class BuiltinInputMethod(val id: String, val name: String, val engine: String)
 
 object InputMethodSettings {
+    val DEFAULT_SHARED_KEYBOARD = LinuxKeyboardMode.BUILTIN
+    val DEFAULT_SHARED_METHOD = LinuxInputMethod.BUILTIN
+    const val DEFAULT_IMMERSIVE_KEYBOARD_ENTRY_VISIBLE = true
     const val DEFAULT_BUILTIN = "fcitx5:pinyin"
     const val DEFAULT_SCALE = 100
     val pinyin = BuiltinInputMethod(DEFAULT_BUILTIN, "Fcitx5 拼音", "pinyin")

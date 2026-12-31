@@ -16,7 +16,7 @@ enum class NavigationQuickAction(val wireValue: String) {
 data class NavigationQuickState(
     val pinned: List<NavigationQuickAction> = NavigationQuickAction.defaultPinned,
     val editable: Boolean = false,
-    val keyboardVisible: Boolean = false,
+    val keyboardVisible: Boolean = InputMethodSettings.DEFAULT_IMMERSIVE_KEYBOARD_ENTRY_VISIBLE,
     val keyboardEditable: Boolean = false,
     val gazeCursorEnabled: Boolean = false,
     val gazeEditable: Boolean = false,

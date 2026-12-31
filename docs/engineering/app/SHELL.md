@@ -70,9 +70,9 @@ Linux 界面大小在既有设置提供大 150%/中 125%/小 100%，linux.fontSi
 
 设置的“输入”沿用 KEYBOARD 导航身份，包含软键盘及触控板滚动速度；减慢/加快每次 10%、范围 10%～200%，默认/恢复 100%。状态来自 SettingsRepository，写入成功立即用于所有 Linux 窗口，不要求重启；保存中、只读及边界禁用相应按钮。中英文资源一起维护。
 
-Shared 键盘保存 linux.keyboardMode，缺省隐藏；隐藏模式保留应用内部输入连接与光标锚点。Application 经 SpatialWindowHostProvider 发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings 输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。
+Shared 的 `linux.keyboardMode` 和 `linux.inputMethod` 初始均为 `builtin`。Full 的 `shell.keyboardEntryVisible` 默认开启，导航快捷项与设置页共用该偏好。两种空间沿用用户已保存的选择。隐藏入口时保留应用内部输入连接与光标锚点。Application 经 SpatialWindowHostProvider 发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings 输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。
 
-Application 组合 GuestImeSession 与 ChineseInputController，按已加载输入法/键盘/候选大小偏好统一配置；侧车真实提交直接送 Native，避免重新进入 ASCII 过滤。输入法设置默认 PICO 系统、具名内置引擎或英文直通，full 与 system 互斥在 SettingsRepository 原子执行，UI 不修改系统 IME。Debug 固定拼音/切换/选词用例只操作明确的自有目标窗，状态输出限数量/几何/布尔值，不采集输入正文。
+Application 组合 GuestImeSession 与 ChineseInputController，按已加载输入法/键盘/候选大小偏好统一配置；侧车真实提交直接送 Native，避免重新进入 ASCII 过滤。内置引擎默认使用 Fcitx5 拼音。Shared 的键盘与输入法组合由 SettingsRepository 按 InputMethodSettings 原子更新，Full 的输入法由工作区独立管理。UI 不修改系统 IME。Debug 固定拼音/切换/选词用例只操作明确的自有目标窗，状态输出限数量/几何/布尔值，不采集输入正文。
 
 本机文件管理声明 MANAGE_EXTERNAL_STORAGE，设置“本机文件访问”复用 Application 级 FileAccessController；系统授权及每次 Activity 恢复重新查询，不持久化授权布尔值，不自动重启/停止会话。SRT 固定入口由 runtime-supervisor 提供，具体约定见 [存储约定](../../../SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/storage/AGENTS.md)。
 

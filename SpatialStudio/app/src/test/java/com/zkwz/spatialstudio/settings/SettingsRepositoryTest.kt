@@ -60,7 +60,7 @@ class SettingsRepositoryTest {
         val storage=MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"full","linux.inputMethod":"english","future":17}""")
         var checks=0
         val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={checks++;false})
-        assertFalse(repo.preferences().immersiveKeyboardEntryVisible)
+        assertTrue(repo.preferences().immersiveKeyboardEntryVisible)
         assertTrue(repo.saveImmersiveKeyboardEntryVisible(false).await())
         val reopened=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler))
         assertFalse(reopened.preferences().immersiveKeyboardEntryVisible)
@@ -75,9 +75,9 @@ class SettingsRepositoryTest {
     @Test fun immersiveKeyboardVisibilityDoesNotDependOnSharedKeyboardMode() {
         for (mode in LinuxKeyboardMode.entries) {
             val document = JSONObject().put("schemaVersion",1).put("linux.keyboardMode",mode.wireValue)
-            assertFalse(SettingsCodec.decode(document.toString()).values.immersiveKeyboardEntryVisible)
-            document.put("shell.keyboardEntryVisible",true)
             assertTrue(SettingsCodec.decode(document.toString()).values.immersiveKeyboardEntryVisible)
+            document.put("shell.keyboardEntryVisible",false)
+            assertFalse(SettingsCodec.decode(document.toString()).values.immersiveKeyboardEntryVisible)
         }
     }
 
@@ -285,7 +285,7 @@ class SettingsRepositoryTest {
     }
 
     @Test fun failedStandardKeyboardSavePreservesThePreviousKeyboardAndInputMethod() = runTest {
-        val storage = MemoryStorage()
+        val storage = MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"hidden","linux.inputMethod":"system"}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.BUILTIN).await())
         val before = storage.text
@@ -296,16 +296,23 @@ class SettingsRepositoryTest {
         assertEquals(LinuxInputMethod.BUILTIN, repo.preferences().linuxInputMethod)
     }
 
-    @Test fun inputMethodDefaultsToSystemAndLegacyFullKeyboardUsesBuiltin() {
-        assertEquals(LinuxInputMethod.SYSTEM, SettingsCodec.decode(null).values.linuxInputMethod)
-        assertEquals(LinuxInputMethod.SYSTEM, SettingsCodec.decode("""{"schemaVersion":1}""").values.linuxInputMethod)
+    @Test fun keyboardAndInputMethodDefaultToBuiltinAndRespectSavedChoices() {
+        for (document in listOf(null, """{"schemaVersion":1}""")) {
+            val values = SettingsCodec.decode(document).values
+            assertEquals(LinuxKeyboardMode.BUILTIN, values.linuxKeyboardMode)
+            assertEquals(LinuxInputMethod.BUILTIN, values.linuxInputMethod)
+            assertEquals(InputMethodSettings.DEFAULT_BUILTIN, values.linuxBuiltinInputMethod)
+            assertTrue(values.immersiveKeyboardEntryVisible)
+        }
+        assertEquals(LinuxInputMethod.SYSTEM, SettingsCodec.decode("""{"schemaVersion":1,"linux.inputMethod":"system"}""").values.linuxInputMethod)
         assertEquals(LinuxInputMethod.BUILTIN, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":"full"}""").values.linuxInputMethod)
         assertEquals(LinuxInputMethod.BUILTIN, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":"full","linux.inputMethod":"system"}""").values.linuxInputMethod)
         assertEquals(LinuxInputMethod.ENGLISH, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":"full","linux.inputMethod":"english"}""").values.linuxInputMethod)
     }
 
     @Test fun fullKeyboardAndBuiltinSelectionAreOneAtomicWrite() = runTest {
-        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={true})
+        val storage = MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"standard","linux.inputMethod":"system"}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), canRequestFullKeyboard = { true })
         assertEquals(LinuxInputMethod.SYSTEM,repo.preferences().linuxInputMethod)
         assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
         assertEquals(LinuxInputMethod.BUILTIN,repo.preferences().linuxInputMethod)
@@ -318,7 +325,8 @@ class SettingsRepositoryTest {
 
     @Test fun builtinKeyboardPersistsWithoutRequiringThePicoPcProtocol() = runTest {
         var picoChecks=0
-        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={picoChecks++;false})
+        val storage = MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"standard","linux.inputMethod":"system"}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), canRequestFullKeyboard = { picoChecks++; false })
         assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.BUILTIN).await())
         assertEquals(0,picoChecks)
         val saved=SettingsCodec.decode(storage.text).values
@@ -334,7 +342,8 @@ class SettingsRepositoryTest {
     }
 
     @Test fun failedKeyboardCheckDoesNotSwitchTheInputMethod() = runTest {
-        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={false})
+        val storage = MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"standard","linux.inputMethod":"system"}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), canRequestFullKeyboard = { false })
         assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
         assertEquals(LinuxInputMethod.SYSTEM,repo.preferences().linuxInputMethod);assertEquals(0,storage.writes)
     }
@@ -452,10 +461,9 @@ class SettingsRepositoryTest {
     }
 
     @Test fun keyboardPreferenceDefaultsSafelyAndPersistsWithOtherSettings() = runTest {
-        for (stored in listOf("", ",\"linux.softKeyboardOnClick\":\"false\"", ",\"linux.softKeyboardOnClick\":0")) {
-            assertFalse(SettingsCodec.decode("{\"schemaVersion\":1$stored}").values.linuxSoftKeyboardOnClick)
+        for (stored in listOf("", ",\"linux.softKeyboardOnClick\":\"false\"", ",\"linux.softKeyboardOnClick\":0", ",\"linux.softKeyboardOnClick\":true")) {
+            assertTrue(SettingsCodec.decode("{\"schemaVersion\":1$stored}").values.linuxSoftKeyboardOnClick)
         }
-        assertTrue(SettingsCodec.decode("""{"schemaVersion":1,"linux.softKeyboardOnClick":true}""").values.linuxSoftKeyboardOnClick)
         val storage = MemoryStorage("""{"schemaVersion":1,"future":{"keep":true},"app.language":"en"}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val save = repo.saveLinuxSoftKeyboardOnClick(false)
