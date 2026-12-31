@@ -274,7 +274,7 @@ impl Watcher {
         }
         let (owner, name, path) = (owner.to_owned(), name.to_owned(), path.to_owned());
         let watcher = self.clone();
-        MainContext::default().spawn_local(async move {
+        MainContext::ref_thread_default().spawn_local(async move {
             let address = format!("{owner}{path}");
             let bus = &watcher.session.bus;
             let Some(credentials) = credentials(bus, &owner).await else {

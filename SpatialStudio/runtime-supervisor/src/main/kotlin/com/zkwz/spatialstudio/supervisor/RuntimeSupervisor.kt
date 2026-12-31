@@ -189,7 +189,9 @@ class RuntimeSupervisor internal constructor(
         component
     }
 
-    /** Private, per-observer executable; unlink after the worker connects, never overwrite a live ELF. */
+    internal val busObservers = GuestBusObservers(this)
+
+    /** Private executable per bus worker; unlink after connection, never overwrite a live ELF. */
     internal fun stageBusObserver(): File {
         val binary = File.createTempFile("guest-bus-", ".bin", context.cacheDir)
         try {

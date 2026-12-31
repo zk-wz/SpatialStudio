@@ -499,6 +499,7 @@ pub fn run(session: Rc<Session>) -> Result<(), u8> {
             }
         },
     )?;
+    let pending = downloads.clone();
     session.listen(false, move |cmd| {
         if cmd.kind == READ_ART && cmd.token == 0 {
             downloads.borrow_mut().cancel(0);
@@ -515,5 +516,6 @@ pub fn run(session: Rc<Session>) -> Result<(), u8> {
             }
         }
     });
+    pending.borrow_mut().cancel(0);
     Ok(())
 }

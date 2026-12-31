@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host-only SMP1/SST1 contracts on a private session bus with independent clients."""
+"""Shared bus helper on a private session bus with independent media and tray clients."""
 import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -29,16 +29,42 @@ def child(argv):
         proc.stdout.close()
 
 
-def exercise(work):
-    endpoint = 'guest-mpris-test-' + uuid.uuid4().hex
+def same_process(control, peer):
+    def pid(sock):
+        return struct.unpack('3i', sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+    assert pid(control) == pid(peer)
+
+
+@contextlib.contextmanager
+def listener():
+    endpoint = 'guest-bus-test-' + uuid.uuid4().hex
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
         server.bind('\0' + endpoint)
         server.listen()
         server.settimeout(5)
-        with child([work / 'mpris', endpoint, str(os.getuid())]) as bridge:
-            peer, _ = server.accept()
-            with peer, peer.makefile('rb') as stream:
-                peer.settimeout(5)
+        yield server, endpoint
+
+
+@contextlib.contextmanager
+def attach(control, server, endpoint, magic):
+    control.sendall(magic + bytes([len(endpoint)]) + endpoint.encode())
+    peer, _ = server.accept()
+    with peer:
+        same_process(control, peer)
+        peer.settimeout(5)
+        yield peer
+
+
+def ping(control):
+    with listener() as (server, endpoint), attach(control, server, endpoint, b'SBP1') as probe:
+        assert probe.recv(4, socket.MSG_WAITALL) == b'SBP1'
+        return probe.recv(1)
+
+
+def exercise_media(work, control):
+    with listener() as (server, endpoint):
+        with attach(control, server, endpoint, b'SMP1') as peer:
+            with peer.makefile('rb') as stream:
 
                 def fields(fmt):
                     fmt = '>' + fmt
@@ -145,6 +171,7 @@ def exercise(work):
                             remote = until(title='第一首'); send(6, remote['token'], remote['rev']); assert started.wait(2)
                             # The download is still blocked; control and Seeked must not wait for it.
                             send(4, remote['token'], 12000, '/first'); until(position=12000)
+                            assert ping(control) == b'\1'
                             release.set(); assert until(event='art', token=remote['token'])['bytes'] == b'cover'
                             started.clear(); release.clear()
                             send(6, remote['token'], remote['rev']); assert started.wait(2)
@@ -164,23 +191,12 @@ def exercise(work):
                             until(event='removed', token=blocked['token'])
                     finally:
                         release.set(); http.shutdown(); thread.join()
-            assert bridge.wait(timeout=3) == 0
 
 
-def exercise_tray(work):
-    endpoint = 'guest-tray-test-' + uuid.uuid4().hex
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
-        server.bind('\0' + endpoint)
-        server.listen()
-        server.settimeout(5)
-        with child([work / 'mpris', endpoint, str(os.getuid() + 1), '--tray']) as mismatch:
-            peer, _ = server.accept()
-            with peer:
-                assert mismatch.wait(timeout=3) == 4 and peer.recv(1) == b''
-        with child([work / 'mpris', endpoint, str(os.getuid()), '--tray']) as bridge:
-            peer, _ = server.accept()
-            with peer, peer.makefile('rb') as stream:
-                peer.settimeout(5)
+def exercise_tray(work, control):
+    with listener() as (server, endpoint):
+        with attach(control, server, endpoint, b'SST1') as peer:
+            with peer.makefile('rb') as stream:
                 assert stream.read(4) == b'SST1'
 
                 def text():
@@ -201,9 +217,25 @@ def exercise_tray(work):
                 with child([work / 'tray-fixture']) as app:
                     token = update(app, 'Indicator', 3)
                     assert app.stdout.readline() == b'registered\n'
-                    send(1, token)
-                    assert app.stdout.readline() == b'shown\n'
-                    assert update(app, 'Visible', 3) == token
+                    with listener() as (server2, name), attach(control, server2, name, b'SMP1') as media:
+                        assert media.recv(4, socket.MSG_WAITALL) == b'SMP1'
+                        with child([work / 'player', '']) as player:
+                            assert player.stdout.readline() == b'ready\n'
+                            assert media.recv(1) == b'\1'
+                            media.sendall(b'\x02')  # Partial command must not stall the other clients.
+                            assert ping(control) == b'\1'
+                            # Existing connections live on, but a new authentication must fail.
+                            (work / 'bus').rename(work / 'held')
+                            try:
+                                assert ping(control) == b'\0'
+                                peer.settimeout(1)
+                                send(1, token)
+                                assert update(app, 'Visible', 3) == token
+                                assert app.stdout.readline() == b'shown\n'
+                            finally:
+                                (work / 'held').rename(work / 'bus')
+                                peer.settimeout(5)
+                    assert ping(control) == b'\1'
                     send(2, token)
                     assert app.stdout.readline() == b'quit\n'
                     assert update(app, 'Visible', 1) == token
@@ -218,6 +250,22 @@ def exercise_tray(work):
                     assert current != token and replacement.stdout.readline() == b'registered\n'
                     send(2, token); send(1, current)
                     assert replacement.stdout.readline() == b'shown\n'
+
+
+def exercise(work):
+    with listener() as (server, endpoint):
+        with child([work / 'mpris', endpoint, str(os.getuid() + 1)]) as mismatch:
+            peer, _ = server.accept()
+            with peer:
+                assert mismatch.wait(timeout=3) == 4 and peer.recv(1) == b''
+        with child([work / 'mpris', endpoint, str(os.getuid())]) as bridge:
+            control, _ = server.accept()
+            with control:
+                control.settimeout(5)
+                assert control.recv(4, socket.MSG_WAITALL) == b'SBC1'
+                exercise_tray(work, control)
+                exercise_media(work, control)
+                assert ping(control) == b'\1'
             assert bridge.wait(timeout=3) == 0
 
 
@@ -252,15 +300,18 @@ def build(work):
 
 def main():
     if len(sys.argv) == 2:
-        exercise(Path(sys.argv[1]))
-        exercise_tray(Path(sys.argv[1]))
+        work = Path(sys.argv[1])
+        with child(['dbus-daemon', '--session', '--nofork', '--nopidfile', '--print-address=1',
+                    '--address=unix:path=' + str(work / 'bus')]) as daemon:
+            os.environ['DBUS_SESSION_BUS_ADDRESS'] = daemon.stdout.readline().decode().strip()
+            exercise(work)
         return
     scratch = ROOT / 'tmp'; scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='mpris-', dir=scratch) as directory:
         work = Path(directory)
         build(work)
-        subprocess.run(['dbus-run-session', '--', sys.executable, __file__, str(work)], check=True, timeout=25)
-        print('MPRIS and tray discovery, owner changes, actions, properties, credentials and covers PASS')
+        subprocess.run([sys.executable, __file__, str(work)], check=True, timeout=25)
+        print('Shared PID, independent media and tray, fresh Ping, owner changes, controls and covers PASS')
 
 
 if __name__ == '__main__':

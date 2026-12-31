@@ -51,7 +51,7 @@ impl Downloads {
         let cancel = Arc::new(AtomicBool::new(false));
         state.running = Some((request.token, cancel.clone()));
         drop(state);
-        MainContext::default().spawn_local(async move {
+        MainContext::ref_thread_default().spawn_local(async move {
             let Request {
                 name,
                 owner,

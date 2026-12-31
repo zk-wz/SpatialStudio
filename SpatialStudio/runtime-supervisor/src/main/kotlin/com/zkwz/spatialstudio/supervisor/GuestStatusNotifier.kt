@@ -24,7 +24,7 @@ class GuestStatusNotifier(supervisor: RuntimeSupervisor, scope: CoroutineScope) 
     @Volatile private var active: TraySession? = null
 
     init {
-        scope.launch(Dispatchers.IO) { supervisor.observeSessionBus(BusObserver.TRAY, ::exchange) }
+        scope.launch(Dispatchers.IO) { supervisor.busObservers.observe(BusObserver.TRAY, ::exchange) }
     }
 
     override fun show(item: GuestTrayItem) { active?.request(item, quit = false) }
