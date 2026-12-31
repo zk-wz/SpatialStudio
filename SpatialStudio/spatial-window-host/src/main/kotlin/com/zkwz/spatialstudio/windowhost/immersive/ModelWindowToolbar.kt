@@ -58,8 +58,8 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     val raster=rememberModelHostRaster(scene,scene.chromeKey(window.id,part),window.id)
     ModelRasterScope(raster) {
         val titlePadding=if(part==ModelChromePart.TITLE) 8.dp else 0.dp
-        // Read reveal progress in the draw phase to avoid recomposition on every frame.
-        val modifier=Modifier.fillMaxSize().graphicsLayer {alpha=window.chromeProgress}
+        // Keep the producer drawable even at rest. The Stage applies reveal opacity to the GPU leaf.
+        val modifier=Modifier.fillMaxSize()
             .modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster,edge={window.edgeFadeFor(part)}) {window.chromeProgress*scene.onboarding.frameControlAlpha(window.id,ModelControl.DRAG)}
         ModelChromePlate(modifier,part,
             contentPadding=PaddingValues(horizontal=titlePadding)) {

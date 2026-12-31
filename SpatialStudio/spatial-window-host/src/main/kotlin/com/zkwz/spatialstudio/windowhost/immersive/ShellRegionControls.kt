@@ -13,6 +13,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
@@ -38,6 +40,8 @@ import com.pico.spatial.ui.design.Text
 import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+private const val COLLAPSED_REGION_SCALE = .28f
+
 /** Container controls use exactly the navigation rail's glyphs and interaction feedback. */
 @Composable
 internal fun ShellRegionBar(scene: ImmersiveScene, region: ShellRegionPresentation) {
@@ -45,25 +49,60 @@ internal fun ShellRegionBar(scene: ImmersiveScene, region: ShellRegionPresentati
     val mode = scene.desktopModeForControls()
     val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     val slots = remember { mutableStateMapOf<ShellRegionPage, androidx.compose.ui.geometry.Rect>() }
-    val hovered = remember(scene, raster) {
+    val hovered = remember(scene, raster, region) {
         derivedStateOf(structuralEqualityPolicy()) {
+            if (!region.barShown) return@derivedStateOf null
             val pointer = if (scene.host.workspace.inputSource == WorkspaceInputSource.POINTER) raster.hoverPosition else raster.gazePosition
-            pointer?.let { p -> ShellRegionPage.entries.firstOrNull { slots[it]?.contains(p) == true } }
+            val size = raster.inputSize ?: return@derivedStateOf null
+            pointer?.takeIf { regionBarContains(it - raster.inputOrigin, size) }?.let { p ->
+                ShellRegionPage.entries.firstOrNull { slots[it]?.contains(p) == true }
+            }
         }
     }.value
     SideEffect { region.observeBarHover(hovered) }
     DisposableEffect(region) { onDispose { region.observeBarHover(null) } }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(region.page, hovered, mode, scene.onboarding.managedBarInput)
+        val reveal = region.barReveal
+        val shown = region.barShown
+        val pressed = !shown && scene.uiInput.captures(raster)
+        ModelPresentationFrame(region.page, hovered, mode, scene.onboarding.managedBarInput, reveal, pressed)
         BoxWithConstraints(Modifier.fillMaxSize().modelOcclusionLayer(region.barOcclusion, raster) { 1f }) {
             val corner = maxHeight / 2
-            Row(Modifier.fillMaxSize().clip(RoundedCornerShape(corner))
+            // Keep both drawings and the three button nodes mounted. The handle does not
+            // insert or remove a pointer target under the cursor during the crossfade.
+            Box(Modifier.fillMaxSize()
+                .graphicsLayer(
+                    scaleX = COLLAPSED_REGION_SCALE,
+                    scaleY = COLLAPSED_REGION_SCALE,
+                    alpha = 1f - reveal
+                )
+                .clip(RoundedCornerShape(corner))
+                .workspaceClearGlassBackground(corner, pressed, style = WorkspaceGlassStyle.NOTICE,
+                    rimScale = ShellWindowControlAppearance.plateRimScale / COLLAPSED_REGION_SCALE)
+                .drawBehind {
+                    val half = Offset(size.width * .18f, 0f)
+                    drawLine(ShellWindowControlAppearance.contentColor, center - half, center + half,
+                        strokeWidth = size.height * .11f, cap = StrokeCap.Round, alpha = .64f)
+                })
+            Row(Modifier.fillMaxSize().graphicsLayer(alpha = reveal).clip(RoundedCornerShape(corner))
                 .workspaceClearGlassBackground(corner).padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 ShellRegionPage.entries.forEach { page ->
-                    NavigationRailButton(stringResource(region.pageLabel(page)), region.pageIcon(page), Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { slots[page] = it.boundsInRoot(); if(scene.onboarding.active && page==ShellRegionPage.OPERATIONS)scene.onboarding.recordManagedBarBounds(it.boundsInRoot()) },
-                        scene.acceptsInput || page==ShellRegionPage.OPERATIONS && scene.onboarding.managedBarInput, region.page == page, 1f, reducedMotion) {
-                        if(scene.onboarding.active)scene.onboarding.openManagedSwitchPanel() else region.togglePage(page)
+                    val handle = !shown && page == ShellRegionPage.SETTINGS
+                    val label = if (handle) R.string.desktop_show_container_controls else region.pageLabel(page)
+                    val enabled = scene.acceptsInput && (shown || handle) ||
+                        page == ShellRegionPage.OPERATIONS && scene.onboarding.managedBarInput
+                    NavigationRailButton(stringResource(label), region.pageIcon(page),
+                        Modifier.weight(1f).fillMaxHeight().onGloballyPositioned {
+                            slots[page] = it.boundsInRoot()
+                            if (scene.onboarding.active && page == ShellRegionPage.OPERATIONS)
+                                scene.onboarding.recordManagedBarBounds(it.boundsInRoot())
+                        }, enabled, if (handle) null else region.page == page, 1f, reducedMotion) {
+                        when {
+                            scene.onboarding.active -> scene.onboarding.openManagedSwitchPanel()
+                            !region.barShown -> region.revealBarFromTap()
+                            else -> region.togglePage(page)
+                        }
                     }
                 }
             }

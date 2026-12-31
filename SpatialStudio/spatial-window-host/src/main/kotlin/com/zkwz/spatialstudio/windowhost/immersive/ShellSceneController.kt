@@ -102,8 +102,10 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
     private var restorePlanned = false
     private var closed = false
     private var nextInternal = -1L
-    private data class PendingNavigation(val action: DesktopAction, val gesture: GestureDirection? = null)
-    private var pendingNavigation: PendingNavigation? = null
+    private class PendingNavigation(val action: DesktopAction, val gesture: GestureDirection?) {
+        var waitingFor: WindowId? = null
+    }
+    private val pendingNavigation = ArrayDeque<PendingNavigation>()
     private var openingForDesktop: WindowId?=null
     private val preparedHidden=LinkedHashSet<WindowId>()
     internal val preparedHiddenIds: Set<WindowId> get() = preparedHidden
@@ -245,7 +247,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
             is ShellDesktopCommand.CreateTask ->command.ids.firstOrNull()
             is ShellDesktopCommand.MergeTask ->command.ids.firstOrNull()
             is ShellDesktopCommand.Apply ->null
-            is ShellDesktopCommand.Navigate ->if(command.action.ordinal<=DesktopAction.NEXT_CONTEXT.ordinal)desktop.state.value.selected else null
             else ->null
         }
         val requestedFocus = when(command) {
@@ -271,7 +272,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
             is ShellCommandResult.Preview ->previewFocus=requestedFocus?:value.plan.topology.selected?.let(ShellTargetId::Window)
             is ShellCommandResult.Accepted -> {
                 val id=if(command is ShellDesktopCommand.Navigate) {
-                    if(value.plan?.topology?.mode==ShellDesktopMode.CANOPY &&
+                    if(command.action.rotatesTrack(desktop.state.value.mode)) null
+                    else if(value.plan?.topology?.mode==ShellDesktopMode.CANOPY &&
                         (command.action==DesktopAction.PREVIOUS_CONTEXT || command.action==DesktopAction.NEXT_CONTEXT))scene.region.target
                     else (value.plan?.topology?.selected ?: if(value.plan==null) desktop.state.value.selected else null)?.let(ShellTargetId::Window)
                 } else requestedFocus
@@ -533,15 +535,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
             old.modal==modal && old.captured==capture && old.managementBlocked==blocked)return old
         return ShellComponentContext(role,ready,visible,selected,modal,capture,blocked,handleReady,frameReady)
     }
-    /** All three crops share one owner. Resolve its live state once per declaration or mount. */
-    fun chromeParts(window: ModelWindow): List<ModelChromePart> {
-        if (!window.hasExpandableChrome || !scene.windowSnap.titleAllowed(window.id)) return emptyList()
-        val context = componentContext(window)
-        val title = ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, context) != ShellComponentExposure.NONE
-        val actions = ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context) != ShellComponentExposure.NONE
-        if (title == actions) return if (title) ModelChromePart.entries else emptyList()
-        return ModelChromePart.entries.filter { (it == ModelChromePart.TITLE) == title }
-    }
     fun beforeFrame(time: Long) {
         if (closed) return
         val retired=occupyingPanels.iterator()
@@ -587,25 +580,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
         if(modalBlocked(preview?.second)!=null)cancelPreview()
         modalBlocked(transitions.pendingPlan)?.let {transitions.interrupt(it,ShellPlanRejection.MODAL_ACTIVE)}
         processManagedDrag()
-        val deferNavigation = desktop.state.value.mode == ShellDesktopMode.TILED && transitions.preparing
-        if (!deferNavigation) pendingNavigation?.let { pending ->
-            pendingNavigation = null
-            val outcome = request(ShellDesktopCommand.Navigate(pending.action))
-            pending.gesture?.let { direction ->
-                StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "hand_gesture_navigation",
-                    result = when (outcome) {
-                        is ShellCommandResult.Accepted -> "accepted"
-                        is ShellCommandResult.Rejected -> "rejected"
-                        is ShellCommandResult.Preview -> "preview"
-                        ShellCommandResult.Unchanged -> "unchanged"
-                    }, fields = buildMap {
-                        put("direction", direction.name)
-                        put("mode", desktop.state.value.mode.name)
-                        put("action", pending.action.name)
-                        (outcome as? ShellCommandResult.Rejected)?.let { put("reason", it.reason.name) }
-                    })
-            }
-        }
+        processNavigation()
         transitions.tick(time)
         updateSpanPreview()
         if(geometryDirty && !moving && !transitions.preparing && preview==null && grabbed==null && scene.interactions.capture==null &&
@@ -618,6 +593,41 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
         if (scene.interactions.capture == null && grabbed == null && spanEdit == null && !scene.modelDragActive)
             navigationPress.reset()
     }
+
+    private fun processNavigation() {
+        val pending = pendingNavigation.firstOrNull() ?: return
+        val mode = desktop.state.value.mode
+        if (mode == ShellDesktopMode.TILED && transitions.preparing) return
+        val turning = pending.action.rotatesTrack(mode)
+        if (turning) {
+            val capture = scene.interactions.capture
+            if (capture != null && capture.owner != ShellInputOwner.CONTENT_SCROLL) return
+            if (grabbed != null || spanEdit != null || scene.modelDragActive) return
+            if (pending.waitingFor?.let { facts(it)?.busyForTransition } == true) return
+        }
+        val outcome = request(ShellDesktopCommand.Navigate(pending.action))
+        // BUSY at submission has not started a transaction. Wait for its owner, never replay a failed plan.
+        if (turning && outcome is ShellCommandResult.Rejected && outcome.reason == ShellPlanRejection.BUSY) {
+            pending.waitingFor = outcome.windows.firstOrNull()
+            return
+        }
+        pendingNavigation.removeFirst()
+        pending.gesture?.let { direction ->
+            StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "hand_gesture_navigation",
+                result = when (outcome) {
+                    is ShellCommandResult.Accepted -> "accepted"
+                    is ShellCommandResult.Rejected -> "rejected"
+                    is ShellCommandResult.Preview -> "preview"
+                    ShellCommandResult.Unchanged -> "unchanged"
+                }, fields = buildMap {
+                    put("direction", direction.name)
+                    put("mode", desktop.state.value.mode.name)
+                    put("action", pending.action.name)
+                    (outcome as? ShellCommandResult.Rejected)?.let { put("reason", it.reason.name) }
+                })
+        }
+    }
+
     fun afterFrame(time: Long) {
         updateFreeWindowSnap()
         if(!teaching)scene.frozenFrames.tick()
@@ -795,6 +805,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
         scene.windowFocus.environmentJoined(plan.topology.membership.keys)
         if(!teaching)scene.frozenFrames.publish(plan)
         val previous = this.plan
+        if (previous?.topology?.mode == ShellDesktopMode.TILED && plan.topology.mode != ShellDesktopMode.TILED)
+            pendingNavigation.clear()
         this.plan = plan; anchor = plan.reference
         val stagedIds=faded.toSet()
         faded.clear()
@@ -1264,6 +1276,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
         dragTrack=null;dragTracks=emptyMap()
         focusCandidate=false;dragQueued=false
         if (tiled) {
+            // A real edit takes over the paused poses. A plain frame click resumes the row.
+            scene.scheduler.cancelRowMotion()
             val source=checkNotNull(current)
             val owner=desktop.state.value.membership[hit.window.id] as? ShellMembership.Tiled
             val local=source.reference.relative(hit.window.shellPose()).position
@@ -1667,6 +1681,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
         if (!anchor.valid) {
             lease.close(); window.endManagedSpanPreview(); return false
         }
+        scene.scheduler.cancelRowMotion()
         window.interruptMotion()
         val cell = ShellDesktopDefaults.CELL_M.toFloat()
         // A fixed axis keeps its real body size; the integer slot may still pad around it.
@@ -1974,9 +1989,15 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
         return Vector3(delta.x*x.x+delta.y*x.y+delta.z*x.z, delta.x*y.x+delta.y*y.y+delta.z*y.z, 0f)
     }
 
-    fun pause(nowNanos: Long) {cancelManipulation();if(spanEdit!=null)endSpanEdit(true);pendingNavigation=null;transitions.pause(nowNanos)}
+    fun pause(nowNanos: Long) {cancelManipulation();if(spanEdit!=null)endSpanEdit(true);pendingNavigation.clear();transitions.pause(nowNanos)}
     fun resume(nowNanos: Long) {transitions.resume(nowNanos)}
-    fun enqueue(action: DesktopAction) { pendingNavigation = PendingNavigation(action) }
+    fun enqueue(action: DesktopAction, gesture: GestureDirection? = null) {
+        // Preserve distinct turns arriving before the next frame. Other navigation still coalesces.
+        val mode = desktop.state.value.mode
+        if (!action.rotatesTrack(mode) || pendingNavigation.lastOrNull()?.action?.rotatesTrack(mode) != true)
+            pendingNavigation.clear()
+        pendingNavigation.addLast(PendingNavigation(action, gesture))
+    }
     /** Recognition runs inside the current presentation frame. Like keyboard navigation,
      * commit at the next desktop prepare boundary, not between scheduler and window ticks. */
     fun enqueueGesture(direction: GestureDirection) {
@@ -1985,7 +2006,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
         StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "hand_gesture_recognized",
             result = if (action == null) "not_applicable" else "queued",
             fields = mapOf("direction" to direction.name, "mode" to mode.name))
-        action?.let { pendingNavigation = PendingNavigation(it, direction) }
+        action?.let { enqueue(it, direction) }
     }
     override fun protections(id: WindowId): Int {
         val window=scene.windows[id]?:return 0
@@ -2016,6 +2037,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, lessonRef
         cancelSpanEdit()
         clearFreeWindowSnap()
         editLease?.close();editLease=null
+        pendingNavigation.clear()
         transitions.close();residency.clear()
         contexts.clear();occupyingPanels.clear()
         handoff=null;hiddenReveal=null;revealing.clear();preparedHidden.clear();outgoing.clear();faded.clear()

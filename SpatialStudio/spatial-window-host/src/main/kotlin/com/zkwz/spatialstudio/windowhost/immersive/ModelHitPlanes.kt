@@ -44,6 +44,8 @@ internal fun modelHitViewBounds(eye: Vector3,origin: Vector3,u: Vector3,v: Vecto
 internal fun modelHitRayDistance(origin: Vector3,reachM: Float): Float =
     sqrt(origin.x*origin.x+origin.y*origin.y+origin.z*origin.z)+reachM+HIT_VIEWER_QUANTUM_M
 
+private const val POINTER_MARGIN_M = .17f
+
 internal enum class ModelPointerSupport { BODY_MARGIN, TITLE_GAP }
 
 /** Only an overlapping ordinary body carries focus priority beyond the physical window layer. */
@@ -194,7 +196,9 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         override fun close() {shapes.forEach {it.close()};mesh?.close();base?.takeUnless {value ->shapes.any {it===value}}?.close()}
     }
     // Only the collision children inherit this switch. Never disable a window's visual or capture owner.
-    private inner class Carved(private val member: Member) : ModelHitTriangle.Pool<Entity>(32) {
+    private inner class Carved(private val member: Member) : ModelHitTriangle.Pool<Entity>(
+        if (member.key == scene.region.barKey) ShellRegionBarLayout.SURROUND_TRIANGLES else 32
+    ) {
         private val group=Entity().also {
             it.enabled=false
             member.entity.addChild(it)
@@ -223,7 +227,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private class Member(val key: Any,val family: Any,val entity: Entity,val geometry: ()->ModelGeometry?,
         val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?,
-        val depthM: Float,val hitMask: (() -> ModelHitMask?)?,val pointerSupport: ModelPointerSupport?,
+        val depthM: Float,val hitMask: (() -> ModelHitMask?)?,val pointerSupport: PointerSupport?,
         val hitPolygons: (() -> List<List<Offset>>)?,val windowBody: Boolean,val foregroundResize: ()->Boolean,
         val cornerCoverage: ((Boolean,Boolean)->Unit)?) {
         val windowFamily=isWindowMotionFamily(family)
@@ -246,7 +250,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         var outlines: List<List<Offset>>?=null
         var foregroundResize=false
         var order=0L
-        val windowBody=member.windowBody || member.pointerSupport==ModelPointerSupport.BODY_MARGIN
+        val windowBody=member.windowBody || (member.pointerSupport as? PointerSurface)?.kind==ModelPointerSupport.BODY_MARGIN
         var viewBounds: androidx.compose.ui.geometry.Rect?=null
         var pinned=false
         var eye=Vector3.ZERO
@@ -283,7 +287,41 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private val unitRectangle = listOf(listOf(Point(0f,0f),Point(1f,0f),Point(1f,1f),Point(0f,1f)))
     private val members=linkedMapOf<Any,Member>()
-    data class PointerSurface(val window: WindowId,val kind: ModelPointerSupport)
+    sealed interface PointerSupport
+    data class PointerSurface(val window: WindowId,val kind: ModelPointerSupport) : PointerSupport
+    private data object ControlMargin : PointerSupport
+
+    /** A passive plane behind an expanded control group. Real targets take precedence at any depth. */
+    inner class PointerMargin(parent: Entity, family: Any, visible: () -> Boolean) : AutoCloseable {
+        private val plane = Entity()
+        private val transform = TransformComponent()
+        private var bounds: ModelGeometry? = null
+        private val lease: AutoCloseable
+
+        init {
+            parent.addChild(plane)
+            plane.components.set(transform)
+            lease = register(plane, family, plane, { bounds }, {
+                scene.host.workspace.inputSource == WorkspaceInputSource.POINTER &&
+                    scene.acceptsContentInput && !scene.onboarding.active && visible()
+            }, pointerSupport = ControlMargin)
+        }
+
+        fun place(center: Vector3, widthM: Float, heightM: Float) {
+            val position = Vector3(center.x, center.y, -.001f)
+            if (transform.position != position) transform.position = position
+            val width = widthM + 2f * POINTER_MARGIN_M
+            val height = heightM + 2f * POINTER_MARGIN_M
+            if (bounds?.widthM == width && bounds?.heightM == height) return
+            // Clipping uses pixel units even on a surface without a raster.
+            bounds = ModelGeometry((width * 1000).roundToInt(), (height * 1000).roundToInt(), 1L, width, height)
+        }
+
+        override fun close() {
+            lease.close()
+            plane.destroy()
+        }
+    }
     private val pointerSupports=mutableMapOf<Entity,PointerSurface>()
     fun pointerSupport(entity: Entity?)=pointerSupports[entity]
     private val retired=ArrayDeque<Pair<Resource,Long>>()
@@ -338,14 +376,14 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     // proximity sampling; thickening a collider also lifts the native mouse/ray hit off the plane.
     fun register(key: Any,family: Any,entity: Entity,geometry: ()->ModelGeometry?,visible: ()->Boolean,order: ()->Long = {0},
         center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null,depthM: Float=.001f,
-        hitMask: (() -> ModelHitMask?)? = null,pointerSupport: PointerSurface? = null,
+        hitMask: (() -> ModelHitMask?)? = null,pointerSupport: PointerSupport? = null,
         hitPolygons: (() -> List<List<Offset>>)? = null,windowBody: Boolean=false,
         foregroundResize: ()->Boolean = {false},cornerCoverage: ((Boolean,Boolean)->Unit)? = null): AutoCloseable {
-        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM,hitMask,pointerSupport?.kind,hitPolygons,
+        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM,hitMask,pointerSupport,hitPolygons,
             windowBody,foregroundResize,cornerCoverage)
         val replaced=members.put(key,value)
         replaced?.let {pointerSupports.remove(it.entity);remove(it)}
-        if(pointerSupport!=null)pointerSupports[entity]=pointerSupport
+        if(pointerSupport is PointerSurface)pointerSupports[entity]=pointerSupport
         if(!windowsSuspended || !value.windowFamily || replaced?.windowFamily==false)previous?.clear()
         entity.components.set(InteractableComponent())
         return AutoCloseable {
@@ -452,7 +490,9 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         // Pointer support receives clipping without taking hits from other surfaces.
         val occluders=planes.filter {it.member.pointerSupport==null && (it.mask.full || it.foregroundResize || it.windowBody && !it.mask.empty)}
         val focusedOverlaps=mutableMapOf<WindowId,Boolean>()
-        occluders.forEach {it.prepareProjection(viewer)}
+        val projectionSources = if (planes.any { it.member.pointerSupport == ControlMargin })
+            planes.filter { it.member.pointerSupport != ControlMargin } else occluders
+        projectionSources.forEach {it.prepareProjection(viewer)}
         // The three Stage points don't determine the owner's frame or the member's Z scale.
         // Keep sampling both on a changed signature, never per pointer packet.
         rayReachM=planes.maxOfOrNull {plane ->
@@ -473,11 +513,23 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             }
             val original=member.polygons ?: unitRectangle
             var pieces=original
-            for(source in occluders) {
+            val margin = member.pointerSupport == ControlMargin
+            for(source in if (margin) projectionSources else occluders) {
                 if(source===receiver)continue
                 val sourceBounds=source.viewBounds
                 val receiverBounds=receiver.viewBounds
                 if(sourceBounds!=null && receiverBounds!=null && !sourceBounds.overlaps(receiverBounds))continue
+                if (margin) {
+                    // The rail and operation raster reserve space for their largest layout.
+                    // Only their active faces should cut holes in the surrounding blank area.
+                    val faces = when (source.member.key) {
+                        ShellNavigationBar.UTILITY_RAIL_KEY, ShellNavigationBar.OPERATION_KEY -> source.outlines
+                        else -> null
+                    }
+                    pieces = subtractSource(pieces, source, receiver, faces, acrossDepth = true)
+                    if (pieces.isEmpty()) break
+                    continue
+                }
                 // Card overlap uses the visible deck order. Carving siblings here changes the
                 // native hover identity as the preview rises and exposes another card's corner.
                 if(receiver.member.key is NavigationCardKey && source.member.key is NavigationCardKey)continue
@@ -522,17 +574,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 if(!high)continue
                 val outlines=if(navigationOverlap && source.member.key is NavigationCardKey)
                     NavigationCardGeometry.hitOutlines else source.outlines
-                if(outlines==null) {
-                    val region=source.projectedOverlap(receiver,acrossDepth=acrossDepth)
-                    if(region===ModelOverlapRegion.FULL && receiver.outlines==null) {
-                        pieces=emptyList()
-                        break
-                    }
-                    pieces=subtractProjected(pieces,region)
-                } else for(outline in outlines) {
-                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,outline,acrossDepth=acrossDepth))
-                    if(pieces.isEmpty())break
-                }
+                pieces = subtractSource(pieces, source, receiver, outlines, acrossDepth)
                 if(pieces.isEmpty())break
             }
             val clipped = if(receiver.mask.full)pieces else pieces.mapNotNull {clipRect(it,receiver.mask)}
@@ -551,9 +593,24 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 com.zkwz.spatialstudio.diagnostics.LogLevel.ERROR,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
                 "model_hit_geometry",result="failed",fields=mapOf("reason" to error.javaClass.simpleName))
         } finally {
-            for(source in occluders)source.eye=Vector3.ZERO
+            for(source in projectionSources)source.eye=Vector3.ZERO
         }
     }
+    private fun subtractSource(pieces: List<List<Point>>, source: Plane, receiver: Plane,
+        outlines: List<List<Offset>>?, acrossDepth: Boolean): List<List<Point>> {
+        if (outlines == null) {
+            val region = source.projectedOverlap(receiver, acrossDepth = acrossDepth)
+            if (region === ModelOverlapRegion.FULL && receiver.outlines == null) return emptyList()
+            return subtractProjected(pieces, region)
+        }
+        var remaining = pieces
+        for (outline in outlines) {
+            remaining = subtractProjected(remaining, source.projectedOverlap(receiver, outline, acrossDepth))
+            if (remaining.isEmpty()) break
+        }
+        return remaining
+    }
+
     private fun subtractProjected(pieces: List<List<Point>>,region: ModelOverlapRegion): List<List<Point>> {
         if(region.area<=.000001f)return pieces
         val vertices=region.vertices

@@ -18,6 +18,99 @@ import kotlin.math.roundToInt
 internal const val EMPTY_REGION_WIDTH_M = .8f
 internal const val EMPTY_REGION_HEIGHT_M = .45f
 
+/** Keep the two native handle triangles in both layouts. ModelHitTriangle.Pool retains
+ * their entities while the surrounding plate opens and closes on the same raster. */
+internal object ShellRegionBarLayout {
+    const val WIDTH_M = .34f
+    const val HEIGHT_M = .095f
+    // Two rectangular strips (4) and the two rounded ends (17 each). Only this plate
+    // needs to keep its entire surround available for the next reveal.
+    const val SURROUND_TRIANGLES = 38
+    val handle = ShellFrameRect(-ShellFrameLayout.HANDLE_HIT_WIDTH / 2f, -ShellFrameLayout.HANDLE_HIT_HEIGHT / 2f,
+        ShellFrameLayout.HANDLE_HIT_WIDTH / 2f, ShellFrameLayout.HANDLE_HIT_HEIGHT / 2f)
+    val plate = ShellFrameRect(-WIDTH_M / 2f, -HEIGHT_M / 2f, WIDTH_M / 2f, HEIGHT_M / 2f)
+
+    private val left = .5f + handle.left / WIDTH_M
+    private val right = 1f - left
+    private val bottom = .5f + handle.bottom / HEIGHT_M
+    private val top = 1f - bottom
+    private val center = listOf(
+        listOf(Offset(left, bottom), Offset(left, top), Offset(right, top)),
+        listOf(Offset(left, bottom), Offset(right, top), Offset(right, bottom)),
+    )
+    private val expanded = buildList {
+        addAll(center)
+        add(listOf(Offset(left, 0f), Offset(left, bottom), Offset(right, bottom), Offset(right, 0f)))
+        add(listOf(Offset(left, top), Offset(left, 1f), Offset(right, 1f), Offset(right, top)))
+        val end = buildList {
+            add(Offset(left, 0f))
+            for (p in navigationRoundedOutline(WIDTH_M, HEIGHT_M, HEIGHT_M / 2f)) {
+                if (p.x < 0f) add(Offset(.5f + p.x / WIDTH_M, .5f - p.y / HEIGHT_M))
+            }
+            add(Offset(left, 1f))
+        }
+        add(end)
+        add(end.asReversed().map { Offset(1f - it.x, it.y) })
+    }
+    fun hitPolygons(shown: Boolean) = if (shown) expanded else center
+
+    /** The raster is fitted by width. Use the same rounded edge as hover and release. */
+    fun containsPointer(local: Vector3, size: IntSize): Boolean {
+        val scale = size.width / WIDTH_M
+        return regionBarContains(Offset(size.width * .5f + local.x * scale, size.height * .5f - local.y * scale), size)
+    }
+}
+
+/** The extra tap interval is only for spatial contacts without a hover stream. */
+internal class ShellRegionBarMotion {
+    private val motion = ModelChromeMotion()
+    val progress get() = motion.progress
+    private var tapUntil = 0L
+
+    fun tap(now: Long, source: WorkspaceInputSource) {
+        // A direct spatial tap with no hover stream needs time for a second contact.
+        if (source == WorkspaceInputSource.SPATIAL && !motion.recentlyNear(now)) tapUntil = now + 2_000_000_000L
+        else {
+            tapUntil = 0L
+            motion.approach(now)
+        }
+    }
+
+    fun update(now: Long, source: WorkspaceInputSource, page: ShellRegionPage?, hovered: Boolean, held: Boolean, reducedMotion: Boolean) {
+        val near = page != null || hovered
+        if (source == WorkspaceInputSource.POINTER || near || held && progress > 0f) tapUntil = 0L
+        motion.present(now, near, held, forced = now < tapUntil, reducedMotion = reducedMotion)
+    }
+
+    fun reset(expanded: Boolean) {
+        tapUntil = 0L
+        motion.reset(expanded)
+    }
+}
+
+/** Raster-local capsule bounds, including the top and bottom of each button. */
+internal fun regionBarContains(point: Offset, size: IntSize): Boolean {
+    val radius = size.height / 2f
+    val dx = point.x - point.x.coerceIn(radius, size.width - radius)
+    val dy = point.y - radius
+    return dx * dx + dy * dy < radius * radius
+}
+
+/** Deliver a real outside Up to its owner. A stale in-button coordinate would
+ * instead click the old button, so terminate that press with Cancel. */
+internal enum class RegionBarRelease {
+    INSIDE, OUTSIDE, CANCEL;
+
+    companion object {
+        fun at(point: Offset, size: IntSize?, pointerOutside: Boolean, cancelled: Boolean) = when {
+            cancelled -> CANCEL
+            size != null && !regionBarContains(point, size) -> OUTSIDE
+            pointerOutside -> CANCEL
+            else -> INSIDE
+        }
+    }
+}
+
 /** The single bounded face maps horizontal wheel/touchpad to windows and vertical to workspaces/tasks. */
 internal fun shellRegionScrollAction(delta: PointerAxisDelta): DesktopAction {
     val horizontal = abs(delta.horizontal) >= abs(delta.vertical)
@@ -136,7 +229,7 @@ internal class ShellCanopySwitchNotice {
 /** Fixed central region with independently certified controls, including zero-member state. */
 internal class ShellRegionPresentation(private val scene: ImmersiveScene) : AutoCloseable {
     val id = ShellRegionId(1)
-    val target: ShellTargetId = ShellTargetId.Region(id)
+    val target = ShellTargetId.Region(id)
     val barKey = "region-bar-${id.raw}"
     private val regularMenuKey = "region-menu-${id.raw}"
     private val ordinaryIndependentMenuKey = "region-independent-menu-${id.raw}"
@@ -188,8 +281,13 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val emptyAnchor = Entity()
     val tooltipAnchor = Entity()
     val desktopBadgeAnchor = Entity()
-    val barWidthM = .34f
-    val barHeightM = .095f
+    val barWidthM = ShellRegionBarLayout.WIDTH_M
+    val barHeightM = ShellRegionBarLayout.HEIGHT_M
+    private val handleBounds = ShellRegionBarLayout.handle
+    private val barBounds = ShellRegionBarLayout.plate
+    private val barMotion = ShellRegionBarMotion()
+    var barReveal by mutableFloatStateOf(0f); private set
+    val barShown by derivedStateOf { barReveal > 0f }
     val menuWidthM = .60f
     val menuHeightM = .72f
     private val overviewWidthM = .78f
@@ -217,20 +315,28 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     var hoveredPage by mutableStateOf<ShellRegionPage?>(null); private set
     fun observeBarHover(value: ShellRegionPage?) { hoveredPage = value }
     private val cornerPixels = mutableMapOf<Any, Float>()
-    private data class HitOutline(val width: Float, val height: Float, val radius: Float, val polygons: List<List<Offset>>)
+    private data class HitOutline(val width: Float, val height: Float, val radius: Float,
+        val polygons: List<List<Offset>>)
     private val hitOutlines = mutableMapOf<Any, HitOutline>()
     fun recordCorner(key: Any, pixels: Float) { cornerPixels[key] = pixels }
     fun hitPolygons(key: Any): List<List<Offset>> {
         val geometry = scene.hostRasters[key]?.presentationGeometry ?: return emptyList()
+        if (key == barKey) return ShellRegionBarLayout.hitPolygons(barShown)
         val w = geometry.widthPx.toFloat()
         val h = geometry.heightPx.toFloat()
-        val radius = if (key == barKey) h / 2f else minOf(cornerPixels[key] ?: 0f, w / 2f, h / 2f)
+        val radius = minOf(cornerPixels[key] ?: 0f, w / 2f, h / 2f)
         val cached = hitOutlines[key]
-        if (cached != null && cached.width == w && cached.height == h && cached.radius == radius) return cached.polygons
+        if (cached != null && cached.width == w && cached.height == h && cached.radius == radius)
+            return cached.polygons
         val polygons = listOf(navigationRoundedOutline(w, h, radius).map { Offset(.5f + it.x / w, .5f - it.y / h) })
         hitOutlines[key] = HitOutline(w, h, radius, polygons)
         return polygons
     }
+
+    fun occlusionGeometry(key: Any, full: ModelGeometry): ModelGeometry =
+        if (key == barKey && !barShown) full.copy(widthM = full.widthM * handleBounds.width / barWidthM,
+            physicalHeightM = full.heightM * handleBounds.height / barHeightM)
+        else full
     val operationsOpen get() = page == ShellRegionPage.OPERATIONS
     var active by mutableStateOf(false); private set
     var empty by mutableStateOf(false); private set
@@ -305,18 +411,23 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     }
     fun surfaces(): List<Surface> = attachedSurfaces
     fun ownsKey(key: Any) = key == barKey || isMenuKey(key) || isOperationsKey(key) || isEmptyKey(key) || key == tooltipKey || key == desktopBadgeKey
-    /** Pre-mount only the at most three real empty pages so their first frames can be ready offstage. */
-    fun surfaceAttached(key:Any):Boolean=active && if(isEmptyKey(key))key in emptySurfaceKeys else surfaceVisible(key)
+    /** Tooltip visibility must not change attachment membership or retire its producer. */
+    fun surfaceAttached(key:Any):Boolean=active && when {
+        key == tooltipKey -> true
+        isEmptyKey(key) -> key in emptySurfaceKeys
+        else -> surfaceVisible(key)
+    }
     fun surfaceVisible(key: Any):Boolean = active && when {
         isMenuKey(key) -> key == menuKey && menuOpen
         isOperationsKey(key) -> key == operationsKey && operationsOpen
         key == emptyKey -> empty
         key in canopyEmptyByKey -> surfaceAttached(key) && emptyAlpha(key)>.001f
-        key == tooltipKey -> hoveredPage != null
+        key == tooltipKey -> barShown && hoveredPage != null
         key == desktopBadgeKey -> canopyNotice != null
         else -> true
     }
     private val bindLease: AutoCloseable
+    private val pointerMarginLease: AutoCloseable
     init {
         root.enabled = false
         root.components.set(TransformComponent())
@@ -325,6 +436,10 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             anchor.components.set(TransformComponent())
             root.addChild(anchor)
         }
+        pointerMarginLease = scene.hitPlanes.PointerMargin(barAnchor, id) {
+            barShown && isControlSurface(barKey) &&
+                scene.hostRasters[barKey]?.let { it.visible && scene.rasterInputEnabled(it) } == true
+        }.apply { place(Vector3.ZERO, barWidthM, barHeightM) }
         // Canopy page visuals follow the shared orbit in owner coordinates; the fixed toolbar
         // stays under the independently scheduled central root.
         canopyEmptyPages.values.forEach {page ->
@@ -382,6 +497,41 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private fun syncMenuKey(mode: ShellDesktopMode) {
         menuKey = if (mode.usesLocalWindowLayers) independentMenuKey else regularMenuKey
     }
+    fun isControlSurface(key: Any) = active && gestureControlsVisible && !scene.onboarding.active &&
+        (key == barKey || key == menuKey && menuOpen || key == operationsKey && operationsOpen)
+
+    fun revealBarFromTap() = barMotion.tap(scene.frameTimeNanos, scene.host.workspace.inputSource)
+
+
+    /** Use the fixed workspace frame. The attachment and the button raster can change under the cursor. */
+    fun controlSample(point: Vector3, source: Vector3, pointer: Boolean): ModelControlHover.Sample? {
+        if (!isControlSurface(barKey) || !scene.acceptsInput) return null
+        val center = lastPlacement?.bar ?: return null
+        return ShellFrameLayout.projectControls(root.convertPositionFrom(source, null),
+            root.convertPositionFrom(point, scene.owner), center.z) { _, distance, chromePoint ->
+            val local = chromePoint - center
+            if (barShown && pointer) {
+                if (!ShellRegionBarLayout.containsPointer(local, barSize)) return@projectControls null
+                ModelControlHover.Sample(target, 0f, true, listOf(ModelControlHover.Candidate(target, null, 0f)), nearClickedBody = true)
+            } else if (barShown) ShellFrameLayout.openChrome(target, local, barBounds, null)
+            else ShellFrameLayout.titleCandidate(target, local, distance, handleBounds, pointer, null)?.let {
+                ModelControlHover.Sample(target, 0f, true, listOf(it))
+            }
+        }
+    }
+
+    private fun syncBar() {
+        if (!active || !gestureControlsVisible || scene.onboarding.active) {
+            barMotion.reset(expanded = active)
+        } else {
+            val raster = scene.hostRasters[barKey]
+            val held = raster != null && scene.uiInput.captures(raster)
+            barMotion.update(scene.frameTimeNanos, scene.host.workspace.inputSource, page, scene.regionChromeNear, held,
+                (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion)
+        }
+        barReveal = barMotion.progress
+        if (!barShown) hoveredPage = null
+    }
     fun sync(plan: ShellDesktopPlan?, preview: ShellDesktopPlan?) {
         if (closed) return
         val state = scene.shell.desktop.state.value
@@ -403,6 +553,8 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         empty = nextActive && state.mode!=ShellDesktopMode.CANOPY && state.membership.isEmpty()
         syncCanopyEmpty(state,nextActive)
         if (wasActive != nextActive) root.enabled = nextActive
+        val wasShown = barShown
+        syncBar()
         if (!nextActive) { closePanels(); hoveredPage = null; lastPlacement = null; return }
         if (!wasActive) scene.occlusion.promote(id)
         if (page == ShellRegionPage.ADD && !overviewOpen && scene.modeSelection.flow?.let { it.additive && it.mode == state.mode } != true)
@@ -415,6 +567,9 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         val placement = shellRegionPlacement(checkNotNull(base), barHeightM, menuHeight)
         val previous = lastPlacement
         val badgeVisible = canopyNotice != null
+        // The same plane and pixel coordinates survive both edges of the reveal.
+        if (previous?.bar != placement.bar) scene.setPanelTransform(barAnchor, placement.bar, Vector3.ONE)
+        if (previous?.bar != placement.bar || barShown != wasShown) scene.invalidateMasks()
         if (previous == placement && lastOperationsHeight == operationHeight && lastBadgeVisible == badgeVisible && !layoutChanged) return
         lastPlacement = placement
         lastOperationsHeight = operationHeight
@@ -427,8 +582,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             if (badgeVisible) desktopBadgeHeightM + desktopBadgeGapM else 0f
         val tooltipPosition = Vector3(placement.bar.x,tooltipY,placement.bar.z)
         val unit = Vector3(1f)
-        val changed = scene.setPanelTransform(barAnchor, placement.bar, unit) or
-            scene.setPanelTransform(menuAnchor, placement.menu, unit) or
+        val changed = scene.setPanelTransform(menuAnchor, placement.menu, unit) or
             scene.setPanelTransform(operationsAnchor, operationPosition, unit) or
             scene.setPanelTransform(tooltipAnchor, tooltipPosition, unit) or
             scene.setPanelTransform(desktopBadgeAnchor, badgePosition, unit)
@@ -476,6 +630,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         if (closed) return
         closePanels()
         closed = true
+        pointerMarginLease.close()
         bindLease.close()
         barOcclusion.dispose(); menuOcclusion.dispose(); operationsOcclusion.dispose(); emptyOcclusion.dispose(); tooltipOcclusion.dispose(); desktopBadgeOcclusion.dispose()
         active = false

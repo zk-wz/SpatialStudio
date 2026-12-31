@@ -196,6 +196,7 @@ internal class ShellNavigationBar {
         private set
     private var orbVisual: ShellNavigationOrb? = null
     private var orbHitLease: AutoCloseable? = null
+    private var pointerMargin: ModelHitPlanes.PointerMargin? = null
     var cardRecords by mutableStateOf(emptyMap<NavigationCardKey, WindowRecord?>())
     var readyCards by mutableStateOf(emptySet<NavigationCardKey>())
     var cardFaces = emptyList<NavigationCardFace>()
@@ -275,6 +276,10 @@ internal class ShellNavigationBar {
             { window.placed && window.root.enabledInHierarchy &&
                 (if (scene.onboarding.active) scene.onboarding.navigationMoveEnabled else window.desktopAlpha > .15f) }, { 1L },
             fullShape = { listOf(ShapeResource.createSphere(it.widthM / 2)) }, depthM = diameter)
+        pointerMargin = scene.hitPlanes.PointerMargin(window.root, Window) {
+            expanded && window.placed && window.root.enabledInHierarchy && scene.panelVisible(KEY)
+        }
+        placePointerMargin()
         orb = sphere
         orbVisual = ShellNavigationOrb(scene, window.root, orbCenter, diameter)
         return window
@@ -399,16 +404,24 @@ internal class ShellNavigationBar {
                 center.x+OperationWidth.value/2f,center.y+OperationHeight.value/2f).navigationOutline()
             home.map { NavigationCardGeometry.project(NavigationCardGeometry.local(it, .105f), fanEye) }
         } else emptyList()
-        // This passive envelope joins the controls without inserting any collision shapes in the gaps.
+        // The surrounding margin observes departures without extending the group boundary.
         mouseBounds = Rect(minOf(OrbBounds.left, points.minOf { it.x }),
             minOf(OrbBounds.top, points.minOf { it.y }), maxOf(OrbBounds.right, points.maxOf { it.x }),
             maxOf(OrbBounds.bottom, points.maxOf { it.y })).inflate(10f)
+        placePointerMargin()
         // Card motion may bring the area to a stationary pointer, but only a sampled move leaves it.
         if (mousePoint?.let(mouseBounds::contains) == true) updateMousePresence()
+    }
 
+    private fun placePointerMargin() {
+        val scale = WidthMeters / Width.value
+        pointerMargin?.place(NavigationCardGeometry.local(mouseBounds.center),
+            mouseBounds.width * scale, mouseBounds.height * scale)
     }
 
     fun close() {
+        pointerMargin?.close()
+        pointerMargin = null
         orbHitLease?.close()
         orbHitLease = null
         orbVisual?.close()

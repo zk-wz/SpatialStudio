@@ -13,7 +13,9 @@ internal class ModelControllerHoverSamples {
 /** Scene-local approach ownership. Retains IDs only, never a history of eye/pointer positions. */
 internal class ModelControlHover {
     // A null control is an opened toolbar action zone: keep chrome, without making it draggable.
-    data class Candidate(val owner: Any, val control: ModelControl?, val distance: Float)
+    data class Candidate(val owner: Any, val control: ModelControl?, val distance: Float) {
+        val isTitle get() = control == ModelControl.DRAG || control == null
+    }
     data class Sample(
         val owner: Any,
         val bodyDistance: Float,
@@ -60,7 +62,7 @@ internal class ModelControlHover {
         }
         val preferred = samples.firstOrNull { it.owner == approach }
         val controls = samples.flatMap { it.controls }
-        val titles = controls.filter { it.control == ModelControl.DRAG || it.control == null }
+        val titles = controls.filter { it.isTitle }
         val pointer = input == WorkspaceInputSource.POINTER
         val clicked = samples.firstOrNull { it.owner == clickedOwner && (it.nearClickedBody || it.nearResize) }
         clickedOwner = clicked?.owner

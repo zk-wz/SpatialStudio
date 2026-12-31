@@ -49,6 +49,8 @@
 
 ## [注视、鼠标悬停与控件反馈](hover.md)
 
+- [空容器控制栏与导航球移出](hover.md#空容器控制栏与导航球移出)
+- [无限多轨窗口带回沉浸后的标题栏](hover.md#无限多轨窗口带回沉浸后的标题栏)
 - [Full Stage系统模式限定注视静态修订](hover.md#full-stage系统模式限定注视静态修订)
 - [Full Stage底条注视无需点击静态修订](hover.md#full-stage底条注视无需点击静态修订)
 - [Full Stage进入无界面静态修订](hover.md#full-stage进入无界面静态修订)

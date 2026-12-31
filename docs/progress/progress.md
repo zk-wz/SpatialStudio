@@ -24,7 +24,7 @@
 | [sudo 与文件权限](../evidence/runtime/sudo.md) | 261222 已发布并核对下载；Debug 已验证更新、认证、拒绝、缓存、`sudoedit` 写回等路径。 | 按记录区分隔离实验、升级后的设备结果和未覆盖的正式包，不扩大到全部权限语义。 |
 | [微信启动](../evidence/communication/wechat.md) | 针对退出 127 修订 SRT 主程序路径解析；Debug 编译、模块边界和保留数据安装完成。 | 从原快捷入口复验，确认程序能从自身目录找到动态库。 |
 | [安装中断](../evidence/distribution/transactions.md) | VS Code 中断留下空记录及截断文件，原修复返回 7007。空记录识别修订已交付 Debug。 | 按原环境复核修复结果，区分目录状态与实际安装。 |
-| [空间切换](../plans/desktop/management/handoff.md) | 双向窗口交接、入场顺序和退出选择已实现，保留会话，不把切换当成退出应用。 | 核对窗口布局、播放、输入及留在沉浸后台的窗口恢复。 |
+| [空间切换](../plans/desktop/management/handoff.md) | 双向交接保留会话。独立 Debug 在真机复现[多轨标题栏消失](../evidence/pointer/hover.md#无限多轨窗口带回沉浸后的标题栏)，修订后已核对终端往返、三段标题首帧、收起和关闭。 | 核对多窗布局、实体鼠标、播放及留在沉浸后台的窗口恢复。 |
 | [应用更新提示](../design/platform/APP-CENTER-OTA.md#已安装应用的更新提示) | 两种空间均已接入提示和详情入口。 | 核对应用目录确认、弹窗及卸载重装后标记刷新。 |
 
 ## 怎样继续

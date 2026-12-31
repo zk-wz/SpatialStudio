@@ -135,7 +135,7 @@ internal class ShellTransitionCoordinator(
             val fact = port.facts(window) ?: return ShellCommandResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(window))
             if (plan.blocksModal(window, fact.modal, fact.dependentWindow))
                 return ShellCommandResult.Rejected(ShellPlanRejection.MODAL_ACTIVE, listOf(window))
-            if (fact.captured || fact.guestDrag || fact.resizing)
+            if (fact.busyForTransition)
                 return ShellCommandResult.Rejected(ShellPlanRejection.BUSY, listOf(window))
         }
         if (!desktop.canCommit(plan.sourceRevision, plan.topology)) {

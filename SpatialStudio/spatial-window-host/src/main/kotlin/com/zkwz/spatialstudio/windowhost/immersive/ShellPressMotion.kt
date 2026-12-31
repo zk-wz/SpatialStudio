@@ -10,12 +10,13 @@ internal class ShellPressMotion(private val scheduler: ShellFrameScheduler) {
         // Consume the press even if it starts on a still scene. Later preview motion belongs to
         // this drag and must never be mistaken for the navigation that preceded its Down.
         handled = capture
+        scheduler.pauseRowForPress()
         val held = targets()
         if (held.isEmpty()) return
-        scheduler.cancelRowMotion()
         scheduler.cancelTrackMotion()
         val accepted = ArrayList<ShellTransitionTarget>(held.size)
         for (target in held) {
+            if (scheduler.ownsRowPose(target.id)) continue
             val lease = scheduler.acquire(target.id, ShellPoseDriver.DESKTOP) ?: continue
             val pose = target.pose
             // An exact pose stop is independent of the user's animation preference. Keep alpha
@@ -26,5 +27,9 @@ internal class ShellPressMotion(private val scheduler: ShellFrameScheduler) {
         if (accepted.isNotEmpty()) scheduler.submit(ShellTransitionBatch(accepted, reduced))
     }
 
-    fun reset() { handled = null }
+    fun reset() {
+        if (handled == null) return
+        handled = null
+        scheduler.resumeRowAfterPress()
+    }
 }

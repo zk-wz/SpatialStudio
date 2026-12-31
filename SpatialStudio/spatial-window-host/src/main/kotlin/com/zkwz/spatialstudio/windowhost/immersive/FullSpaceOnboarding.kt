@@ -392,7 +392,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     private var managedPracticeIds by mutableStateOf<List<WindowId>>(emptyList())
     private var canopySeedIds by mutableStateOf<Map<WindowId,ShellCanopyWorkspace>>(emptyMap())
     private data class ManagedNavigation(val mode:ShellDesktopMode,val canopy:ShellCanopyWorkspace,
-        val row:ShellWorkspaceId?,val selection:WindowId?,val skipped:Boolean)
+        val row:ShellWorkspaceId?,val focusU:Double?,val skipped:Boolean)
     private var pendingManagedNavigation by mutableStateOf<ManagedNavigation?>(null)
     private var managedSwitchPanelOpened by mutableStateOf(false)
     private var managedBarBounds:Rect?=null
@@ -445,7 +445,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         val result=scene.shell.request(ShellDesktopCommand.Navigate(action))
         if(result is ShellCommandResult.Accepted) {
             val state=result.plan?.topology ?: scene.shell.desktop.state.value
-            pendingManagedNavigation=ManagedNavigation(state.mode,state.activeCanopy,state.activeRow,state.selected,skipped)
+            pendingManagedNavigation=ManagedNavigation(state.mode,state.activeCanopy,state.activeRow,state.activeTrack?.focusU,skipped)
         }
     }
     fun clickManagedOperation(operation:ShellOperation) {
@@ -480,7 +480,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         if(shell.transitions.preparing || shell.canopySlideActive || scene.scheduler.rowMoving || scene.scheduler.trackState()!=null)return
         val state=shell.desktop.state.value
         val matched=if(expected.mode==ShellDesktopMode.CANOPY)state.activeCanopy==expected.canopy
-            else state.activeRow==expected.row && state.selected==expected.selection
+            else state.activeRow==expected.row && state.activeTrack?.focusU==expected.focusU
         if(!matched) {
             if(shell.transitions.phase==ShellTransitionPhase.FAILED)pendingManagedNavigation=null
             return

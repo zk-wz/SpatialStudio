@@ -346,9 +346,7 @@ internal class ModelWindow(
     private var chromeNear=false
     private var chromeGazeNear=false
     private var chromeHeldByGaze=false
-    private var chromeLastNear=0L
-    var chromePressed=false
-        internal set
+    private val chromePressed get()=scene.confirmedControl(id)==ModelControl.DRAG
     private var sentMask: ModelFeatherMask?=null
     private var sentPreviousMask: ModelFeatherMask?=null
     private var sentMaskBlend=-1f
@@ -603,13 +601,11 @@ internal class ModelWindow(
             // as a press would or turns the buttons into drag targets.
             val pointerOnChrome=scene.host.workspace.inputSource==WorkspaceInputSource.POINTER && scene.uiInput.hoversChrome(id)
             if(chromeNear || pointerOnChrome || holdingChrome) {
-                chromeLastNear=now
                 chromeHeldByGaze=chromeNear && chromeGazeNear && !pointerOnChrome && !holdingChrome
             }
-            val expanded=!minimized && !draggingCollapsedHandle && scene.windowSnap.titleAllowed(id) &&
-                (scene.onboarding.forceDetachChrome(id) || scene.onboarding.forceMinimizeChrome(id) || snapEdge == ShellWindowSnapEdge.TOP || chromeNear ||
-                    pointerOnChrome || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<ModelChromeMotion.LEAVE_NS)
-            chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
+            chromeProgress=chromeMotion.present(now, chromeNear || pointerOnChrome, holdingChrome,
+                allowed=!minimized && !draggingCollapsedHandle && scene.windowSnap.titleAllowed(id),
+                forced=scene.onboarding.forceDetachChrome(id) || scene.onboarding.forceMinimizeChrome(id) || snapEdge == ShellWindowSnapEdge.TOP)
             if(wasVisible!=chromeVisible)layout()
         }
         frame.tick(now,dragging,activeControl)
@@ -1406,7 +1402,7 @@ internal class ModelWindow(
     }
     fun clearGazeProximity() {
         if(chromeGazeNear || chromeHeldByGaze) {
-            chromeNear=false;chromeLastNear=0L
+            chromeNear=false;chromeMotion.clearApproach()
             if(!dragging && !scene.uiInput.capturesChrome(id)) {
                 val wasVisible=chromeVisible
                 chromeMotion.reset();chromeProgress=0f
@@ -1417,7 +1413,15 @@ internal class ModelWindow(
         frame.targeted(null,null)
         scene.invalidateMasks()
     }
-    fun pauseMotion() {finishTrace("paused");releasePoseLease();chromeMotion.reset();spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;draggingCollapsedHandle=false;mouseDragInput=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
+    fun pauseMotion() {
+        finishTrace("paused");releasePoseLease()
+        spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;draggingCollapsedHandle=false
+        mouseDragInput=null;presentationTime=null;presentationDelta=0f
+        chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false
+        val wasVisible=chromeVisible
+        chromeMotion.reset();chromeProgress=0f
+        if(wasVisible)layout()
+    }
     private fun distance(a: Vector3,b: Vector3): Float {
         val d=a-b
         return sqrt(d.x*d.x+d.y*d.y+d.z*d.z)

@@ -94,6 +94,16 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         return viewport.bodyArc(arcs[position], rects[position].y - offset.y, -offset.x.toDouble(), track)
     }
 
+    private fun ShellTiledRowGeometry.adjacentBody(focusU: Double, step: Int, viewport: ShellCurvedViewport,
+        track: ShellRowTrack, facts: Map<WindowId, ShellWindowFacts>): WindowId? {
+        fun readable(index: Int) = facts[ids[index]]?.minimized != true
+        val current = ids.indices.asSequence().filter(::readable).minByOrNull {
+            abs(bodyCenter(it, viewport, track) - focusU)
+        } ?: return null
+        val candidates = if (step > 0) current + 1..ids.lastIndex else current - 1 downTo 0
+        return candidates.firstOrNull(::readable)?.let(ids::get)
+    }
+
     /** A missing reading column is replaced from the left first, then the right. */
     private inline fun retainedIndex(middle: Int, count: Int, available: (Int) -> Boolean): Int? =
         (middle downTo 0).firstOrNull(available) ?: (middle + 1 until count).firstOrNull(available)
@@ -526,13 +536,21 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             }
         }
         val navigation = input.navigation
-        val wanted = navigation?.center ?: navigation?.reveal
         var rows = target.rows.map { row ->
             val before = geometry.rows[row.id]
             val after = effectiveRows[row.id]
             if (before == null || after == null) row
             else row.copy(focusU = remapFocus(before.arcs, after.arcs, row.focusU))
         }
+        // Resolve the step after spacing changes, using the same body centres as explicit centring.
+        val step = navigation?.step ?: 0
+        val center = if (step == 0) navigation?.center else {
+            val row = rows[activeIndex]
+            val data = effectiveRows[row.id] ?: geometry.rows[row.id]
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT)
+            data.adjacentBody(row.focusU, step, viewport, bandRows[activeIndex], input.facts)
+        }
+        val wanted = center ?: navigation?.reveal
         if (wanted != null) {
             val owner = target.membership[wanted] as? ShellMembership.Tiled
                 ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(wanted))
@@ -549,7 +567,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(wanted))
             val rect = data.rects[position]
             val u = data.arcs[position]
-            val focus = if (navigation?.center != null) {
+            val focus = if (center != null) {
                 data.bodyCenter(position, viewport, band)
             } else viewport.navigate(rect, u, row.focusU, input.reference, band)
                 ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(wanted))
