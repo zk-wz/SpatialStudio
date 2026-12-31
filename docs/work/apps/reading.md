@@ -2,7 +2,7 @@
 
 [应用审核](README.md) · [维护事项](../README.md)
 
-> 更新：2026-11-01
+> 更新：2026-12-31
 > 专题状态：进行中
 
 阅读、批注、保存与文献管理的证明范围按入口分别记录。办公套件随附的 PDF 入口见 [WPS Office](office.md#wps-office)。
@@ -59,8 +59,8 @@
   - 优先级：P1
   - 依赖：SRV-A2-024
   - 验收：固定ARM64版本完成签名供给、Debug安装、正常入口实际PDF阅读与保存验证，部署应用中心并经管理员确认。
-  - 进展：2026-10-30｜共享运行时补准确创建上下文，撤销菜单补丁；原插件与设置首映前归父、独立主窗隔离用例通过，保留数据部署；滚动软件路径与完整审核开放。
-  - 证据：[来源与供给](../../../AppCenterServer/docs/validation/pdf-readers-validation.md)
+  - 进展：2026-12-31｜11.0.1-1 已上架正式、默认和 Debug 目录，自用版 1.3.0-debug 已保留数据安装，未启动；待确认升级、文献库与 PDF 读写、双主窗对话框归属和滚动表现
+  - 证据：[正式目录](../../../AppCenterServer/docs/validation/pdf-readers-validation.md#zotero-11-正式目录) · [自用版目录与供给](../../../AppCenterServer/docs/validation/pdf-readers-validation.md#zotero-11-自用版目录) · [自用版交付计划](../../plans/distribution/APP-CENTER-OTA-PLAN.md#zotero-11-自用版供给)
 
   - 问题记录：
 

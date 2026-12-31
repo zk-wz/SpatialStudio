@@ -2,6 +2,34 @@
 
 [应用验证](README.md)
 
+## Zotero 11 自用版目录
+
+2026-12-31，[官方 Linux ARM64 归档](https://download.zotero.org/client/release/11.0.1/Zotero-11.0.1_linux-arm64.tar.xz)为 112441568 字节。主程序为 AArch64，Gecko 153.9.0。对照 10.0.7-4，归档内 ELF 直接引用的外部动态库名称集合未变。新版[多主窗与构建标识](../../apps/zotero/patches/README.md#zotero-11-多主窗)保留共享对话框集成和应用中心受管更新策略。启动脚本、原有配置目录和文献库未修改。
+
+[供给清单 1.0.73](../../apps/client-versions/1.0.73.json)选用[11.0.1-1](../../apps/zotero/versions/11.0.1-1.json)。基于 `app-refresh-20261216-inputs` 和实际安装基线重新求解，完整桌面入口审查通过 83 项。最终合集 642933447 字节，共 148 个包。直接读取归档确认主包版本、架构和 AGPL 许可，`spatialdesktop-app-entries 1.0.73-1` 记录了正确主包、图标及入口路径。`zotero.desktop` 使用 `/usr/bin/zotero -url %U`，保留官方 `zotero` 协议、RIS、BibTeX 等关联。功能及管理员审核保持 `unverified`。
+
+[GitCode 批次 apps-2026-12-31](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-31)只上传一份 Zotero 完整合集。[附件回执](../../bootstrap/gitcode-apps-2026-12-31-assets.json)和[恢复清单](../../bootstrap/gitcode-apps-2026-12-31.json)均已生成。匿名完整下载与清单大小和 SHA-256 一致，归档结构检查通过。
+
+从服务目标 `1.3` 读取工作台 `1.3.0` 线上目录，保留其他 22 个入口、20 份合集及其顺序。Zotero 更新入口版本、启动配置中的包版本、显示版本映射及下载记录。[远程 Debug 目录](https://shop.v50to.cc/v1/store/catalog.json?workbenchVersion=1.3.0-debug)的上传和匿名读取均返回 200，目标均为 `1.3.0-debug`。回读 23 个入口、21 份合集，正文与候选内容一致，ETag 和 Content-Digest 匹配，使用该 ETag 的条件请求返回 304。另行回读正式目录与默认目录，均与发布前一致。
+
+## Zotero 11 正式目录
+
+2026-12-31，自用版发布后按用户要求，将下列目录里的 Zotero 从 `10.0.7-4` 更新至 `11.0.1-1`。各目录分别以原有线上内容为准，保留显示版本、其他入口、合集及顺序。`releaseId` 更新为 `apps-2026-12-31`，复用同一份 GitCode 完整合集。各版本均更新 Zotero 的包版本、软件版本映射和下载记录，只有工作台 1.3.0 的目录含需同步的 `profile.version`。
+
+| 工作台请求版本 | 服务目标 | 目录显示版本 | 入口数 | 合集数 |
+|---|---|---|---:|---:|
+| [1.3.0](https://shop.v50to.cc/v1/store/catalog.json?workbenchVersion=1.3.0) | 1.3 | 1.3.0 | 23 | 21 |
+| [1.2.0](https://shop.v50to.cc/v1/store/catalog.json?workbenchVersion=1.2.0) | 1.2 | 1.2.0 | 23 | 21 |
+| [1.1.2](https://shop.v50to.cc/v1/store/catalog.json?workbenchVersion=1.1.2) | 1.1.2 | 1.1.2 | 23 | 21 |
+| [1.1.1](https://shop.v50to.cc/v1/store/catalog.json?workbenchVersion=1.1.1) | 1.1.1 | 1.1.1 | 21 | 19 |
+| [1.1](https://shop.v50to.cc/v1/store/catalog.json?workbenchVersion=1.1) | 1.1 | 1.1.0 | 21 | 19 |
+| [1.0](https://shop.v50to.cc/v1/store/catalog.json?workbenchVersion=1.0) | 1 | 1.0.68 | 20 | 18 |
+| [无版本参数](https://shop.v50to.cc/v1/store/catalog.json) | default | 1.0.68 | 20 | 18 |
+
+工作台 1.0 源码快照 `f046f73a` 的 `ProjectRepository` 支持单文件直链。合集要求最低 APK 版本码 1、环境 261214 和基础镜像 20260815。GitCode 匿名范围请求返回 206。部分请求在 TLS 握手时中断，回读确认对应目录未变后重试。七份目录上传和公开读取均返回 200，服务目标、目录修订值、正文、ETag 和 Content-Digest 均与预期一致，条件请求均返回 304。另行确认 1.0.0 和 1.1.0 分别命中 1 和 1.1，`1.3.0-debug` 目录及修订值未变。本次未在设备上执行升级或运行验收。
+
+## 早期接入
+
 2026-10-28按用户指定接入Evince、Okular、Papers与Zotero。应用审核保持unverified；签名供给、安装事务、实际阅读和管理员确认分别记录。
 
 ## 来源与版本
