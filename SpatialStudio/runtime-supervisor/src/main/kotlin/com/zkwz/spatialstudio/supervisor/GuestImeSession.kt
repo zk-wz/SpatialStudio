@@ -33,7 +33,7 @@ class GuestImeSession(
     private var socket: LocalSocket? = null
     private var reader: BufferedInputStream? = null
     private var launchId: LaunchId? = null
-    private val command get() = listOf("/usr/bin/dbus-run-session", "--", HELPER, Process.myUid().toString())
+    private val command get() = listOf(HELPER, Process.myUid().toString())
 
     private fun stageHelper() {
         // Both services may be live: never truncate the inode mapped by the other process.
@@ -113,7 +113,7 @@ class GuestImeSession(
                     client.outputStream.write(bytes)
                 }
             } catch (_: java.io.IOException) {
-                client.close()
+                client.closeQt()
             }
         }
         scope.launch(Dispatchers.IO) {
@@ -132,7 +132,7 @@ class GuestImeSession(
                 // Closing the session interrupts the blocking reader.
             } finally {
                 output.close()
-                client.close()
+                client.closeQt()
                 mutex.withLock {
                     if (qt === client) {
                         replies = null
@@ -144,8 +144,19 @@ class GuestImeSession(
         }
     }
 
+    // On Linux, close alone leaves a blocking read holding the live socket.
+    private fun LocalSocket.closeQt() = synchronized(this) {
+        try {
+            shutdownOutput()
+            shutdownInput()
+        } catch (_: java.io.IOException) {
+            // The peer or the other I/O worker already disconnected.
+        }
+        close()
+    }
+
     suspend fun disconnect() = mutex.withLock {
-        qt?.close()
+        qt?.closeQt()
         qt = null
         replies?.close()
         replies = null
