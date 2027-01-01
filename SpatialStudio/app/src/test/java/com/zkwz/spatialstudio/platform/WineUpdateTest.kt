@@ -51,6 +51,36 @@ class WineUpdateTest {
         assertEquals(3, source.calls)
     }
 
+    @Test fun firstInstallUsesActiveManifestAndRequiresConsentEvenDuringUpdateCooldown() = runBlocking {
+        val source = Source().apply { offline = true }
+        var current: String? = null
+        var installs = 0
+        val workflow = AdditionalCapabilityWorkflow(this,
+            inspect = { CapabilityAvailability(current, it.minVersion) },
+            install = { requirement, _ -> current = requirement.minVersion; installs++ })
+        val updates = WineUpdate(this, source, workflow, 30_000, { error("install changed update cooldown") }, { 1L })
+        suspend fun prompt() = withTimeout(2_000) {
+            updates.requestInstall()
+            workflow.snapshot.first { it.phase == CapabilityInstallPhase.CONFIRMATION }
+        }
+        val first = prompt()
+        assertEquals(true, first.standalone)
+        assertEquals(source.targetVersion, first.wineTarget)
+        assertEquals(mapOf("wine" to null), first.currentVersions)
+        workflow.dismiss(first.request)
+        val second = prompt()
+        workflow.confirm(first.request)
+        assertEquals(second, workflow.snapshot.value)
+        assertEquals(0, installs)
+        workflow.confirm(second.request)
+        workflow.confirm(second.request)
+        val done = withTimeout(2_000) { workflow.snapshot.first { it.phase == CapabilityInstallPhase.CURRENT } }
+        assertEquals(mapOf("wine" to null), done.currentVersions)
+        assertEquals(source.targetVersion, current)
+        assertEquals(1, installs)
+        assertEquals(0, source.calls)
+    }
+
     @Test fun checkingWhileWaitingForConsentDoesNotChangeTheApprovedPatch() = runBlocking {
         var now = 100_000L
         val source = Source()

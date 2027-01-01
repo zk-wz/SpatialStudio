@@ -68,7 +68,11 @@ class CatalogStoreManifestTest {
     @Test fun `uninstall retains the same official card and restores install while local apps stay dynamic`() {
         val root = tmp.newFolder("root")
         val home = tmp.newFolder("home")
-        val store = CatalogStore({ root }, { home }, { File(home, "user.json") })
+        var handlers = listOf<String>()
+        val store = CatalogStore({ root }, { home }, { File(home, "user.json") },
+            desktopEnvironments = { _, rows ->
+                handlers = (0 until rows.length()).map { rows.getJSONObject(it).getString("desktopId") }
+            })
         fun desktop(id: String) = File(root, "usr/share/applications/$id").apply {
             parentFile.mkdirs(); writeText("[Desktop Entry]\nType=Application\nName=Example\nExec=/usr/bin/example\n")
         }
@@ -79,12 +83,14 @@ class CatalogStoreManifestTest {
         val local = desktop("user-example.desktop")
         store.replaceDownloadDirectory(listOf(postmanOffer()), "1.3.0")
         val stale = StoreLibrary.items(store.store.value).single { it.desktopId == postman.name }
+        assertEquals(listOf(postman.name), handlers)
         assertEquals(StoreAction.OPEN, stale.action)
         assertEquals(listOf(local.name), StoreLibrary.filter(store.store.value, "", StoreCategory.OTHER).map { it.desktopId })
         assertTrue(StoreLibrary.filter(store.store.value, "", StoreCategory.ALL).any { it.desktopId == local.name })
         assertTrue(postman.delete()); assertTrue(db.deleteRecursively())
         store.refresh()
         val uninstalled = StoreLibrary.items(store.store.value).single { it.desktopId == postman.name }
+        assertTrue(handlers.isEmpty())
         assertEquals(StoreAction.INSTALL, uninstalled.action)
         assertEquals(StoreSource.DOWNLOAD, uninstalled.source)
         assertEquals(stale.description, uninstalled.description)

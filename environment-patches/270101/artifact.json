@@ -1,0 +1,24 @@
+{
+  "entryCount": 8,
+  "fileName": "environment-patch-270101.tar",
+  "format": "tar",
+  "id": "270101",
+  "installationBytes": 402653184,
+  "parts": [
+    {
+      "fileName": "environment-patch-270101.tar",
+      "index": 1,
+      "offset": 0,
+      "sha256": "054c2d22bf2528714918cd5cff480c3e7e821554e01aad27ce115c3e08448a92",
+      "size": 145643520,
+      "urls": [
+        "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-270101/environment-patch-270101.tar"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "sha256": "054c2d22bf2528714918cd5cff480c3e7e821554e01aad27ce115c3e08448a92",
+  "size": 145643520,
+  "totalBytes": 145631829,
+  "version": "270101"
+}

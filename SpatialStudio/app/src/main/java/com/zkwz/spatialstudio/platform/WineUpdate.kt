@@ -41,6 +41,11 @@ class WineUpdate internal constructor(
     internal fun checkIfDue() = check(automatic = true)
     internal fun request() = check(automatic = false)
 
+    /** Use the active manifest for first install. Only checking for updates needs a network cooldown. */
+    internal fun requestInstall() {
+        scope.launch { offer(automatic = false) }
+    }
+
     @Synchronized private fun check(automatic: Boolean) {
         val previous = state.value
         val now = clock()

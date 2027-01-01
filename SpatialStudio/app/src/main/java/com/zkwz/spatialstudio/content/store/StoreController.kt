@@ -401,6 +401,22 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.INSTALL, clicked, "应用不在当前项目分发目录中")
             return
         }
+        planPackageInstall(item)
+    }
+
+    internal fun requestInstalledUpdate(appId: String) {
+        // Installed entries retain their UI action (usually OPEN) during an update.
+        val snapshot = catalog.store.value
+        val item = snapshot.discover.single {
+            it.appId == appId && it.source == com.zkwz.spatialstudio.catalog.StoreSource.DOWNLOAD
+        }
+        require(snapshot.installed.any {
+            it.appId == item.appId && it.desktopId == item.desktopId && it.packageNames == item.packageNames
+        })
+        planPackageInstall(item)
+    }
+
+    private fun planPackageInstall(item: StoreItemSnapshot) {
         val local = bundledProfile(item)
         val directory = directoryProfile(item)
         val profile = directory ?: local

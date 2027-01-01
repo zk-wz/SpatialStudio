@@ -16,6 +16,8 @@ Zink override 是 fd-less Kopper 真机通过的产品入口，不能回退系�
 
 ## 受管入口与应用兼容
 
+[跨应用桌面启动](../../design/platform/DESKTOP-LAUNCH.md)共用 GuestAppLauncher 的 Wayland 和 GPU 设置及 GuestAudioComponent 的客户端路径。图形会话将受管 bin 放在本地命令之后、系统命令之前。按名称调用 xdg-open 时先恢复公共环境，随后执行 /usr/bin/xdg-open，用户默认项仍由系统解析。普通 MIME 处理器和显式环境入口都按已安装包版本生成。桌面启动器先移除调用方私有库、插件路径与 X11 设置，再将公共环境和目标声明按键合并交给 env。目录刷新和会话准备使用同一个生成入口。只变更 APK 受管的 XDG 目录。
+
 应用包装命令从配方的 `guestSetup.wrappers` 生成。真实入口按 Guest 根目录解析绝对/相对软链接，支持指向本 rootfs 的 .l2s 目标；拒绝越界、循环、缺失及不可执行目标，不用脚本体积判断是否安装。LibreOffice 固定 GTK3/Wayland 并执行原启动器，初始化与重启由原启动链承担；卸载后清自身 wrapper，不假装应用仍存在。
 
 stageHostFiles 通过注入的 prepareApplicationDefaults 调用 RootfsManager，覆盖会话已启动后才安装应用的首次配置准备；配置内容不放在应用 wrapper，执行时沿用本树供给使用权。

@@ -20,7 +20,7 @@ class CatalogStore(
     private val guestHome: () -> String = { com.zkwz.spatialstudio.runtime.api.GuestAccount.read(rootfsDir())?.home ?: "/home" },
     private val localDownloadPackages: Set<String> = emptySet(),
     private val policyFile: File? = null,
-    private val desktopEnvironments: (JSONArray) -> Unit = {},
+    private val desktopEnvironments: (JSONArray, JSONArray) -> Unit = { _, _ -> },
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
     private val hostDocument = JSONObject(curatedJson())
@@ -76,7 +76,7 @@ class CatalogStore(
         client = Client(next)
         curatedEntries = parseCurated()
         fileHandlerStamp = null
-        if (versions != null) desktopEnvironments(policies.environments)
+        if (versions != null) desktopEnvironments(policies.environments, policies.associations)
     }
 
     @Volatile

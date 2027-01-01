@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "gitcode-assets",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2027-01-01-3",
+  "selection": "AppCenterServer/apps/client-versions/1.0.77.json",
+  "catalogSha256": "f6e739056a83f1c279cce5d4d0c28ab258a59d558cfadf30b540643fefed5ce0",
+  "bundles": [
+    {
+      "packageName": "feishu",
+      "version": "8.4.23-1",
+      "filename": "feishu-8.4.23-1-594eeafbc2f01b4c-aarch64.tar.gz",
+      "size": 1051809477,
+      "sha256": "58ba9f9b631078271ffff2ea24a7eb897067c5c1695779a6213b839d4d9a1797",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2027-01-01-3/feishu-8.4.23-1-594eeafbc2f01b4c-aarch64.tar.gz"
+    }
+  ]
+}

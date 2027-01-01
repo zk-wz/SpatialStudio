@@ -441,6 +441,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             // 5b. rootfs manager (atomic install/verify/provision) + recovery
             val integration = java.util.concurrent.atomic.AtomicReference(
                 com.zkwz.spatialstudio.pkgman.CandidateProfiles.desktopIntegration)
+            fun refreshDesktopLaunchers(root: File) {
+                com.zkwz.spatialstudio.rootfs.DesktopIntegration.ensure(
+                    root, integration.get(), com.zkwz.spatialstudio.supervisor.desktopLaunchEnvironment(assets, root)
+                )
+            }
             val rootfsManager = RootfsManager.create(
                 paths = RootfsPaths(File(filesDir, "linux")),
                 extractor = JniRootfsExtractor(),
@@ -478,7 +483,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 },
                 prepareDesktopIntegration = { root ->
                     com.zkwz.spatialstudio.rootfs.HostApplications.ensureInstalled(root)
-                    com.zkwz.spatialstudio.rootfs.DesktopIntegration.ensure(root, integration.get())
+                    refreshDesktopLaunchers(root)
                 },
             )
             rootfsManager.onStartupRecovery()
@@ -534,13 +539,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 guestHome = { supervisor.account()?.home ?: "/home" },
                 locale = catalogLocale,
                 policyFile = File(filesDir, "installed-launches.json"),
-                desktopEnvironments = { environments ->
+                desktopEnvironments = { environments, associations ->
                     val config = org.json.JSONObject(com.zkwz.spatialstudio.pkgman.CandidateProfiles.desktopIntegration)
-                        .put("environments", environments).toString()
+                        .put("environments", environments).put("associations", associations).toString()
                     integration.set(config)
-                    rootfsManager.liveRootfsDir()?.let { root ->
-                        com.zkwz.spatialstudio.rootfs.DesktopIntegration.ensure(root, config)
-                    }
+                    rootfsManager.liveRootfsDir()?.let(::refreshDesktopLaunchers)
                 },
                 userConfigFile = { File(filesDir, "catalog-user.json") },
                 acquireRootfsUse = rootfsManager::tryAcquireUse,

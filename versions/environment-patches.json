@@ -2,18 +2,20 @@
   "schemaVersion": 1,
   "versionFile": "etc/spatialdesktop/.environment-version",
   "baselineVersion": "260815",
-  "targetVersion": "261230",
+  "targetVersion": "270101",
   "knownVersions": [
     "260815",
     "261214",
     "261215",
     "261222",
-    "261230"
+    "261230",
+    "270101"
   ],
   "selectedPatches": [
     "261214",
     "261215",
     "261222",
-    "261230"
+    "261230",
+    "270101"
   ]
 }

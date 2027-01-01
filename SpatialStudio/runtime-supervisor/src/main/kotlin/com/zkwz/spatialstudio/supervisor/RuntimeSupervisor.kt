@@ -176,8 +176,7 @@ class RuntimeSupervisor internal constructor(
 
     /** Describe the APK payload without delaying D-Bus activation on extraction or daemon readiness. */
     internal fun guestAudioComponent(): GuestAudioComponent? {
-        val files = try { context.assets.list("guest-audio") } catch (_: java.io.IOException) { return null }
-        val revision = files?.singleOrNull()?.removeSuffix(".zip") ?: return null
+        val revision = guestAudioRevision(context.assets) ?: return null
         val guest = paths.rootfsDir(rootfs.installedVersion())
         return GuestAudioComponent(revision, guest, sessionAccount?.hostHome(guest, paths.home))
     }
@@ -559,7 +558,7 @@ class RuntimeSupervisor internal constructor(
             account.home, "/sbin/guest-init", "/run/spatialdesktop/control.sock",
         )
         val env = mapOf(
-            "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PATH" to GUEST_PATH,
             "HOME" to "/root",
             "USER" to "root",
             "LOGNAME" to "root",

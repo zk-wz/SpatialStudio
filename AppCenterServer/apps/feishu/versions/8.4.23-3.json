@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "version": "8.4.23-3",
+  "mode": "binary",
+  "packageVersion": "8.4.23-3",
+  "package": {
+    "name": "feishu",
+    "version": "8.4.23-3",
+    "architecture": "aarch64",
+    "filename": "feishu-8.4.23-3-aarch64.pkg.tar.xz",
+    "license": [
+      "LicenseRef-Feishu"
+    ]
+  },
+  "patches": [
+    {
+      "file": "patches/desktop-icon.json"
+    }
+  ],
+  "source": {
+    "format": "deb",
+    "packageName": "bytedance-feishu-stable",
+    "architecture": "arm64",
+    "version": "8.4.23-0",
+    "filename": "Feishu-linux_arm64-8.4.23.deb",
+    "url": "https://sf3-cn.feishucdn.com/obj/ee-appcenter/d83d6d7c/Feishu-linux_arm64-8.4.23.deb",
+    "size": 399773076,
+    "sha256": "3f2f95a3cbc5c0e0f0c46c5477aae964598f4a96ace35e8007ae30cc31ab77a8"
+  },
+  "build": {
+    "buildDate": 1798808715,
+    "primaryBinary": "opt/bytedance/feishu/feishu",
+    "depends": [
+      "bash",
+      "which",
+      "ca-certificates",
+      "glibc",
+      "gcc-libs",
+      "libgomp",
+      "nss",
+      "gtk3",
+      "at-spi2-core",
+      "alsa-lib",
+      "libpulse",
+      "libcups",
+      "libgcrypt",
+      "gnutls",
+      "libx11",
+      "libxext",
+      "libxcb",
+      "libxfixes",
+      "libxdamage",
+      "libxcomposite",
+      "libxrandr",
+      "libxtst",
+      "libxkbcommon",
+      "mesa",
+      "systemd-libs",
+      "desktop-file-utils",
+      "xdg-utils"
+    ],
+    "relativeLinks": {
+      "usr/bin/bytedance-feishu-stable": "/opt/bytedance/feishu/bytedance-feishu"
+    },
+    "excludePaths": [
+      "usr/bin/bytedance-feishu-stable"
+    ],
+    "commandEntries": [
+      {
+        "path": "usr/bin/bytedance-feishu-stable",
+        "target": "opt/bytedance/feishu/bytedance-feishu",
+        "arguments": [
+          "--no-sandbox",
+          "--ozone-platform=wayland",
+          "--use-gl=angle",
+          "--use-angle=gles",
+          "--disable-features=Vulkan"
+        ]
+      }
+    ],
+    "commandPreloadSource": "patches/frame-compat.c",
+    "inputs": [
+      "patches/cpu-sample.c",
+      "patches/frame-compat.c"
+    ]
+  },
+  "dependencies": []
+}

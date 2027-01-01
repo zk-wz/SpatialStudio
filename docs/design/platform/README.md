@@ -6,6 +6,8 @@
 
 - [Linux 运行底座（Spatial Runtime）](runtime/README.md)
 - [Guest 用户身份](GUEST-IDENTITY.md)
+- [通用字体与符号](GUEST-FONTS.md)
+- [跨应用桌面启动环境](DESKTOP-LAUNCH.md)
 - [应用中心目录 OTA](APP-CENTER-OTA.md)
 - [应用中心最低版本与安装续接设计](APP-CENTER-INSTALL-REQUIREMENTS.md)
 - [共享图像解码复用](IMAGE-DECODE-REUSE.md)

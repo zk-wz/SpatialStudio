@@ -168,6 +168,7 @@ unsafe fn initial_stack(
     argv: &[*const u8],
     envp: *const *const u8,
     aux: &[(u64, u64)],
+    program: Option<*const u8>,
 ) -> *mut u64 {
     const STACK: u64 = 8 << 20;
     let top = reserve(STACK, PROT_READ | PROT_WRITE, libc::MAP_STACK) + STACK;
@@ -182,6 +183,11 @@ unsafe fn initial_stack(
     ptr::copy_nonoverlapping(argv.as_ptr(), initial.add(1).cast(), argv.len());
     let environment = initial.add(argv.len() + 2);
     ptr::copy_nonoverlapping(envp, environment.cast(), ne);
+    if let Some(path) = program {
+        let entries = slice::from_raw_parts_mut(environment.cast(), ne);
+        ne = crate::library_scope::prepare(path, entries);
+        environment.add(ne).write(0);
+    }
     let mut out = environment.add(ne + 1);
     for &(key, value) in aux {
         out.write(key);
@@ -230,6 +236,14 @@ pub(crate) unsafe fn start(args: &[*const u8], envp: *const *const u8) -> i32 {
         managed_files::setup_managed_files(args[first]);
         first += 1;
     }
+    let script = if inherited && equals(args[first], b"--script-arg=1\0".as_ptr()) {
+        Some(1)
+    } else if inherited && equals(args[first], b"--script-arg=2\0".as_ptr()) {
+        Some(2)
+    } else {
+        None
+    };
+    first += usize::from(script.is_some());
     let options = first;
     first += 1; // --links
     while first < args.len()
@@ -292,7 +306,8 @@ pub(crate) unsafe fn start(args: &[*const u8], envp: *const *const u8) -> i32 {
         (libc::AT_EGID, ids[3]),
         (libc::AT_NULL, 0),
     ];
-    let sp = initial_stack(&args[first..], envp, &aux);
+    let path = inherited.then(|| script.map_or(image_path, |idx| args[first + idx]));
+    let sp = initial_stack(&args[first..], envp, &aux, path);
     if let Some(dir) = cwd {
         let mut out = [0; PATH_MAX];
         match vfs::map_name(libc::AT_FDCWD as i64, dir, out.as_mut_ptr(), 1) {

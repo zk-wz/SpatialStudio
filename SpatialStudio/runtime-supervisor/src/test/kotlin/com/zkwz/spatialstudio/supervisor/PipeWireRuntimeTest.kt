@@ -13,6 +13,16 @@ class PipeWireRuntimeTest {
     val tmp = TemporaryFolder()
 
     @Test
+    fun `desktop opener precedes system utilities only for graphical clients`() {
+        val bin = com.zkwz.spatialstudio.rootfs.DesktopIntegration.OPEN_DIRECTORY
+        assertFalse(bin in GUEST_PATH.split(':'))
+        val env = mutableMapOf("PATH" to DESKTOP_PATH)
+        GuestAudioComponent("test", tmp.newFolder(), null).configureClient(env)
+        assertEquals("/run/spatialdesktop/guest-audio/test/bin/client:/usr/local/sbin:/usr/local/bin:" +
+            "$bin:/usr/sbin:/usr/bin:/sbin:/bin", env["PATH"])
+    }
+
+    @Test
     fun `installing libpipewire alone keeps playback configured without mixing module paths`() {
         val root = tmp.newFolder("rootfs")
         val component = GuestAudioComponent("test", root, null)
@@ -20,6 +30,10 @@ class PipeWireRuntimeTest {
 
         val bundled = launch()
         assertTrue("PIPEWIRE_MODULE_DIR" in bundled)
+        fun desktop() = mutableMapOf("PATH" to GUEST_PATH).also { component.configureSearchPaths(it) }
+        assertEquals(bundled["PATH"], desktop()["PATH"])
+        assertEquals("/run/spatialdesktop/guest-audio/test/client-lib", desktop()["LD_LIBRARY_PATH"])
+        assertEquals("/opt/app:" + desktop()["LD_LIBRARY_PATH"], bundled["LD_LIBRARY_PATH"])
         val protocol = root.resolve("usr/lib/pipewire-0.3/libpipewire-module-protocol-native.so")
         protocol.parentFile!!.mkdirs()
         protocol.createNewFile()
@@ -27,6 +41,7 @@ class PipeWireRuntimeTest {
         val client = launch()
         assertEquals("/run/spatialdesktop/guest-audio/test", client["PIPEWIRE_CONFIG_DIR"])
         assertEquals("/opt/app", client["LD_LIBRARY_PATH"])
+        assertFalse("LD_LIBRARY_PATH" in desktop())
         assertFalse("PIPEWIRE_MODULE_DIR" in client)
         assertFalse("SPA_PLUGIN_DIR" in client)
 

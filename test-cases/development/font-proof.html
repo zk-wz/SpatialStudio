@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>字体与符号样张 · SpatialStudio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f4f6;color:#132942;font:16px/1.5 sans-serif}
+main{max-width:1160px;margin:auto;padding:30px 42px}
+header,footer,.bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+small,footer{font-size:14px;color:#566779}
+h1{margin:2px 0 6px;font-size:29px;letter-spacing:.02em}
+b{color:#006b65}header b{font:bold 13px monospace;letter-spacing:.13em}
+select,button{background:white;border:1px solid #bac8d3;border-radius:8px;color:inherit;font:inherit;padding:8px 12px}
+button{cursor:pointer}
+section{margin:18px 0;background:white;border:1px solid #dce4e9;border-radius:14px;overflow:hidden}
+.bar{padding:14px 22px;background:#e2f4ef;color:#165952}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);padding:18px 0}
+.metrics div{padding:0 22px;border-left:1px solid #e0e7ec}
+.metrics div:first-child{border:0}
+output{display:block;font-size:25px;font-weight:650;font-variant-numeric:tabular-nums}
+.row{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;align-items:center;padding:11px 22px;border-bottom:1px solid #e7ecf1}
+.row:last-child{border:0}
+.sample{font-size:22px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--face,sans-serif)}
+.mono{font-family:monospace}
+@media(max-width:740px){main{padding:16px}.row{grid-template-columns:1fr;gap:4px}.metrics{grid-template-columns:1fr 1fr;row-gap:12px}.metrics div{padding:0 12px}.sample{font-size:19px}}
+</style>
+<main>
+<header>
+<div><b>SPATIALSTUDIO / TYPE</b><h1>字体与符号样张</h1><small>对比同一台设备、同一浏览器、相同缩放下的结果。</small></div>
+<label>正文　<select id="face">
+<option value="sans-serif">系统无衬线</option>
+<option value='-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif'>常用聊天字体组合</option>
+<option value="Arial, sans-serif">Arial</option>
+<option value='"Microsoft YaHei",sans-serif'>微软雅黑</option>
+<option value="Calibri,sans-serif">Calibri</option>
+<option value="serif">系统衬线</option>
+<option value="monospace">系统等宽</option>
+</select></label>
+</header>
+<section>
+<div class="bar"><strong>字符宽度</strong><span>按 20 px 字号测量，单位为 CSS 像素</span></div>
+<div class="metrics" id="metrics"></div>
+<div class="row"><small>半角 ／ 窄 ／ 全角</small><div class="sample">A B　·　A&#x2009;B　·　A&#x3000;B　 |　飞书 10:30 会议室 A</div></div>
+<div class="row"><small>混排与字重</small><div class="sample">预算 ¥1,299.00　PDF 20 MB　<strong>粗体 Bold 2027</strong></div></div>
+</section>
+<section>
+<div class="row"><small>数字与表情</small><div class="sample">0123456789 # *　1️⃣ 2️⃣ #️⃣　❤︎ ❤️　👍🏽 👩‍💻 🇨🇳 ✅</div></div>
+<div class="row"><small>数学与符号</small><div class="sample" style="font-family:math,serif">∀ x ∈ ℝ　∑ ∫ √ ∞ ≈ ≠ ≤ ≥　α β π　⇒ ⇔ ⊥　① ② ③</div></div>
+<div class="row"><small>系统等宽<br>未指定图标字体</small><div class="sample mono">│12345678│ ABCD   │ &#xf120;  &#xf07b;  &#xe0b0;
+│中文对齐│ 0123   │ ┌──┬──┐</div></div>
+<div class="row"><small>中文风格</small><div class="sample"><span style="font-family:SimSun,serif">宋体 读书与写作</span>　<span style="font-family:KaiTi,serif">楷体 山高水长</span>　<span style="font-family:SimHei,sans-serif">黑体 空间工作台</span></div></div>
+<div class="row"><small>地区字形</small><div class="sample"><span lang="zh-CN">简体 骨直</span>　<span lang="zh-TW">繁體 骨直</span>　<span lang="zh-HK">香港 骨直</span>　<span lang="ja">日本語 骨直</span>　<span lang="ko">한국어 骨直</span></div></div>
+<div class="row"><small>多语言</small><div class="sample"><bdi lang="ar">العربية</bdi>　<bdi lang="he">עברית</bdi>　ไทย　हिन्दी　বাংলা　Tiếng Việt　Ελληνικά　Русский</div></div>
+<div class="row"><small>扩展文字</small><div class="sample">မြန်မာ　ខ្មែរ　བོད་ཡིག　ᠮᠣᠩᠭᠣᠯ</div></div>
+<div class="row"><small>指定字体对照</small><div class="sample"><span style="font-family:'Symbols Nerd Font Mono'">&#xf120;  &#xf07b;  &#xe0b0;</span>　<span lang="th" style="font-family:'Noto Sans Thai'">ไทย</span>　<span lang="my" style="font-family:'Noto Sans Myanmar'">မြန်မာ</span>　<span lang="bo" style="font-family:'Noto Serif Tibetan'">བོད་ཡིག</span>　<span lang="ko" style="font-family:'Noto Sans CJK KR'">한국어 骨直</span></div></div>
+</section>
+<footer id="end"><span>私用区图标应在指定字体行显示，系统等宽行可能显示方框。字宽仅代表此页。</span><button onclick="location.reload()">重新测量</button></footer>
+</main>
+<script>
+const face = document.querySelector('#face');
+const ctx = document.createElement('canvas').getContext('2d');
+async function measure() {
+  document.documentElement.style.setProperty('--face', face.value);
+  await document.fonts.ready;
+  ctx.font = '20px ' + face.value;
+  const metrics = [['半角空格',' '],['窄空格','\u2009'],['全角空格','\u3000'],['数字 0','0']];
+  document.querySelector('#metrics').replaceChildren(...metrics.map(([name, glyph]) => {
+    const box = document.createElement('div');
+    const title = document.createElement('small');
+    const number = document.createElement('output');
+    title.textContent = name;
+    number.textContent = (ctx.measureText(glyph.repeat(32)).width / 32).toFixed(2);
+    box.append(title, number);
+    return box;
+  }));
+}
+face.addEventListener('change',measure);
+measure();
+</script>
+</html>

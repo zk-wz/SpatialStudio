@@ -40,19 +40,38 @@ def command_entries(lock):
     return links
 
 
-def command_wrapper(row):
+def command_wrapper(row, preload=None):
     script = '#!/bin/sh\n'
-    for flag in reversed(row['arguments']):
+    for flag in reversed(row.get('arguments', [])):
         key = flag.split('=', 1)[0]
         script += ('found=\nfor argument in "$@"; do\n'
                    '    [ "$argument" = -- ] && break\n'
                    f'    case "$argument" in {key}|{key}=*) found=1; break ;; esac\n'
                    'done\n'
                    f'[ -n "$found" ] || set -- {shlex.quote(flag)} "$@"\n')
+    if preload:
+        script += 'export LD_PRELOAD=' + shlex.quote(preload) + '${LD_PRELOAD:+:"$LD_PRELOAD"}\n'
     return script + f'exec {shlex.quote("/" + row["target"])} "$@"\n'
 
 
-def install_command_entries(stage, lock):
+def build_command_preload(stage, lock, directory):
+    source = lock['build'].get('commandPreloadSource')
+    if not source:
+        return None
+    path = Path('usr/lib') / lock['package']['name'] / 'command-preload.so'
+    output = inside(path, stage)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    root = directory.parents[2]
+    subprocess.run(['bash', '-c', 'source scripts/lib/linux-common.sh && exec zig cc "$@"',
+                    'zig', '-target', 'aarch64-linux-gnu.2.38', '-std=c11',
+                    '-idirafter', root / 'tools/arch-arm-sysroot/usr/include',
+                    '-O2', '-s', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
+                    inside(source, directory), '-ldl', '-o', output], cwd=root, check=True)
+    return '/' + path.as_posix()
+
+
+def install_command_entries(stage, lock, directory=None):
+    preload = build_command_preload(stage, lock, directory)
     for row in command_entries(lock):
         path, target = stage / row['path'], stage / row['target']
         if (not target.resolve().is_relative_to(stage.resolve()) or target.is_symlink()
@@ -67,10 +86,10 @@ def install_command_entries(stage, lock):
         if path.exists() or path.is_symlink():
             raise ValueError('厂商命令入口不能覆盖payload已有文件')
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not row.get('arguments'):
+        if not row.get('arguments') and not preload:
             path.symlink_to(os.path.relpath(target, path.parent))
         else:
-            path.write_text(command_wrapper(row))
+            path.write_text(command_wrapper(row, preload))
             path.chmod(0o755)
 
 
@@ -414,7 +433,7 @@ def build(app, lock, work, config, directory=None):
     stage_integration(stage, lock)
     from gecko_policies import stage_policies
     stage_policies(stage, lock)
-    install_command_entries(stage, lock)
+    install_command_entries(stage, lock, directory or work.parent.parent)
     install_helper_environment(stage, lock)
     if commands := lock['build'].get('xwaylandCommands'):
         install_xwayland_commands(stage, app, commands, lock['build'].get('xwaylandAdapter'), directory)

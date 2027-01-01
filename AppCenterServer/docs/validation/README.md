@@ -17,3 +17,4 @@
 - [微信供给验证](wechat-validation.md)
 - [网易邮箱大师 Windows 版](netease-mailmaster.md)
 - [千恋万花官中版](senren-banka.md)
+- [飞书 Linux ARM64](feishu.md)

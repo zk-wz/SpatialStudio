@@ -228,6 +228,7 @@
     <string name="management_wine_confirm_update">确认更新</string>
     <string name="management_wine_versions">%1$s：当前 %2$s，目标 %3$s</string>
     <string name="management_wine_update_message">更新将关闭所有正在运行的 Windows 应用，并清理旧版本运行库，请提前保存工作。\n已安装的应用及应用数据不会被删除。</string>
+    <string name="management_wine_installed">Wine 已安装</string>
     <string name="management_wine_updated">Wine 已更新</string>
     <string name="management_capability_installing">安装中</string>
     <string name="management_capability_failed">安装失败</string>

@@ -4,6 +4,7 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.rootfs.DesktopIntegration
 import com.zkwz.spatialstudio.runtime.api.LaunchId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -42,6 +43,45 @@ data class GuestApplicationName(val appId: String, val name: String, val termina
 internal fun packageServiceCommand(): List<String> = listOf(
     "/usr/local/bin/package-service", "/run/spatialdesktop/package.sock",
 )
+
+private const val LOCAL_PATH = "/usr/local/sbin:/usr/local/bin"
+private const val SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+internal const val GUEST_PATH = "$LOCAL_PATH:$SYSTEM_PATH"
+internal const val DESKTOP_PATH = "$LOCAL_PATH:${DesktopIntegration.OPEN_DIRECTORY}:$SYSTEM_PATH"
+private val desktopAppEnv = mapOf(
+    "PATH" to DESKTOP_PATH,
+    "SPATIAL_APP_LIBRARY_SCOPE" to "1",
+)
+
+private val waylandEnv = mapOf(
+    "WAYLAND_DISPLAY" to "wayland-0",
+    "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
+    "XDG_SESSION_TYPE" to "wayland",
+    "DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS,
+    "XDG_DATA_DIRS" to "${com.zkwz.spatialstudio.rootfs.HostApplications.DATA_DIRECTORY}:/usr/local/share:/usr/share",
+    "GDK_BACKEND" to "wayland",
+    "QT_QPA_PLATFORM" to "wayland",
+    "SDL_VIDEODRIVER" to "wayland",
+    "ELECTRON_OZONE_PLATFORM_HINT" to "wayland",
+    "MOZ_ENABLE_WAYLAND" to "1",
+    // Terminal children (mpv, GTK, …) inherit this. Without the ICD
+    // path, Mesa Zink fails VkCreateInstance (INCOMPATIBLE_DRIVER) and
+    // players fall through to SDL software GL.
+    "VK_DRIVER_FILES" to GuestIdentity.GPU_VK_ICD,
+    "__EGL_VENDOR_LIBRARY_FILENAMES" to GuestIdentity.GPU_EGL_VENDOR,
+    // Phase 4.2 proved this exact dispatch through the fd-less Kopper
+    // patch. Without it, Chromium/GTK may select Arch's system Mesa and
+    // fail in dri2_setup_device before reaching Turnip.
+    "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
+)
+
+/** Desktop entry points use the same session paths as a new application, not the caller's. */
+fun desktopLaunchEnvironment(assets: android.content.res.AssetManager, root: java.io.File): Map<String, String> =
+    buildMap {
+        putAll(waylandEnv)
+        putAll(desktopAppEnv)
+        guestAudioRevision(assets)?.let { GuestAudioComponent(it, root, null).configureSearchPaths(this) }
+    }
 
 class GuestAppLauncher(
     private val supervisor: RuntimeSupervisor,
@@ -105,28 +145,6 @@ class GuestAppLauncher(
     private val names = MutableStateFlow<Map<LaunchId, GuestApplicationName>>(emptyMap())
     val applicationNames: StateFlow<Map<LaunchId, GuestApplicationName>> = names.asStateFlow()
 
-    private val waylandEnv = mapOf(
-        "WAYLAND_DISPLAY" to "wayland-0",
-        "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
-        "XDG_SESSION_TYPE" to "wayland",
-        "DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS,
-        "XDG_DATA_DIRS" to "${com.zkwz.spatialstudio.rootfs.HostApplications.DATA_DIRECTORY}:/usr/local/share:/usr/share",
-        "GDK_BACKEND" to "wayland",
-        "QT_QPA_PLATFORM" to "wayland",
-        "SDL_VIDEODRIVER" to "wayland",
-        "ELECTRON_OZONE_PLATFORM_HINT" to "wayland",
-        "MOZ_ENABLE_WAYLAND" to "1",
-        // Terminal children (mpv, GTK, …) inherit this. Without the ICD
-        // path, Mesa Zink fails VkCreateInstance (INCOMPATIBLE_DRIVER) and
-        // players fall through to SDL software GL.
-        "VK_DRIVER_FILES" to GuestIdentity.GPU_VK_ICD,
-        "__EGL_VENDOR_LIBRARY_FILENAMES" to GuestIdentity.GPU_EGL_VENDOR,
-        // Phase 4.2 proved this exact dispatch through the fd-less Kopper
-        // patch. Without it, Chromium/GTK may select Arch's system Mesa and
-        // fail in dri2_setup_device before reaching Turnip.
-        "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
-    )
-
     /** Launches a new foot window. Always a fresh launchId. */
     suspend fun launchTerminal(): LaunchId? =
         (launchTerminalResult() as? LaunchOutcome.TimedOut)?.launchId
@@ -148,7 +166,7 @@ class GuestAppLauncher(
         if (argv.isEmpty()) return LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "empty argv")
         suspend fun launch() = rememberName(applicationName, launchUserApplication(
             argv = argv,
-            extraEnv = extraEnv,
+            extraEnv = if (argv.first() == WINE_LAUNCHER) extraEnv else desktopAppEnv + extraEnv,
             reinitializeWine = reinitializeWine,
         ))
         return if (argv.first() == WINE_LAUNCHER) wineMutex.withLock { launch() } else launch()

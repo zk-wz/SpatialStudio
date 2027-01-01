@@ -11,11 +11,12 @@ import org.json.JSONObject
 object DesktopIntegration {
     private const val HEADER = "# SpatialStudio-managed desktop integration v1\n"
     private const val SCRIPT_HEADER = "#!/bin/sh\n$HEADER"
+    const val OPEN_DIRECTORY = "${HostApplications.DATA_DIRECTORY}/bin"
     internal const val LAUNCHERS = "${HostApplications.DATA_DIRECTORY}/launchers"
     private val ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,159}\\.desktop")
     private val MIME = Regex("[a-z0-9][a-z0-9.+-]*/[a-z0-9.+-]+")
 
-    @Synchronized fun ensure(root: File, policy: String) {
+    @Synchronized fun ensure(root: File, policy: String, session: Map<String, String>) {
         require(policy.length <= 256 * 1024)
         val config = JSONObject(policy)
         require(config.getInt("schemaVersion") == 1)
@@ -23,11 +24,19 @@ object DesktopIntegration {
         destination.mkdirs()
         val launchers = safe(root, LAUNCHERS.removePrefix("/"))
         launchers.mkdirs()
+        // A personal default can bypass every managed desktop entry. Start
+        // xdg-utils in the session environment and let it resolve the user's choice.
+        val opener = safe(root, "${OPEN_DIRECTORY.removePrefix("/")}/xdg-open")
+        opener.parentFile!!.mkdirs()
+        publish(opener, launcherScript(session, "/usr/bin/xdg-open"), executable = true)
         val environments = config.getJSONArray("environments")
         require(environments.length() <= 32)
+        val associations = config.optJSONArray("associations") ?: org.json.JSONArray()
         val managed = HashSet<String>()
-        for (index in 0 until environments.length()) {
-            val row = environments.getJSONObject(index)
+        for (index in 0 until environments.length() + associations.length()) {
+            val explicit = index < environments.length()
+            val row = if (explicit) environments.getJSONObject(index)
+                else associations.getJSONObject(index - environments.length())
             val desktop = row.getString("desktopId").also { require(ID.matches(it)) }
             require(managed.add(desktop))
             val name = row.getString("packageName")
@@ -45,25 +54,34 @@ object DesktopIntegration {
                 removeManaged(launcher)
                 continue
             }
-            val environment = row.getJSONObject("environment")
-            require(environment.length() in 1..32)
-            val assignments = environment.keys().asSequence().sorted().map { key ->
-                require(key.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")))
-                shellQuote("$key=${environment.getString(key)}")
-            }.toList()
+            val original = text(source)
+            val settings = session.toMutableMap()
+            if (explicit) {
+                val environment = row.getJSONObject("environment")
+                require(environment.length() in 1..32)
+                for (key in environment.keys()) settings[key] = environment.getString(key)
+            } else {
+                // Don't shadow local replacements or turn ordinary launchers into handlers.
+                val entry = fields(original)
+                if (entry["MimeType"].isNullOrBlank() || entry["Exec"].isNullOrBlank() ||
+                    Files.exists(root.resolve("usr/local/share/applications/$desktop").toPath(), NOFOLLOW_LINKS)) {
+                    removeManaged(target)
+                    removeManaged(launcher)
+                    continue
+                }
+            }
             // xdg-utils 1.2.1's generic Exec parser splits on whitespace without
             // unquoting. Keep approved environment values out of desktop argv:
             // GIO and even absolute-path xdg-open callers use this same launcher.
-            publish(launcher, SCRIPT_HEADER + "[ \"\$#\" -gt 0 ] || exit 64\n" +
-                "exec /usr/bin/env -- " + assignments.joinToString(" ") + " \"\$@\"\n", executable = true)
+            publish(launcher, launcherScript(settings), executable = true)
             val prefix = "$LAUNCHERS/$desktop "
             var section = ""
-            val transformed = text(source).lineSequence().map { line ->
+            val transformed = original.lineSequence().map { line ->
                 if (line.startsWith('[')) section = line
                 when {
                     (section == "[Desktop Entry]" || section.startsWith("[Desktop Action ")) && line.startsWith("Exec=") ->
                         "Exec=" + prefix + line.removePrefix("Exec=")
-                    section == "[Desktop Entry]" && line.startsWith("DBusActivatable=") -> "DBusActivatable=false"
+                    explicit && section == "[Desktop Entry]" && line.startsWith("DBusActivatable=") -> "DBusActivatable=false"
                     else -> line
                 }
             }.joinToString("\n")
@@ -129,6 +147,22 @@ object DesktopIntegration {
         }
         removeManaged(destination.resolve("mimeapps.list"))
         refreshCache(destination)
+    }
+
+    private fun launcherScript(settings: Map<String, String>, command: String? = null): String {
+        val assignments = settings.toSortedMap().map { (key, value) ->
+            require(key.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")))
+            shellQuote("$key=$value")
+        }
+        return buildString {
+            append(SCRIPT_HEADER)
+            if (command == null) append("[ \"\$#\" -gt 0 ] || exit 64\n")
+            // Use a shell builtin before loading env itself. Only the destination gets its own preloads.
+            append("unset LD_LIBRARY_PATH LD_PRELOAD QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH GTK_PATH DISPLAY XAUTHORITY\n")
+            append("exec /usr/bin/env -- ").append(assignments.joinToString(" "))
+            if (command != null) append(' ').append(shellQuote(command))
+            append(" \"\$@\"\n")
+        }
     }
 
     internal fun refreshCache(directory: File) {

@@ -232,6 +232,7 @@
     <string name="management_wine_confirm_update">Confirm update</string>
     <string name="management_wine_versions">%1$s: current %2$s, target %3$s</string>
     <string name="management_wine_update_message">Save your work first. The update will close all running Windows apps and remove old runtime versions.\nInstalled apps and their data will be kept.</string>
+    <string name="management_wine_installed">Wine installed</string>
     <string name="management_wine_updated">Wine updated</string>
     <string name="management_capability_installing">Installing requirements</string>
     <string name="management_capability_failed">Installation failed</string>

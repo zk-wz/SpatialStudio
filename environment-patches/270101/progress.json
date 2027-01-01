@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {"id": "desktop-fonts", "zh": "安装多语言字体与符号", "en": "Install desktop fonts and symbols"},
+    {"id": "catalog", "zh": "刷新应用列表", "en": "Refresh application list"}
+  ]
+}

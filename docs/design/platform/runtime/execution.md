@@ -6,6 +6,16 @@
 
 用户从 SpatialStudio 进入桌面，首次使用创建账户并准备 Linux 环境，已有环境沿用原账户、应用和 Wine 前缀。应用中心、终端和文件打开共用单个 Spatial Runtime 会话与 Smithay 合成器。独立 Debug 模块 runtime-lab 只执行固定实验，使用单独 UID、临时目录和离屏窗口，不连接用户会话。
 
+### 图形应用的私有库目录
+
+Linux [execve](https://man7.org/linux/man-pages/man2/execve.2.html) 将调用方提供的环境交给新程序，[动态链接器](https://man7.org/linux/man-pages/man8/ld.so.8.html)可优先使用 LD_LIBRARY_PATH 里的同名库。工作台在原生图形应用启动时启用目录隔离，独立终端、Wine 入口、系统服务和维护命令不主动启用。此规则处理库兼容性，不提供权限隔离。
+
+装载器在交给 Guest 解释器之前比对实际程序位置和应用提供的搜索目录。覆盖 /opt、/usr/lib、/usr/local/lib 及个人 .local/opt 和 .local/lib 下独立安装的程序，bin 或 libexec 中的程序以其上级为安装目录。只有 LD_LIBRARY_PATH 包含该目录或子目录时才记录归属和当时的预加载列表。脚本使用 exec 的解释器参数位置，不按应用名、窗口、argv[0] 或 URL 判定。
+
+同目录的二进制、子目录中的辅助程序和以绝对路径调用的内部脚本保留私有目录。离开时按完整路径分段移除该目录下的库和插件项，并从 LD_PRELOAD 移除原有项目和该目录下的库，保留目的程序在目录外新指定的项目、公共路径、参数和配置。下一应用可建立自己的作用域。标识随子进程环境传递，不写入账户文件。
+
+结合[桌面启动](../DESKTOP-LAUNCH.md)核对个人和系统关联、绝对路径、直接执行及应用内部子进程。非标准安装布局、应用自行重置环境和包外预加载需要分别取证。未发现归属时保留原环境。
+
 ### Windows 应用与 Proton
 
 用户从首页或设置关于页确认更新，也可在应用中心安装应用时确认安装、更新可选的 Wine 扩展，随后从原入口打开 Windows 应用。首次准备 Linux、覆盖 APK 或启动应用时不会自行升级。提示顺序、取消、恢复、已有前缀及盘符遵循[应用安装与初始化](../APP-CENTER-INSTALL-REQUIREMENTS.md#55-wine初始化失败与重新初始化)。共享和沉浸空间使用同一会话、窗口身份和关闭规则。普通 Linux 应用仍只执行 ARM64 ELF，不引入 x86 Linux 用户环境、第二个根目录或 Steam 容器。

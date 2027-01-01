@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "id": "feishu",
+  "packageName": "feishu",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "feishu",
+      "desktopId": "bytedance-feishu.desktop",
+      "packageName": "feishu",
+      "launchProfileId": "feishu-wayland-v1",
+      "homepage": "https://www.feishu.cn/download",
+      "license": "LicenseRef-Feishu"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "feishu",
+      "desktopId": "bytedance-feishu.desktop",
+      "packageName": "feishu",
+      "validation": "unverified"
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "feishu",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "feishu"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "feishu",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "feishu"
+    ]
+  },
+  "adaptation": "通过官方启动脚本加载同版动态库。仅飞书关闭 Chromium 内部沙箱以适配普通用户会话，使用原生 Wayland 和 ANGLE GLES。桌面、协议与应用中心共用同一命令。修订 3 让 libframe.so 按正常顺序解析符号，通过包内私有库处理系统 CPU 统计不可读时的空文件指针。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "bytedance-feishu.desktop",
+      "summary": "团队消息、视频会议、日历与云文档",
+      "description": "在会话中分享文件、安排日程，或邀请同事一起编辑云文档。飞书还提供音视频会议和工作台，方便团队集中处理日常协作。",
+      "descriptionSources": [
+        "https://www.feishu.cn/",
+        "https://www.feishu.cn/download"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "8.4.23-1": "8.4.23",
+        "8.4.23-2": "8.4.23",
+        "8.4.23-3": "8.4.23",
+        "8.4.23-4": "8.4.23"
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "Network",
+          "InstantMessaging"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/bytedance-feishu-stable"
+          ],
+          "windowComment": "团队消息、视频会议、日历与云文档",
+          "guestIcon": "/opt/bytedance/feishu/product_logo_256.png"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "飞书",
+      "iconResource": "store_feishu",
+      "translations": {
+        "en": {
+          "name": "Feishu",
+          "summary": "Team chat, meetings, calendars and shared documents",
+          "description": "Share files in conversations, schedule meetings and edit documents together. Feishu also brings calls and workplace apps into the same workspace."
+        }
+      }
+    }
+  ]
+}

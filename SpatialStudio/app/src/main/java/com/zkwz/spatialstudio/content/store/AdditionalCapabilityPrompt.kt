@@ -56,7 +56,11 @@ fun AdditionalCapabilityPrompt(controller: StoreController, standalone: Boolean?
             onDismiss = { workflow.dismiss(state.request) },
             dismissLabel = stringResource(R.string.management_close),
         ) {
-            val result = if (state.currentVersions.isEmpty()) R.string.management_update_current else R.string.management_wine_updated
+            val result = when {
+                state.currentVersions.isEmpty() -> R.string.management_update_current
+                state.currentVersions["wine"] == null -> R.string.management_wine_installed
+                else -> R.string.management_wine_updated
+            }
             ManagementBody(stringResource(result))
         }
         return
@@ -73,7 +77,7 @@ fun AdditionalCapabilityPrompt(controller: StoreController, standalone: Boolean?
             storeUpdate -> R.string.management_requirement_store_title
             failed -> R.string.management_capability_failed
             systemUpdate -> R.string.management_requirement_system_title
-            state.standalone || wineUpdate -> R.string.management_wine_update
+            wineUpdate -> R.string.management_wine_update
             wineOnly -> R.string.management_wine_install_title
             else -> R.string.management_capability_question
         }),
@@ -81,7 +85,8 @@ fun AdditionalCapabilityPrompt(controller: StoreController, standalone: Boolean?
         confirmLabel = stringResource(when {
             storeUpdate -> R.string.management_requirement_open_store
             failed -> R.string.management_capability_retry
-            state.standalone -> R.string.management_wine_confirm_update
+            state.standalone && wineUpdate -> R.string.management_wine_confirm_update
+            state.standalone -> R.string.management_install
             systemUpdate -> R.string.management_requirement_upgrade
             wineUpdate -> R.string.management_wine_update_continue
             else -> R.string.management_requirement_component_install
@@ -111,7 +116,7 @@ fun AdditionalCapabilityPrompt(controller: StoreController, standalone: Boolean?
                 { expanded = it }, failed = true)
         }
         if (winePrompt) {
-            if (wineUpdate) ManagementBody(stringResource(R.string.management_wine_purpose))
+            if (state.standalone || wineUpdate) ManagementBody(stringResource(R.string.management_wine_purpose))
             else ManagementBody(stringResource(R.string.management_wine_install_message, state.appName))
         }
         state.requirements.forEach { requirement ->
@@ -119,7 +124,7 @@ fun AdditionalCapabilityPrompt(controller: StoreController, standalone: Boolean?
                 else if (requirement.capability == "wine") "Wine" else requirement.capability
             val version = state.currentVersions[requirement.capability]
                 ?: stringResource(R.string.management_requirement_absent)
-            val target = state.wineTarget.takeIf { requirement.capability == "wine" && wineUpdate && !storeUpdate }
+            val target = state.wineTarget.takeIf { requirement.capability == "wine" && (state.standalone || wineUpdate) && !storeUpdate }
             val versions = if (target != null) R.string.management_wine_versions else R.string.management_requirement_versions
             ManagementBody(stringResource(versions, name, version, target ?: requirement.minVersion))
         }

@@ -44,15 +44,26 @@ internal fun StoreDirectoryRefreshButton(update: StoreDirectoryUpdate, fromSetti
 }
 
 @Composable
-internal fun WineRefreshButton(graph: AppGraph, installed: Boolean) {
+internal fun WineVersionButton(graph: AppGraph, installed: Boolean) {
     val update = graph.wineUpdate
     val state by update.state.collectAsStateWithLifecycle()
     val workflow = graph.storeController.additionalCapabilities ?: return
     val capability by workflow.snapshot.collectAsStateWithLifecycle()
     val tx by graph.storeController.tx.collectAsStateWithLifecycle()
-    val ready = installed && !tx.inFlight && capability.phase == CapabilityInstallPhase.IDLE &&
+    val ready = !tx.inFlight && capability.phase == CapabilityInstallPhase.IDLE &&
         (state.stage == WineUpdateStage.IDLE || state.stage == WineUpdateStage.OFFER)
-    UpdateButton(stringResource(R.string.management_check_wine_update), ready, state.nextCheckAt, fromSettings = true, request = update::request)
+    if (installed) {
+        UpdateButton(stringResource(R.string.management_check_wine_update), ready, state.nextCheckAt, fromSettings = true, request = update::request)
+    } else {
+        if (workspaceUsesRaster()) ModelPresentationFrame(ready)
+        ManagementActionIconButton(
+            painter = painterResource(R.drawable.ic_store_add_circle),
+            contentDescription = stringResource(R.string.management_wine_install_title),
+            fromSettings = true,
+            enabled = ready,
+            onClick = update::requestInstall,
+        )
+    }
 }
 
 @Composable

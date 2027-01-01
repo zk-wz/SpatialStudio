@@ -627,13 +627,10 @@ class DeviceDebugProvider : ContentProvider() {
                         when (method) {
                             "app_center_refresh", "app_center_icon_audit" -> controller.refreshCatalogNow()
                             "app_center_install", "app_center_update" -> {
-                                val item = graph.catalog.store.value.discover.single { it.appId == appId }
                                 if (method == "app_center_update") {
-                                    require(graph.catalog.store.value.installed.any { it.desktopId == item.desktopId })
-                                    // Explicit Debug maintenance uses the same per-app plan/commit pipeline.
-                                    // libalpm resolves installed dependencies from the prepared bundles.
-                                    controller.requestInstall(item.copy(action = com.zkwz.spatialstudio.catalog.StoreAction.INSTALL))
+                                    controller.requestInstalledUpdate(appId)
                                 } else {
+                                    val item = graph.catalog.store.value.discover.single { it.appId == appId }
                                     require(item.action == com.zkwz.spatialstudio.catalog.StoreAction.INSTALL) { "Application is already installed; use app_center_update" }
                                     controller.requestInstall(item)
                                 }

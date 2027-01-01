@@ -16,6 +16,7 @@ mod files;
 mod filter;
 mod identity;
 mod ipc;
+mod library_scope;
 mod links;
 mod loader;
 mod managed_files;

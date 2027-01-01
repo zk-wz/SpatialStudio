@@ -696,9 +696,9 @@ private fun FileAccessSetting(graph: AppGraph) {
 @Composable
 private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
     val store by graph.catalog.store.collectAsState()
-    val wine by graph.installedWineVersion.collectAsStateWithLifecycle(initialValue = Result.success<String?>(null))
-    val wineVersion = if (wine.isFailure) stringResource(R.string.management_unavailable) else wine.getOrNull() ?: "-"
-    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(store.catalogVersion, wineVersion)
+    val wine: Result<String?>? by graph.installedWineVersion.collectAsStateWithLifecycle(initialValue = null)
+    val wineVersion = if (wine?.isFailure == true) stringResource(R.string.management_unavailable) else wine?.getOrNull() ?: "-"
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(store.catalogVersion, wineVersion, wine?.isSuccess)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_version_title))
         ManagementBody(stringResource(R.string.management_version_help))
@@ -708,7 +708,7 @@ private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
             StoreDirectoryRefreshButton(graph.storeDirectoryUpdate, fromSettings = true)
         }
         SettingsActionRow(stringResource(R.string.management_wine_version, wineVersion), gap = 0.dp) {
-            WineRefreshButton(graph, installed = wine.getOrNull() != null)
+            if (wine?.isSuccess == true) WineVersionButton(graph, installed = wine?.getOrNull() != null)
         }
         RuntimeUpdateSetting(graph)
         Spacer(Modifier.height(16.dp))

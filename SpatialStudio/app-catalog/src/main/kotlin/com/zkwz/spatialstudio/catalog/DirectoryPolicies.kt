@@ -17,6 +17,8 @@ internal class DirectoryPolicies(private val file: File?) {
     private var related = emptyMap<Pair<String, String>, List<String>>()
     var environments = JSONArray()
         private set
+    var associations = JSONArray()
+        private set
 
     fun select(directory: DownloadDirectory, versions: Map<String, String>?, host: JSONObject): JSONObject? {
         val rows = directory.entries.mapNotNull { it.metadata }.filter { it.has("launch") }
@@ -53,6 +55,7 @@ internal class DirectoryPolicies(private val file: File?) {
         val order = JSONArray()
         val inherited = mutableMapOf<Pair<String, String>, List<String>>()
         val integration = JSONArray()
+        val plain = JSONArray()
         val translations = JSONObject()
         for (row in selected) {
             val id = row.getString("desktopId")
@@ -73,16 +76,20 @@ internal class DirectoryPolicies(private val file: File?) {
                 }
             }
             val args = launch.getJSONArray("execOverride")
-            if (args.optString(0) != "/usr/bin/env") continue
-            val prefix = (1 until args.length()).map(args::getString).takeWhile { '=' in it }
-            if (prefix.isEmpty()) continue
+            val prefix = if (args.optString(0) == "/usr/bin/env")
+                (1 until args.length()).map(args::getString).takeWhile { '=' in it } else emptyList()
             val env = JSONObject()
             for (arg in prefix) env.put(arg.substringBefore('='), arg.substringAfter('='))
             val siblings = launch.optJSONArray("relatedDesktops") ?: JSONArray()
             for (desktop in listOf(id) + (0 until siblings.length()).map(siblings::getString)) {
-                if (desktop != id) inherited[pkg to desktop] = listOf("/usr/bin/env") + prefix
-                integration.put(JSONObject().put("desktopId", desktop).put("packageName", pkg)
-                    .put("version", row.getString("version")).put("environment", env))
+                val identity = JSONObject().put("desktopId", desktop).put("packageName", pkg)
+                    .put("version", row.getString("version"))
+                if (prefix.isEmpty()) {
+                    if (installed(row)) plain.put(identity)
+                } else {
+                    if (desktop != id) inherited[pkg to desktop] = listOf("/usr/bin/env") + prefix
+                    integration.put(identity.put("environment", env))
+                }
             }
         }
         val hostOrder = host.getJSONArray("recommendationOrder")
@@ -90,6 +97,7 @@ internal class DirectoryPolicies(private val file: File?) {
         doc.put("recommendationOrder", order)
         CatalogTranslations.directory = translations
         environments = integration
+        associations = plain
         related = inherited
         return doc
     }

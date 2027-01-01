@@ -451,6 +451,21 @@
         256,
         256
       ]
+    },
+    {
+      "name": "feishu",
+      "source": "https://sf3-cn.feishucdn.com/obj/ee-appcenter/d83d6d7c/Feishu-linux_arm64-8.4.23.deb",
+      "package": "Feishu-linux_arm64-8.4.23.deb",
+      "packageSha256": "3f2f95a3cbc5c0e0f0c46c5477aae964598f4a96ace35e8007ae30cc31ab77a8",
+      "member": "opt/bytedance/feishu/product_logo_256.png",
+      "vectorMember": "opt/bytedance/feishu/product_logo_256.svg",
+      "license": "LicenseRef-Feishu",
+      "author": "Feishu and original rights holders",
+      "transformation": "Original vendor PNG and SVG, unchanged",
+      "dimensions": [
+        256,
+        256
+      ]
     }
   ]
 }

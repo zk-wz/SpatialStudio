@@ -165,9 +165,9 @@ pub(crate) unsafe fn execute(
         argc += 1;
     }
     let mut next = *identity::current_identity();
-    // Eight leading fields, mount arguments, up to three interpreter fields
+    // Nine leading fields, mount arguments, up to three interpreter fields
     // and a trailing null. Group IDs and argv need not fit the work stack.
-    let vector_bytes = (argc + 12 + vfs::mount_args().len()) * mem::size_of::<Name>();
+    let vector_bytes = (argc + 13 + vfs::mount_args().len()) * mem::size_of::<Name>();
     let bytes = vector_bytes + (9 + next.groups.len()) * 11;
     // Keep the common case local and bounded. Never subtract an untrusted
     // argument count from SP, in particular on the dedicated spawn stack.
@@ -207,6 +207,14 @@ pub(crate) unsafe fn execute(
     let managed = managed_files::managed_arg();
     if !managed.is_null() {
         push(managed);
+    }
+    // Identify the kernel-supplied script argument without guessing from argv.
+    if line.starts_with(b"#!") {
+        push(if option.is_null() {
+            b"--script-arg=1\0".as_ptr()
+        } else {
+            b"--script-arg=2\0".as_ptr()
+        });
     }
     for &arg in vfs::mount_args() {
         push(arg);

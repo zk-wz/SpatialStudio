@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "files": [
+    {
+      "path": "usr/share/applications/bytedance-feishu.desktop",
+      "replacements": [
+        {
+          "old": "Icon=bytedance-feishu\n",
+          "new": "Icon=/opt/bytedance/feishu/product_logo_256.png\n"
+        }
+      ]
+    }
+  ]
+}

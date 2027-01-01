@@ -7,6 +7,12 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.zip.ZipInputStream
 
+internal fun guestAudioRevision(assets: AssetManager): String? = try {
+    assets.list("guest-audio")?.singleOrNull()?.removeSuffix(".zip")
+} catch (_: IOException) {
+    null
+}
+
 /** The supervised core always uses its matching modules. A distribution client keeps its own ABI. */
 internal class GuestAudioComponent(val revision: String, root: File, home: File?) {
     private val prefix = "/run/spatialdesktop/guest-audio/$revision"
@@ -29,17 +35,25 @@ internal class GuestAudioComponent(val revision: String, root: File, home: File?
         "SPA_PLUGIN_DIR" to "$prefix/spa",
     )
 
+    fun configureSearchPaths(env: MutableMap<String, String>, nativeClient: Boolean = nativeProtocol.isFile) {
+        env["PATH"] = "$prefix/bin/client:" + (env["PATH"] ?: GUEST_PATH)
+        if (!nativeClient) {
+            env["LD_LIBRARY_PATH"] = listOfNotNull(env["LD_LIBRARY_PATH"], "$prefix/client-lib").joinToString(":")
+        }
+    }
+
     fun configureClient(env: MutableMap<String, String>) {
         // Packages can change within a session. Arch splits the native modules
         // (libpipewire) from client.conf (pipewire). Keep the library and modules paired.
-        if (nativeProtocol.isFile) {
+        val nativeClient = nativeProtocol.isFile
+        configureSearchPaths(env, nativeClient)
+        if (nativeClient) {
             env.putAll(socketEnvironment)
             if ("PIPEWIRE_CONFIG_DIR" !in env && clientConfigs.none { it?.isFile == true }) {
                 env["PIPEWIRE_CONFIG_DIR"] = prefix
             }
         } else {
             env.putAll(serviceEnvironment)
-            env["LD_LIBRARY_PATH"] = listOfNotNull(env["LD_LIBRARY_PATH"], "$prefix/client-lib").joinToString(":")
         }
         env["SPATIAL_AUDIO_COMPONENT"] = prefix
         env["ALSA_CONFIG_PATH"] = "$prefix/alsa.conf"
@@ -48,7 +62,6 @@ internal class GuestAudioComponent(val revision: String, root: File, home: File?
         env["ALSOFT_DRIVERS"] = "pipewire,alsa"
         env["GST_PLUGIN_FEATURE_RANK"] = listOfNotNull("alsasink:300,pulsesink:0", env["GST_PLUGIN_FEATURE_RANK"]).joinToString(",")
         env["GST_PLUGIN_PATH_1_0"] = listOfNotNull("$prefix/gstreamer-1.0", env["GST_PLUGIN_PATH_1_0"] ?: env["GST_PLUGIN_PATH"]).joinToString(":")
-        env["PATH"] = "$prefix/bin/client:" + (env["PATH"] ?: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
     }
 }
 

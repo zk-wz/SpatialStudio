@@ -167,6 +167,18 @@ assembleDebug、app/package-manager/rootfs-manager既有及新增规格源码编
 
 WPS 本机测试清单随 debug_packages 选用，命令行显式选择优先。复验日常 Debug 构建保留入口。
 
+## 飞书 ARM64 供给
+
+按[调试更新设计](../../design/platform/APP-CENTER-OTA.md#debug-接入)修正已安装项误走首次安装的问题，核对飞书从修订 3 到修订 4 的原位升级与包记录。
+
+按[飞书媒体进程设计](../../../AppCenterServer/docs/plan.md#单应用完整依赖安装合集)，对照缺省后端与 Wayland 的连接结果，用修订 4 的包内库复验媒体进程，另行验证登录后双击图片是否出现独立内容帧。保留修订 3 和用户会话。
+
+按[Debug 接入](../../design/platform/APP-CENTER-OTA.md#debug-接入)单独构建自用版，仅飞书选择本地修订 3，保留其它应用的公开目录。检查头显列表和实际安装版本，通过应用中心执行升级和打开，核对新窗口的画面及退出情况。临时加载适配库只用于定位，须另行记录安装后验证结果。
+
+按[飞书采样边界](../../../AppCenterServer/docs/plan.md#单应用完整依赖安装合集)与[应用专用库设计](../../design/platform/APP-CENTER-OTA.md#应用启动策略与专用库)，核对 DetectThread 的故障指令和空指针来源，在新包修订内随启动命令交付 ARM64 适配库。核对动态符号、启动路径和完整合集，保留上版成品。真机复验以启动后实际出图和原故障是否重现为准。
+
+依据[单应用完整依赖安装合集](../../../AppCenterServer/docs/plan.md#单应用完整依赖安装合集)和[应用启动策略](../../design/platform/APP-CENTER-OTA.md#应用启动策略与专用库)，核对飞书稳定版 Deb 的架构、库、原始图标与链接处理器，统一应用中心和桌面命令。使用实际基线和新版共享入口制作独立合集，核实 GitCode 下载后保留线上完整目录，只向 2.0.0-debug 增加飞书。管理员审核与真机使用分别记录。
+
 ## 千恋万花本地供给
 
 依据[单应用完整依赖安装合集](../../../AppCenterServer/docs/plan.md#单应用完整依赖安装合集)、[Windows 应用与 Proton](../../design/platform/runtime/execution.md#windows-应用与-proton)及[Debug 接入](../../design/platform/APP-CENTER-OTA.md#debug-接入)，锁定官中版原始 PE 和图标，排除存档与使用记录，统一桌面及应用中心的 32 位 D3D9 入口。用真实基线求解完整依赖，复核共享入口和各分卷，仅给自用版启用这款游戏的 USB 本地下载。由用户验证安装、启动、中文、声音、输入和存档，保持未审核。

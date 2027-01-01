@@ -52,7 +52,7 @@ versions/environment-patch-releases/
 
 先在隔离安装标识验证。正式发布可用 `AppCenterServer/scripts/publish-artifact.py`，也可在 GitCode 网页为每个补丁单独创建发行版。无论使用哪种方式，均须匿名下载完整附件、比对大小及 SHA-256 后再登记 `artifact.json`。不得填写推测的下载地址，也不要把工作区成品装入 APK。
 
-当前[通用清单](../../versions/environment-patches.json)首装路径为 `260815 → 261214 → 261215 → 261222 → 261230`。已有 `261215` 的用户先安装[终端管理员授权补丁](../../environment-patches/261222/README.md)，再安装[图形驱动增量](../../environment-patches/261230/README.md)；已有 `261222` 的用户只下载后者。[Wine 随附清单](../../versions/wine-patches.json)选择 `wine-270101`。更换清单后运行 `python3 scripts/initial-software/prepare.py --require-verified-coverage` 并重新制作组件。
+当前[通用清单](../../versions/environment-patches.json)首装路径为 `260815 → 261214 → 261215 → 261222 → 261230 → 270101`。已有 `261215` 的用户依次安装[终端管理员授权补丁](../../environment-patches/261222/README.md)、[图形驱动增量](../../environment-patches/261230/README.md)和[通用字体增量](../../environment-patches/270101/README.md)。已有 `261230` 的用户只需字体增量。字体不参与 ARM 头文件和链接库的选择。[Wine 随附清单](../../versions/wine-patches.json)选择 `wine-270101`。更换清单后运行 `python3 scripts/initial-software/prepare.py --require-verified-coverage` 并重新制作组件。
 
 以下为执行器模板说明。增量补丁使用[local-script-v1模板](../../environment-patches/templates/local-script-v1/)生成配方，先选择准确的起点、目标、操作步骤及保守空间预算：
 

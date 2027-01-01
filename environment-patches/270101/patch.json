@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "270101",
+  "version": "270101",
+  "artifactFormat": "verified-ustar-download",
+  "effects": ["desktop-fonts"],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": ["261230"],
+  "supersedesVersions": [],
+  "installationBytes": 402653184
+}
