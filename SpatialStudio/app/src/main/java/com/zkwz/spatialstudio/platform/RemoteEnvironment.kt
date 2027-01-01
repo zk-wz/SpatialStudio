@@ -28,6 +28,7 @@ import org.json.JSONObject
 class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController,
     assetPath: String = "environment-patches/downloads.json", storageKey: String = "environment",
     val transferQueue: ExecutorService = Executors.newSingleThreadExecutor { task -> Thread(task, "environment-transfer").apply { isDaemon = true } },
+    val manifest: JSONObject = context.assets.open(assetPath).bufferedReader().use { JSONObject(it.readText()) },
 ) {
     private val downloads = (context.applicationContext as SpatialApplication).environmentDownloads
     private val base = File(context.filesDir, "$storageKey-downloads")
@@ -37,7 +38,6 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
         SharedEnvironmentArtifacts.open(context, it)
     }
     val payload = EnvironmentPayload(File(context.filesDir, "$storageKey-payloads"))
-    val manifest = context.assets.open(assetPath).bufferedReader().use { JSONObject(it.readText()) }
     val selection: JSONObject = manifest.getJSONObject("selection")
     val patches: List<JSONObject> = manifest.getJSONArray("patches").let { rows -> (0 until rows.length()).map(rows::getJSONObject) }
     private val jobs = LinkedHashMap<String, Future<File>>()
@@ -157,7 +157,7 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
                 "progress.json" to row.getJSONObject("progress"))) {
             val file = File(directory, name)
             check(file.isFile && file.length() <= 1024 * 1024 &&
-                samePatchJson(JSONObject(file.readText()), expected)) { "Patch contract differs from APK: $name" }
+                samePatchJson(JSONObject(file.readText()), expected)) { "Patch contract differs from manifest: $name" }
         }
         progress.transfer(null, false)
         downloads.awaitForeground(progress)

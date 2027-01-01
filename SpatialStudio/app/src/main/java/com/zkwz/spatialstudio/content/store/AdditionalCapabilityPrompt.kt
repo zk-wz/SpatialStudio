@@ -16,41 +16,74 @@ import com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase
 import com.zkwz.spatialstudio.platform.openPicoStore
 
 @Composable
-fun AdditionalCapabilityPrompt(controller: StoreController) {
+fun AdditionalCapabilityPrompt(controller: StoreController, standalone: Boolean? = null) {
     val workflow = controller.additionalCapabilities ?: return
     val state by workflow.snapshot.collectAsStateWithLifecycle()
+    if (standalone != null && state.standalone != standalone) return
     var expanded by remember(state.request) { mutableStateOf(false) }
     var storeFailed by remember(state.request) { mutableStateOf(false) }
     val context = LocalContext.current
     if (state.phase in setOf(CapabilityInstallPhase.IDLE, CapabilityInstallPhase.CHECKING)) return
+    val wine = state.requirements.firstOrNull { it.capability == "wine" }
+    if (state.phase == CapabilityInstallPhase.WINE_OUTDATED && wine != null) {
+        val shown = state
+        ManagementPrompt(
+            title = stringResource(R.string.management_wine_outdated_title),
+            onDismiss = { workflow.checkWine(shown) },
+            dismissLabel = stringResource(R.string.management_close),
+        ) {
+            ManagementBody(stringResource(R.string.management_wine_outdated_message,
+                shown.appName, wine.minVersion, shown.currentVersions.getValue("wine").orEmpty()))
+        }
+        return
+    }
+    if (state.phase == CapabilityInstallPhase.WINE_CHECK_FAILED) {
+        val shown = state
+        ManagementPrompt(
+            title = stringResource(R.string.management_wine_update),
+            onDismiss = { workflow.dismiss(shown.request) },
+            dismissLabel = stringResource(R.string.management_close),
+            confirmLabel = stringResource(R.string.management_capability_retry),
+            onConfirm = { workflow.checkWine(shown) },
+        ) {
+            ManagementBody(stringResource(R.string.management_update_check_failed))
+        }
+        return
+    }
     if (state.phase == CapabilityInstallPhase.CURRENT) {
         ManagementPrompt(
             title = state.appName,
             onDismiss = { workflow.dismiss(state.request) },
             dismissLabel = stringResource(R.string.management_close),
         ) {
-            ManagementBody(stringResource(R.string.management_wine_current, state.requirements.single().minVersion))
+            val result = if (state.currentVersions.isEmpty()) R.string.management_update_current else R.string.management_wine_updated
+            ManagementBody(stringResource(result))
         }
         return
     }
     val running = state.phase == CapabilityInstallPhase.INSTALLING || state.phase == CapabilityInstallPhase.CONTINUING
+    val failed = state.phase == CapabilityInstallPhase.FAILED
     val storeUpdate = state.phase == CapabilityInstallPhase.STORE_UPDATE_REQUIRED
     val systemUpdate = state.requirements.any { it.capability == "system" }
+    val wineUpdate = wine != null && state.currentVersions["wine"] != null
+    val wineOnly = wine != null && state.requirements.size == 1
     ManagementPrompt(
         title = stringResource(when {
             running -> R.string.management_capability_installing
             storeUpdate -> R.string.management_requirement_store_title
-            state.phase == CapabilityInstallPhase.FAILED -> R.string.management_capability_failed
-            state.standalone -> R.string.management_wine_update
+            failed -> R.string.management_capability_failed
             systemUpdate -> R.string.management_requirement_system_title
+            state.standalone || wineUpdate -> R.string.management_wine_update
+            wineOnly -> R.string.management_wine_install_title
             else -> R.string.management_capability_question
         }),
         onDismiss = { workflow.dismiss(state.request) },
         confirmLabel = stringResource(when {
             storeUpdate -> R.string.management_requirement_open_store
-            state.phase == CapabilityInstallPhase.FAILED -> R.string.management_capability_retry
-            state.standalone -> R.string.management_confirm
+            failed -> R.string.management_capability_retry
+            state.standalone -> R.string.management_wine_confirm_update
             systemUpdate -> R.string.management_requirement_upgrade
+            wineUpdate -> R.string.management_wine_update_continue
             else -> R.string.management_requirement_component_install
         }),
         onConfirm = {
@@ -58,13 +91,13 @@ fun AdditionalCapabilityPrompt(controller: StoreController) {
         },
         running = running,
     ) {
-        ManagementBody(state.appName)
+        val winePrompt = wine != null && !failed && !storeUpdate && !running
+        if (!state.standalone && !(winePrompt && !wineUpdate)) ManagementBody(state.appName)
         if (running) {
-            ManagementBody(stringResource(R.string.management_capability_keep_open))
             InitializationProgressPanel(state.progress, expanded, { expanded = it })
             return@ManagementPrompt
         }
-        if (state.phase == CapabilityInstallPhase.FAILED) {
+        if (failed) {
             ManagementBody(stringResource(when (state.failureReason) {
                 "ArtifactUnavailable", "ArtifactMissing", "SocketTimeoutException", "UnknownHostException" -> R.string.management_requirement_download_failed
                 "ArtifactIntegrityFailure", "ArtifactHashMismatch" -> R.string.environment_issue_invalid
@@ -75,23 +108,32 @@ fun AdditionalCapabilityPrompt(controller: StoreController) {
                 else -> R.string.management_requirement_step_failed
             }))
             if (state.progress.segments.isNotEmpty()) InitializationProgressPanel(state.progress, expanded,
-                { expanded = it })
+                { expanded = it }, failed = true)
+        }
+        if (winePrompt) {
+            if (wineUpdate) ManagementBody(stringResource(R.string.management_wine_purpose))
+            else ManagementBody(stringResource(R.string.management_wine_install_message, state.appName))
         }
         state.requirements.forEach { requirement ->
             val name = if (requirement.capability == "system") stringResource(R.string.management_requirement_system)
                 else if (requirement.capability == "wine") "Wine" else requirement.capability
             val version = state.currentVersions[requirement.capability]
                 ?: stringResource(R.string.management_requirement_absent)
-            val versions = if (state.standalone) R.string.management_wine_versions else R.string.management_requirement_versions
-            ManagementBody(stringResource(versions, name, version, requirement.minVersion))
+            val target = state.wineTarget.takeIf { requirement.capability == "wine" && wineUpdate && !storeUpdate }
+            val versions = if (target != null) R.string.management_wine_versions else R.string.management_requirement_versions
+            ManagementBody(stringResource(versions, name, version, target ?: requirement.minVersion))
         }
-        ManagementBody(stringResource(when {
-            storeUpdate -> R.string.management_requirement_store_message
-            state.standalone -> R.string.management_wine_update_message
-            systemUpdate -> R.string.management_requirement_system_message
-            else -> R.string.management_requirement_component_message
-        }))
+        if (!failed && (!wineOnly || storeUpdate)) {
+            ManagementBody(stringResource(when {
+                storeUpdate -> R.string.management_requirement_store_message
+                systemUpdate -> R.string.management_requirement_system_message
+                else -> R.string.management_requirement_component_message
+            }))
+        }
+        if (!storeUpdate && state.currentVersions["wine"] != null) {
+            ManagementBody(stringResource(R.string.management_wine_update_message))
+        }
         if (storeFailed) ManagementBody(stringResource(R.string.management_requirement_store_manual))
-        if (!storeUpdate) ManagementBody(stringResource(R.string.management_capability_keep_open))
+        if (!failed && !storeUpdate && !state.standalone) ManagementBody(stringResource(R.string.management_capability_keep_open))
     }
 }

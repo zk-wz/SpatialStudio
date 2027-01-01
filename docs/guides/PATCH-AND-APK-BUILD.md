@@ -1,6 +1,6 @@
 # 补丁制作与APK构建
 
-按[制品检查规则](ARTIFACT-VALIDATION.md)，环境补丁下载后比较 APK 固定摘要；普通应用的完整归档和分卷按服务随直链提供的摘要比较。旧 GitCode 应用包无需重传。
+按[制品检查规则](ARTIFACT-VALIDATION.md)，通用环境补丁下载后比较 APK 固定摘要，Wine 按本次选定的分版清单或随附清单比较分卷及整包摘要；普通应用的完整归档和分卷按服务随直链提供的摘要比较。旧 GitCode 应用包无需重传。
 
 本指南规定固定rootfs、环境补丁制作与发布、APK下载清单及设备安装。补丁目录为[environment-patches/](../../environment-patches/)，选择入口为[versions/environment-patches.json](../../versions/environment-patches.json)。实现与验收状态见[安装与发布](../work/release.md)。
 
@@ -48,11 +48,11 @@ versions/environment-patch-releases/
 
 通用环境保留 261214 完整包，261215 只包含 `/opt/spatial-gpu`、内置 yay 和宿主 XKB 数据的更新，不进入交叉编译 sysroot。Wine 是独立能力，261215 可从 260815 或 261214-1 安装，不必先下载旧 Wine。旧用户的 Wine 前缀、注册表和未托管 DLL 不能用新版模板覆盖。
 
-制作 [261230 驱动增量](../../environment-patches/261230/README.md)时先在固定镜像内恢复完整 ARM 编译输入，再从官方 26.3.3 和单独的补丁系列构建。历史 261215 的 Mesa 26.3.2、键盘映射及 yay 只按当时的生产提交追溯，不用当前锁重制。Wine 使用[独立制作入口](../../environment-patches/wine-261229-1/README.md)。
+制作 [261230 驱动增量](../../environment-patches/261230/README.md)时先在固定镜像内恢复完整 ARM 编译输入，再从官方 26.3.3 和单独的补丁系列构建。历史 261215 的 Mesa 26.3.2、键盘映射及 yay 只按当时的生产提交追溯，不用当前锁重制。Wine 使用[独立制作入口](../../environment-patches/wine-270101/README.md)。
 
 先在隔离安装标识验证。正式发布可用 `AppCenterServer/scripts/publish-artifact.py`，也可在 GitCode 网页为每个补丁单独创建发行版。无论使用哪种方式，均须匿名下载完整附件、比对大小及 SHA-256 后再登记 `artifact.json`。不得填写推测的下载地址，也不要把工作区成品装入 APK。
 
-当前[通用清单](../../versions/environment-patches.json)首装路径为 `260815 → 261214 → 261215 → 261222 → 261230`。已有 `261215` 的用户先安装[终端管理员授权补丁](../../environment-patches/261222/README.md)，再安装[图形驱动增量](../../environment-patches/261230/README.md)；已有 `261222` 的用户只下载后者。[Wine 清单](../../versions/wine-patches.json)只选 `wine-261215`。更换清单后运行 `python3 scripts/initial-software/prepare.py --require-verified-coverage` 并重新制作组件。
+当前[通用清单](../../versions/environment-patches.json)首装路径为 `260815 → 261214 → 261215 → 261222 → 261230`。已有 `261215` 的用户先安装[终端管理员授权补丁](../../environment-patches/261222/README.md)，再安装[图形驱动增量](../../environment-patches/261230/README.md)；已有 `261222` 的用户只下载后者。[Wine 随附清单](../../versions/wine-patches.json)选择 `wine-270101`。更换清单后运行 `python3 scripts/initial-software/prepare.py --require-verified-coverage` 并重新制作组件。
 
 以下为执行器模板说明。增量补丁使用[local-script-v1模板](../../environment-patches/templates/local-script-v1/)生成配方，先选择准确的起点、目标、操作步骤及保守空间预算：
 
@@ -82,7 +82,7 @@ Host统一发布步骤开始、完成及失败，脚本不得解析日志驱动�
 
 patch.json至少声明schemaVersion、id、version、supportedSourceVersions、supersedesVersions、artifactFormat、effects及覆盖证据引用。目录名、id、version和安装计划版本必须一致。supportedSourceVersions描述实际可执行起点，不能仅靠版本数值推测跨版兼容；覆盖声明必须有对应验证证据。
 
-artifact.json记录schemaVersion、补丁id和version、完整归档fileName/format/size/sha256，以及有序parts数组。每卷记录index、offset、fileName、size、sha256和urls；urls是相同卷的备用镜像，parts是必须全部取得并按顺序拼接的不同字节段。未分卷也使用一项parts，完整元数据进入APK并由其发布身份固定。共享字段、大小阈值和命名统一见[分卷下载契约](GITCODE.md#分卷与下载清单)。
+artifact.json记录schemaVersion、补丁id和version、完整归档fileName/format/size/sha256，以及有序parts数组。每卷记录index、offset、fileName、size、sha256和urls；urls是相同卷的备用镜像，parts是必须全部取得并按顺序拼接的不同字节段。未分卷也使用一项parts。通用补丁的元数据由 APK 固定，Wine 使用本次选定的 HTTPS 分版清单或随附清单。共享字段、大小阈值和命名统一见[分卷下载契约](GITCODE.md#分卷与下载清单)。
 
 环境补丁还必须记录overlayExpandedBytes和installationBytes；前者为初始覆盖层展开大小，后者为包安装、组件展开和本地复制的保守额外空间预算。预算从本机最终成品计算并随artifact.json固定，下载及写入前用于空间准入，不代表设备实测峰值。
 
@@ -181,7 +181,7 @@ Host在Guest外分别保存通用和Wine最后成功版本与pending事务。文
 
 ## Wine独立能力补丁
 
-Wine 使用 `versions/wine-patches.json` 独立选择版本路径，补丁目录及 ID 为 `wine-YYMMDD[-N]`，版本字段仍是 `YYMMDD[-N]`。[已发布的 261215](../../environment-patches/wine-261215/artifact.json)可从未安装基线或 `261214-1` 安装。仅显式指定本地来源的 Debug 切换到 261229-1。应用缺少所需能力或用户从已安装应用详情主动检查更新时，均须确认后才下载并执行运行库、启动器两组操作与后置检查，再由 Host 记版和刷新目录。通用环境更新不触发 Wine 更新。
+Wine 使用 `versions/wine-patches.json` 独立选择版本路径，补丁目录及 ID 为 `wine-YYMMDD[-N]`，版本字段仍是 `YYMMDD[-N]`。[完整补丁 270101](../../environment-patches/wine-270101/README.md)供 Debug 和正式版使用，首装、从 [261229-1](../../environment-patches/wine-261229-1/artifact.json) 或 [261215](../../environment-patches/wine-261215/artifact.json) 升级均只下载该包。仅明确指定 `-PlocalWine` 的 Debug 使用本地来源。[Wine 独立清单](../../AppCenterServer/docs/catalog-ota.md#wine-清单)按工作台版本维护。应用缺少能力、首页检测到旧版或关于页检查更新时，均须确认后才下载和执行补丁。补丁安装并复核运行库和启动器，APK 负责[切换版本及清理](../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md#55-wine初始化失败与重新初始化)，再刷新目录。通用环境更新不触发 Wine 更新。
 
 两条链共用固定GitCode成品、完整分卷/整体校验、私有资源缓存、单Host传输队列和既有SRT本地执行入口。Wine首次确认后才向版本文件追加wine=260815未安装基线并建立自己的Host记录，不能据此视为Wine已安装；每包后置检查成功才提交自己的目标日期。公共声明和其它版本行原样保留，已有Wine记录缺失或异常时不重新初始化。
 

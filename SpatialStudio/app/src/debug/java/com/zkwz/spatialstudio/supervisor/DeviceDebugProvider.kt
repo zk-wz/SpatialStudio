@@ -578,9 +578,7 @@ class DeviceDebugProvider : ContentProvider() {
                             // Exercise the normal confirmation and installer in the isolated
                             // gate without continuing into a third-party application install.
                             check(isInitializationGate())
-                            val target = requireContext().assets.open("wine-patches/downloads.json").bufferedReader().use {
-                                JSONObject(it.readText()).getJSONObject("selection").getString("targetVersion")
-                            }
+                            val target = graph.wineUpdate.targetVersion
                             workflow.checkAndRequest(
                                 listOf(com.zkwz.spatialstudio.pkgman.CapabilityRequirement("wine", target)),
                                 appName = "Wine", appId = "wine",

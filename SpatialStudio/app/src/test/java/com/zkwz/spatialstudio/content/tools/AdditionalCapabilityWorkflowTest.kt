@@ -78,6 +78,9 @@ class AdditionalCapabilityWorkflowTest {
         val workflow = AdditionalCapabilityWorkflow(this, inspect = { CapabilityAvailability("261111") },
             install = { _, _ -> installs++ })
         workflow.checkAndRequest(wine) { fail("no route") }
+        assertEquals(CapabilityInstallPhase.WINE_OUTDATED, workflow.snapshot.value.phase)
+        workflow.checkWine(workflow.snapshot.value)
+        finished(workflow)
         assertEquals(CapabilityInstallPhase.STORE_UPDATE_REQUIRED, workflow.snapshot.value.phase)
         workflow.confirm(workflow.snapshot.value.request)
         assertEquals(0, installs)
@@ -87,15 +90,23 @@ class AdditionalCapabilityWorkflowTest {
         val versions = mutableMapOf("system" to "261103", "wine" to "261111")
         val events = mutableListOf<String>()
         val workflow = AdditionalCapabilityWorkflow(this,
+            refreshWine = { events += "check" },
             inspect = { CapabilityAvailability(versions[it.capability], it.minVersion) },
             install = { requirement, _ ->
                 events += requirement.capability
                 versions[requirement.capability] = requirement.minVersion
             })
         workflow.checkAndRequest(listOf(CapabilityRequirement("system", "261115")) + wine) { events += "app" }
+        val notice = workflow.snapshot.value
+        assertEquals(CapabilityInstallPhase.WINE_OUTDATED, notice.phase)
+        assertTrue(events.isEmpty())
+        workflow.checkWine(notice)
+        workflow.checkWine(notice)
+        finished(workflow)
+        assertEquals(listOf("check"), events)
         workflow.confirm(workflow.snapshot.value.request)
         finished(workflow)
-        assertEquals(listOf("system", "wine", "app"), events)
+        assertEquals(listOf("check", "system", "wine", "app"), events)
     }
 
     @Test fun changedVersionDuringConfirmationIsRecheckedBeforeInstalling() = runBlocking {

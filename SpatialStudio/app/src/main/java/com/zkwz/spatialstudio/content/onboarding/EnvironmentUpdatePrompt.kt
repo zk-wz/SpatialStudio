@@ -35,7 +35,7 @@ internal fun EnvironmentUpdatePrompt(
         var dismissed by remember(state.request) { mutableStateOf(false) }
         if (dismissed) return false
         ManagementPrompt(
-            title = null,
+            title = stringResource(R.string.environment_update_failed),
             onDismiss = { dismissed = true },
             confirmLabel = stringResource(R.string.onboarding_retry),
             onConfirm = {
@@ -48,7 +48,7 @@ internal fun EnvironmentUpdatePrompt(
         }
     } else if (showProgress && state.running && state.phase != RootfsInstallPhase.CONTINUING_EXISTING) {
         var expanded by remember(state.request) { mutableStateOf(false) }
-        ManagementPrompt(title = null, onDismiss = {}, running = true) {
+        ManagementPrompt(title = stringResource(R.string.environment_update_title), onDismiss = {}, running = true) {
             InitializationProgressPanel(state.progress, expanded, { expanded = it })
         }
     } else return false

@@ -2,7 +2,7 @@ package com.zkwz.spatialstudio.content.store
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import com.pico.spatial.ui.design.CircularProgressIndicator
+import com.zkwz.spatialstudio.content.ManagementActivity
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.ManagementBody
 import com.zkwz.spatialstudio.content.ManagementPrompt
@@ -23,6 +23,6 @@ internal fun StoreWineRecoveryPrompt(recovery: StoreWineRecovery?, controller: S
             StoreWineRecovery.Phase.RUNNING -> R.string.management_wine_recovery_running
             StoreWineRecovery.Phase.FAILED -> R.string.management_wine_recovery_failed
         }))
-        if (running) CircularProgressIndicator()
+        if (running) ManagementActivity()
     }
 }

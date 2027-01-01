@@ -5,7 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
-import com.pico.spatial.ui.design.CircularProgressIndicator
+import com.zkwz.spatialstudio.content.ManagementActivity
 import com.zkwz.spatialstudio.content.ManagementBody
 import com.zkwz.spatialstudio.content.ManagementButtonTone
 import com.zkwz.spatialstudio.content.ManagementPrompt
@@ -59,7 +59,7 @@ fun EnvironmentFailureRecovery(graph: AppGraph) {
         running = clearing,
     ) {
         if (clearing) {
-            CircularProgressIndicator()
+            ManagementActivity()
         } else {
             if (state.phase == EnvironmentRecoveryPhase.EXPLANATION) {
                 ManagementBody(stringResource(R.string.environment_recovery_reason))

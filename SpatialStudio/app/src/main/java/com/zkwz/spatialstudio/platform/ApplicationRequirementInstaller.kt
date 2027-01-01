@@ -23,7 +23,6 @@ class ApplicationRequirementInstaller(
     private val filesDir: File,
     private val rootfs: RootfsManager,
     private val general: RemoteEnvironment,
-    private val wine: RemoteEnvironment,
     private val generalInstaller: GeneralEnvironmentInstaller,
     private val wineInstaller: WineCapabilityInstaller,
     private val refreshCatalog: suspend (String) -> Unit,
@@ -32,7 +31,7 @@ class ApplicationRequirementInstaller(
     fun inspect(requirement: CapabilityRequirement): CapabilityAvailability {
         val remote = when (requirement.capability) {
             "system" -> general
-            "wine" -> wine
+            "wine" -> wineInstaller.remote
             else -> return CapabilityAvailability(null)
         }
         val current = if (requirement.capability == "wine") wineInstaller.currentVersion() else {

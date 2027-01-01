@@ -128,7 +128,16 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
     val showPermissions by graph.onboarding.showPermissions.collectAsState()
     if (!runtimePending) {
         if (showPermissions) FirstUsePermissions(graph, route.tab == ManagementTab.HOME)
-        else if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store)
+        else {
+            when {
+                route.tab == ManagementTab.HOME -> StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store,
+                    home = graph.wineUpdate.takeIf { install.canContinue })
+                listVisible -> StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store)
+                route.tab == ManagementTab.SETTINGS -> StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store,
+                    fromSettings = true)
+            }
+            WineCheckFailurePrompt(graph.wineUpdate)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -138,7 +147,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
                     if (route.tab == ManagementTab.SETTINGS) SettingsPageHeading(settingsNavigator)
                     else ManagementPageHeading(stringResource(route.tab.labelResource))
                     if (listVisible) {
-                        StoreListControls(graph, store, installedOnly, query,
+                        StoreListControls(graph, installedOnly, query,
                             directoryUpdate = if (runtimePending) null else graph.storeDirectoryUpdate) { query = it }
                     }
                 }

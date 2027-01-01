@@ -2,7 +2,7 @@ package com.zkwz.spatialstudio.content.store
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import com.pico.spatial.ui.design.CircularProgressIndicator
+import com.zkwz.spatialstudio.content.ManagementActivity
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.ManagementBody
 import com.zkwz.spatialstudio.content.ManagementPrompt
@@ -23,7 +23,7 @@ internal fun StoreLockRepairPrompt(state: StoreTxState, controller: StoreControl
             "LockRepairFailed" -> state.lockRepairFailure.messageResource()
             else -> R.string.management_lock_repair_question
         }))
-        if (running) CircularProgressIndicator()
+        if (running) ManagementActivity()
     }
 }
 

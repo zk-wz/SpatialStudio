@@ -78,7 +78,10 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
                 }
             }
         }
-        if(onboarding==null)StoreManagementFeedback(graph, openAdvanced)
+        if (onboarding == null) {
+            if (detailId == null) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store, fromSettings = false)
+            StoreManagementFeedback(graph, standalone = false, openAdvanced = openAdvanced)
+        }
     }) {
         StoreCatalogRefresh(graph)
         ModelPresentationFrame(store, installedOnly, category, query, detailId,step,ready)
@@ -95,7 +98,7 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
                         Spacer(Modifier.width(10.dp))
                     }
                     ManagementPageHeading(stringResource(R.string.management_apps))
-                    if (page == null) StoreListControls(graph, store, installedOnly, query, onboarding,
+                    if (page == null) StoreListControls(graph, installedOnly, query, onboarding,
                         directoryUpdate = graph.storeDirectoryUpdate.takeIf { onboarding == null },
                         onInstalled={lessonInstalled=it;onboarding?.installedSelected()}) { query = it }
                 }
@@ -110,7 +113,7 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
 
 /** List header shared by the Shared Space app center and its Full Space system window. */
 @Composable
-internal fun RowScope.StoreListControls(graph: AppGraph, store: StoreCatalogSnapshot, installedOnly: Boolean, query: String,
+internal fun RowScope.StoreListControls(graph: AppGraph, installedOnly: Boolean, query: String,
     onboarding: AppCenterOnboarding?=null, directoryUpdate: StoreDirectoryUpdate? = null,
     onInstalled: (Boolean)->Unit=graph.storeController::setInstalledOnly,onQuery: (String) -> Unit) {
     Spacer(Modifier.weight(1f))
@@ -129,7 +132,7 @@ internal fun RowScope.StoreListControls(graph: AppGraph, store: StoreCatalogSnap
         contentAlignment=Alignment.CenterStart) {ManagementBody(stringResource(R.string.management_search_apps))}
     if (directoryUpdate != null) {
         Spacer(Modifier.width(8.dp))
-        StoreDirectoryUpdateContent(directoryUpdate, store)
+        StoreDirectoryRefreshButton(directoryUpdate)
     }
 }
 
@@ -165,7 +168,7 @@ internal fun StoreCatalogRefresh(graph: AppGraph) {
 
 /** One window presents feedback from the single application-owned store controller. */
 @Composable
-internal fun StoreManagementFeedback(graph: AppGraph, openAdvanced: () -> Unit) {
+internal fun StoreManagementFeedback(graph: AppGraph, standalone: Boolean? = null, openAdvanced: () -> Unit) {
     val controller = graph.storeController
     val tx by controller.tx.collectAsStateWithLifecycle()
     val feedback by controller.launchFeedback.collectAsStateWithLifecycle()
@@ -173,7 +176,7 @@ internal fun StoreManagementFeedback(graph: AppGraph, openAdvanced: () -> Unit) 
     ModelPresentationFrame(tx, feedback)
     StoreSnackbar(tx, feedback, controller)
     StoreWineRecoveryPrompt(wineRecovery, controller)
-    AdditionalCapabilityPrompt(controller)
+    AdditionalCapabilityPrompt(controller, standalone)
     ChildProcessLimitPrompt(controller, openAdvanced)
     com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph)
 }

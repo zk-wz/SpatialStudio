@@ -144,7 +144,7 @@ private fun ProgressNode(title: String, done: Boolean, active: Boolean, fraction
 }
 
 @Composable
-private fun progressMessage(progress: InitializationSnapshot): String {
+internal fun progressMessage(progress: InitializationSnapshot): String {
     val message = when (progress.transfer?.stage) {
         "PausedBackground" -> R.string.environment_paused_background
         "WaitingForNetwork" -> R.string.environment_waiting_network

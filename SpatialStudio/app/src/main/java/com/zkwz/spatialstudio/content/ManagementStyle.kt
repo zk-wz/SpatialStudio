@@ -8,6 +8,8 @@ import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
 import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
 import com.zkwz.spatialstudio.windowhost.workspaceManagementPanelBackground
 import com.zkwz.spatialstudio.windowhost.WorkspaceAugment
+import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
+import com.zkwz.spatialstudio.windowhost.WorkspaceToolbarIconButton
 import com.pico.spatial.ui.design.SideNavigationItemDefaults
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -25,7 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -40,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.ProvideTextStyle
 import com.pico.spatial.ui.design.LocalTextStyle
@@ -92,6 +97,38 @@ fun ManagementBody(text: String, modifier: Modifier = Modifier, maxLines: Int = 
     overflow: TextOverflow = TextOverflow.Clip, fontFamily: FontFamily? = null) {
     Text(text, modifier = modifier, style = managementBodyStyle(), maxLines = maxLines,
         overflow = overflow, fontFamily = fontFamily)
+}
+
+@Composable
+internal fun ManagementActionIconButton(
+    painter: Painter,
+    contentDescription: String,
+    fromSettings: Boolean,
+    enabled: Boolean = true,
+    iconModifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    if (!fromSettings) {
+        WorkspaceToolbarIconButton(painter, contentDescription, onClick, enabled, iconModifier)
+        return
+    }
+    val density = LocalDensity.current
+    val glyph = with(density) { ManagementTypography.Body.fontSize.toDp() }
+    val line = with(density) { ManagementTypography.Body.lineHeight.toDp() }
+    // Include the gap on each side in the hit area without increasing the line height.
+    val width = glyph + 24.dp
+    WorkspaceIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(width = width, height = line),
+        size = IconButtonDefaults.iconButtonSize(width, line),
+        enabled = enabled,
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = Color.Transparent,
+            contentColor = workspaceComponentColors().labelPrimary,
+        ),
+    ) {
+        Icon(painter, contentDescription, modifier = Modifier.size(glyph).then(iconModifier))
+    }
 }
 
 @Composable

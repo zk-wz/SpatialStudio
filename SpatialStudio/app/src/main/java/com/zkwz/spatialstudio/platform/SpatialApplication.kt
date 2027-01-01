@@ -51,7 +51,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -711,18 +714,20 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             val environmentPatchWrites = kotlinx.coroutines.sync.Mutex()
             val generalInstaller = GeneralEnvironmentInstaller(filesDir, rootfsManager, remoteEnvironment,
                 provisioner, supervisor, launcher, environmentPatchWrites)
-            val wineRemote = RemoteEnvironment(this, resourceCache, "wine-patches/downloads.json", "wine", remoteEnvironment.transferQueue)
-            val wineInstaller = WineCapabilityInstaller(filesDir, rootfsManager, wineRemote, provisioner,
+            val wineSource = WineManifestRepository(this, otaOrigin, resourceCache, remoteEnvironment.transferQueue)
+            val wineInstaller = WineCapabilityInstaller(filesDir, rootfsManager, wineSource.bundled, provisioner, launcher,
                 refreshCatalog = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { catalog.refresh() } },
                 english = { resources.configuration.locales[0].language != "zh" }, writes = environmentPatchWrites)
             val requirementInstaller = ApplicationRequirementInstaller(filesDir, rootfsManager, remoteEnvironment,
-                wineRemote, generalInstaller, wineInstaller, refreshCatalog = { version ->
+                generalInstaller, wineInstaller, refreshCatalog = { version ->
                     catalog.refreshAfterRootfsChange()
                     graph.tools.rootfsInstall.onSystemUpgrade(version)
                 },
                 english = { resources.configuration.locales[0].language != "zh" })
             val capabilities = com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow(appScope,
                 inspect = requirementInstaller::inspect, install = requirementInstaller::install,
+                selectWine = { wineInstaller.selectManifest(wineSource.current) },
+                refreshWine = { graph.wineUpdate.refreshForInstall() },
                 report = { result, reason -> StructuredLog.event(
                     if (result == "error") LogLevel.ERROR else LogLevel.INFO,
                     Component.ROOTFS_MANAGER, Events.ENVIRONMENT_PATCH_STEP, result = result,
@@ -745,7 +750,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 homeDirectory = File(filesDir, "linux/home"),
                 recentApps = recentApps,
                 defaultFileAssociation = { path -> fileAssociations.resolve(path)?.desktopId },
-                wineTarget = wineRemote.selection.getString("targetVersion"),
                 additionalCapabilities = capabilities,
                 childProcessLimitingEnabled = ::childProcessLimitingEnabled,
             )
@@ -769,6 +773,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 catalog = catalog,
                 packageClient = packageClient,
                 storeController = storeController,
+                installedWineVersion = capabilities.snapshot.map { it.running }.distinctUntilChanged()
+                    .filter { !it }.map { runCatching(wineInstaller::currentVersion) }.flowOn(Dispatchers.IO),
+                wineUpdate = getSharedPreferences("wine-update-" + BuildConfig.VERSION_NAME, MODE_PRIVATE).let { preferences ->
+                    WineUpdate(appScope, wineSource, capabilities,
+                        nextCheckAt = preferences.getLong("nextCheckAt", 0),
+                        saveNextCheckAt = { preferences.edit().putLong("nextCheckAt", it).apply() })
+                },
                 storeDirectoryUpdate = directoryRepository.let { source ->
                     val preferences = getSharedPreferences("store-directory-update", MODE_PRIVATE)
                     com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate(
@@ -776,6 +787,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         saveNextCheckAt = { preferences.edit().putLong("nextCheckAt", it).apply() },
                         scope = appScope,
                         source = source,
+                        localPackages = projectRepository.debugPackages,
                         applyDirectory = { entries, version ->
                             catalog.replaceDownloadDirectory(entries, version)
                             cachedFileChoices = null
@@ -887,6 +899,17 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             // 6. PICO spatial app entry (SpatialApp.initialize + DSL scope)
             if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY) {
                 graph.tools.rootfsInstall.prepareExisting()
+            }
+            // Evaluate once when the workbench becomes visible, independently of the restored page.
+            appScope.launch {
+                environmentDownloads.visible.collectLatest { visible ->
+                    if (!visible) return@collectLatest
+                    combine(onboarding.completed, onboarding.showPermissions, graph.tools.rootfsInstall.snapshot) {
+                        onboarded, permissions, install -> onboarded && !permissions && install.canContinue
+                    }.first { it }
+                    graph.storeDirectoryUpdate.checkIfDue()
+                    graph.wineUpdate.checkIfDue()
+                }
             }
             // Cold-start recovery and prewarm share the app lifetime; no app/window is launched here.
             LinuxStartupWarmup(this, graph).start()

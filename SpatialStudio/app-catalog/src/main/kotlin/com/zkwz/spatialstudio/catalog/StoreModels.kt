@@ -219,6 +219,7 @@ data class StoreItemSnapshot(
     val managedAppImage: Boolean = false,
     val iconPngBase64: String? = null,
     val installationProfile: String? = null,
+    val minimumWineVersion: String? = null,
 ) {
     // Supplied cards survive install/uninstall; unrelated local launchers keep a separate identity.
     val libraryKey: String get() = if (source == StoreSource.LOCAL) id else desktopId

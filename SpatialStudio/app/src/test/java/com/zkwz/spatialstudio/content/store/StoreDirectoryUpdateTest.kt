@@ -10,7 +10,7 @@ import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreDirectoryUpdateTest {
-    @Test fun dailyCheckIsSilentAndRespectsMidnightCooldownAcrossRestart() = runTest {
+    @Test fun automaticCheckWaitsOneHourAcrossMidnightAndRestart() = runTest {
         val midnight = LocalDate.of(2026, 12, 14).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         var now = midnight - 10_000L
         var deadline = 0L
@@ -23,13 +23,18 @@ class StoreDirectoryUpdateTest {
         assertEquals(StoreDirectoryUpdateStage.IDLE, first.state.value.stage)
         val restarted = create()
         now = midnight
-        assertEquals(20_000L, restarted.dailyDelayMillis())
+        assertEquals(20_000L, restarted.remainingMillis())
         restarted.checkIfDue()
         advanceUntilIdle()
         assertEquals(1, source.checkCount)
-        now = deadline
+        now = midnight - 10_000L + 3_600_000L - 1
         restarted.checkIfDue()
         advanceUntilIdle()
+        assertEquals(1, source.checkCount)
+        now++
+        restarted.checkIfDue()
+        advanceUntilIdle()
+        assertEquals(2, source.checkCount)
         now += 600_000L
         create().checkIfDue()
         advanceUntilIdle()

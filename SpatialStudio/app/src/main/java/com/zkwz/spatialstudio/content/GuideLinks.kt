@@ -18,7 +18,6 @@ import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState
 import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration
-import com.zkwz.spatialstudio.windowhost.WorkspaceToolbarIconButton
 import kotlinx.coroutines.launch
 
 internal const val OFFICIAL_WEBSITE_URL = "https://spatialstudio.v50to.cc"
@@ -43,22 +42,23 @@ private fun GuideLink(label: String, url: String) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementBody(label)
         Text(url, modifier = Modifier.weight(1f), style = managementTitleStyle(ManagementTypography.Body))
-        CopyAddressButton(label, url, showFeedback = false)
+        CopyAddressButton(label, url, fromSettings = false)
     }
 }
 
 @Composable
-internal fun CopyAddressButton(label: String, address: String, showFeedback: Boolean = true) {
+internal fun CopyAddressButton(label: String, address: String, fromSettings: Boolean) {
     val context = LocalContext.current
     val snackbar = LocalWorkspaceSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val copied = stringResource(R.string.management_contact_copied)
-    WorkspaceToolbarIconButton(
+    ManagementActionIconButton(
+        fromSettings = fromSettings,
         painter = painterResource(com.zkwz.spatialstudio.windowhost.R.drawable.ic_translation_copy),
         contentDescription = stringResource(R.string.management_copy_address, label),
         onClick = {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, address))
-            if (showFeedback) scope.launch { snackbar.show(copied, duration = WorkspaceSnackbarDuration.custom(1500)) }
+            if (fromSettings) scope.launch { snackbar.show(copied, duration = WorkspaceSnackbarDuration.custom(1500)) }
         },
     )
 }

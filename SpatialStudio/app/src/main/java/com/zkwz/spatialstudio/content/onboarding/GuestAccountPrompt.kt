@@ -27,7 +27,8 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
-import com.pico.spatial.ui.design.windows.BasicAlertDialog
+import com.zkwz.spatialstudio.content.ManagementPrompt
+import com.zkwz.spatialstudio.content.ManagementTypography
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.rootfs.NewGuestAccount
 
@@ -53,13 +54,13 @@ internal fun GuestAccountPage(
         )
         Spacer(Modifier.height(28.dp))
         GuestAccountForm(
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
             labelColor = ink.copy(alpha = 0.82f),
             labelSize = 22.sp,
             onConfirm = onConfirm,
-        ) { enabled, submit ->
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
+        ) { fields, enabled, submit ->
+            fields()
+            Spacer(Modifier.height(44.dp))
+            Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
                 Button(onClick = onBack, size = ButtonDefaults.Regular, modifier = Modifier.height(56.dp).widthIn(min = 180.dp)) {
                     Text(stringResource(R.string.guest_account_back), fontSize = 24.sp)
                 }
@@ -72,50 +73,52 @@ internal fun GuestAccountPage(
 /** Only the non-onboarding environment recovery entry uses a dialog. */
 @Composable
 fun GuestAccountPrompt(onDismiss: () -> Unit, onConfirm: (NewGuestAccount) -> Unit) {
-    BasicAlertDialog(onDismissRequest = onDismiss, dialogContent = {
-        Column(Modifier.widthIn(max = 540.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(stringResource(R.string.guest_account_title))
-            GuestAccountForm(onConfirm = onConfirm) { enabled, submit ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onDismiss) { Text(stringResource(R.string.guest_account_cancel)) }
-                    Button(enabled = enabled, onClick = submit) { Text(stringResource(R.string.guest_account_create)) }
-                }
-            }
-        }
-    })
+    GuestAccountForm(onConfirm, labelSize = ManagementTypography.Body.fontSize) { fields, enabled, submit ->
+        ManagementPrompt(
+            title = stringResource(R.string.guest_account_title),
+            onDismiss = onDismiss,
+            dismissLabel = stringResource(R.string.guest_account_cancel),
+            confirmLabel = stringResource(R.string.guest_account_create),
+            confirmEnabled = enabled,
+            onConfirm = submit,
+            body = fields,
+        )
+    }
 }
 
 /** Passwords are never saveable Compose state or part of persisted preferences. */
 @Composable
 private fun GuestAccountForm(
     onConfirm: (NewGuestAccount) -> Unit,
-    modifier: Modifier = Modifier,
     labelColor: Color = Color.Unspecified,
     labelSize: TextUnit = TextUnit.Unspecified,
-    actions: @Composable (Boolean, () -> Unit) -> Unit,
+    content: @Composable (@Composable () -> Unit, Boolean, () -> Unit) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var repeated by remember { mutableStateOf("") }
     val valid = NewGuestAccount.validName(name)
     val matches = password == repeated
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.guest_account_name), color = labelColor, fontSize = labelSize)
-            TextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, isError = name.isNotEmpty() && !valid)
+    val fields: @Composable () -> Unit = {
+        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.guest_account_name), color = labelColor, fontSize = labelSize)
+                TextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, isError = name.isNotEmpty() && !valid)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.guest_account_password), color = labelColor, fontSize = labelSize)
+                TextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, clearable = false, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.guest_account_confirm_password), color = labelColor, fontSize = labelSize)
+                TextField(value = repeated, onValueChange = { repeated = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, clearable = false, isError = !matches, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.guest_account_password), color = labelColor, fontSize = labelSize)
-            TextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, clearable = false, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.guest_account_confirm_password), color = labelColor, fontSize = labelSize)
-            TextField(value = repeated, onValueChange = { repeated = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, clearable = false, isError = !matches, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        }
-        actions(valid && matches) {
-            val account = NewGuestAccount.create(name, password)
-            password = ""; repeated = ""
-            onConfirm(account)
-        }
+    }
+    content(fields, valid && matches) {
+        val account = NewGuestAccount.create(name, password)
+        password = ""
+        repeated = ""
+        onConfirm(account)
     }
 }

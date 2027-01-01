@@ -14,10 +14,14 @@ import com.zkwz.spatialstudio.catalog.IconPath
 import com.zkwz.spatialstudio.catalog.StoreAction
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
 import com.zkwz.spatialstudio.compositor.CompositorHost
+import com.zkwz.spatialstudio.pkgman.CandidateProfile
+import com.zkwz.spatialstudio.pkgman.CandidateProfiles
+import com.zkwz.spatialstudio.pkgman.CapabilityRequirement
 import com.zkwz.spatialstudio.pkgman.PackageClient
 import com.zkwz.spatialstudio.pkgman.PkgEvent
 import com.zkwz.spatialstudio.pkgman.PkgPlan
 import com.zkwz.spatialstudio.pkgman.PkgResult
+import com.zkwz.spatialstudio.rootfs.EnvironmentVersion
 import com.zkwz.spatialstudio.rootfs.RootfsManager
 import com.zkwz.spatialstudio.rootfs.RootfsState
 import com.zkwz.spatialstudio.supervisor.LaunchOutcome
@@ -123,7 +127,6 @@ class StoreController(
     private val homeDirectory: File? = null,
     private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
     private val defaultFileAssociation: suspend (String) -> String? = { null },
-    private val wineTarget: String,
     val additionalCapabilities: com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow? = null,
     private val childProcessLimitingEnabled: () -> Boolean = { false },
 ) {
@@ -363,47 +366,48 @@ class StoreController(
             listOfNotNull(service.resolve(path, desktopId, prepare = provisioner::ensureProvisioned))
         }?.firstOrNull()
 
-    private fun installationProfile(item: StoreItemSnapshot): com.zkwz.spatialstudio.pkgman.CandidateProfile? {
-        val local = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
-            it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
-        }
-        val directory = item.installationProfile?.let {
-            com.zkwz.spatialstudio.pkgman.CandidateProfiles.fromDirectory(org.json.JSONObject(it))
-        }?.takeIf {
-            it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
-        }
-        return when {
-            local == null -> directory
-            directory == null -> local
-            else -> local.copy(extraPackages = directory.extraPackages)
-        }
+    private fun bundledProfile(item: StoreItemSnapshot) = CandidateProfiles.all.singleOrNull {
+        it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
     }
 
-    internal fun usesWine(item: StoreItemSnapshot): Boolean =
-        installationProfile(item)?.prerequisites?.any { it.capability == "wine" } == true
-
-    internal fun checkWineUpdate() {
-        scope.launch {
-            additionalCapabilities?.checkAndRequest(
-                listOf(com.zkwz.spatialstudio.pkgman.CapabilityRequirement("wine", wineTarget)),
-                appName = "Wine", standalone = true,
-            )
-        }
+    private fun directoryProfile(item: StoreItemSnapshot) = item.installationProfile?.let {
+        CandidateProfiles.fromDirectory(org.json.JSONObject(it))
+    }?.takeIf {
+        it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
     }
 
-    fun requestInstall(item: StoreItemSnapshot) {
-        if (item.action != StoreAction.INSTALL) return
-        if (catalog.store.value.discover.none { it.source == com.zkwz.spatialstudio.catalog.StoreSource.DOWNLOAD &&
-                it.appId == item.appId && it.desktopId == item.desktopId && it.packageNames == item.packageNames &&
-                it.action == StoreAction.INSTALL }) {
-            transactions.reject(StoreTxState.Kind.INSTALL,item,"应用不在当前项目分发目录中")
+    private fun installRequirements(
+        item: StoreItemSnapshot,
+        local: CandidateProfile?,
+        directory: CandidateProfile?,
+    ): List<CapabilityRequirement> {
+        val base = (local ?: directory)?.installationRequirements.orEmpty()
+        val minimum = listOfNotNull(
+            item.minimumWineVersion,
+            directory?.prerequisites?.find { it.capability == "wine" }?.minVersion,
+            local?.prerequisites?.find { it.capability == "wine" }?.minVersion,
+        ).maxByOrNull(EnvironmentVersion::parse) ?: return base
+        return base.filterNot { it.capability == "wine" } + CapabilityRequirement("wine", minimum)
+    }
+
+    fun requestInstall(clicked: StoreItemSnapshot) {
+        if (clicked.action != StoreAction.INSTALL) return
+        // A detail page may have been opened before the latest catalog was applied.
+        val item = catalog.store.value.discover.firstOrNull {
+            it.source == com.zkwz.spatialstudio.catalog.StoreSource.DOWNLOAD && it.action == StoreAction.INSTALL &&
+                it.appId == clicked.appId && it.desktopId == clicked.desktopId && it.packageNames == clicked.packageNames
+        }
+        if (item == null) {
+            transactions.reject(StoreTxState.Kind.INSTALL, clicked, "应用不在当前项目分发目录中")
             return
         }
-        val profile = installationProfile(item)
-        val directory = projectRepository?.currentCatalog
-        fun install() = transactions.plan(StoreTxState.Kind.INSTALL, item, directory) {
-            val names = profile?.let(com.zkwz.spatialstudio.pkgman.CandidateProfiles::installationPackages)
-                ?: (item.packageNames.toList() + com.zkwz.spatialstudio.pkgman.CandidateProfiles.entryPolicyPackage)
+        val local = bundledProfile(item)
+        val directory = directoryProfile(item)
+        val profile = directory ?: local
+        val source = projectRepository?.currentCatalog
+        fun install() = transactions.plan(StoreTxState.Kind.INSTALL, item, source) {
+            val names = profile?.let(CandidateProfiles::installationPackages)
+                ?: (item.packageNames.toList() + CandidateProfiles.entryPolicyPackage)
             if (names.isEmpty()) {
                 PkgResult.Err(
                     com.zkwz.spatialstudio.runtime.api.ErrorCode.PKG_COMMIT_FAILED,
@@ -416,7 +420,7 @@ class StoreController(
         scope.launch {
             if (tx.value.inFlight) return@launch
             val workflow = additionalCapabilities
-            if (workflow != null && !workflow.checkAndRequest(profile?.installationRequirements.orEmpty(),
+            if (workflow != null && !workflow.checkAndRequest(installRequirements(item, local, directory),
                     item.name, item.appId) { install() }) return@launch
             install()
         }
@@ -499,8 +503,8 @@ class StoreController(
     private suspend fun openSuspend(item: StoreItemSnapshot, reinitializeWine: Boolean): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
-        val profile = installationProfile(item)
-        val prerequisites = profile?.installationRequirements.orEmpty()
+        val prerequisites = (bundledProfile(item) ?: directoryProfile(item))?.installationRequirements.orEmpty()
+            .filterNot { it.capability == "wine" }
         if (prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(prerequisites, item.name, item.appId) != true)
             return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY)
         if (entry.source == AppSource.BUILTIN && entry.backend.isHostApplication) {
@@ -584,7 +588,7 @@ class StoreController(
 
     companion object {
         val PROTECTED_PACKAGES = setOf(
-            com.zkwz.spatialstudio.pkgman.CandidateProfiles.entryPolicyPackage,
+            CandidateProfiles.entryPolicyPackage,
             "spatialstudio-files",
             "pacman",
             "glibc",

@@ -12,6 +12,8 @@ data class StoreDirectoryEntry(
     val version: String?,
     val metadata: org.json.JSONObject? = null,
 ) {
+    private val minimumWineVersion = metadata?.optString("minimumWineVersion")?.takeIf(String::isNotEmpty)
+
     internal fun matches(item: StoreItemSnapshot): Boolean =
         appId == item.appId && desktopId == item.desktopId && packageNames == item.packageNames
 
@@ -21,6 +23,7 @@ data class StoreDirectoryEntry(
         description = CatalogTranslations.text(desktopId, "description", item.generation.locale, description),
         storeCategory = category, iconPngBase64 = metadata?.optString("iconPngBase64")?.takeIf(String::isNotEmpty),
         installationProfile = if (item.installed) item.installationProfile else metadata?.optJSONObject("profile")?.toString(),
+        minimumWineVersion = minimumWineVersion,
         localizedNames = item.localizedNames + name,
         version = if (item.installed) item.version else version,
         updateVersion = version?.takeIf { target ->
@@ -38,6 +41,7 @@ data class StoreDirectoryEntry(
         action = StoreAction.INSTALL, disabledReason = null, availabilityReason = null,
         homepage = null, license = null, generation = generation, version = version,
         installationProfile = metadata?.optJSONObject("profile")?.toString(),
+        minimumWineVersion = minimumWineVersion,
         source = StoreSource.DOWNLOAD, iconPngBase64 = metadata?.optString("iconPngBase64"),
     )
 }

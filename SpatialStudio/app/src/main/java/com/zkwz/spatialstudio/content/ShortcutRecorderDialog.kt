@@ -2,22 +2,15 @@ package com.zkwz.spatialstudio.content
 
 import android.view.KeyEvent
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.KeyboardShortcut
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.keyboardShortcutFromEvent
 import com.zkwz.spatialstudio.windowhost.keyboardShortcutLabel
 
@@ -32,8 +25,13 @@ internal fun ShortcutRecorderDialog(graph: AppGraph, title: String, conflict: (K
         graph.windowHost.recordingShortcut = true
         onDispose { graph.windowHost.recordingShortcut = false }
     }
-    WorkspaceAlertDialog(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(24.dp).onPreviewKeyEvent {
+    ManagementPrompt(
+        title = title,
+        onDismiss = onDismiss,
+        confirmLabel = stringResource(R.string.screenshot_settings_apply),
+        confirmEnabled = settings.ready && settings.writable && candidate != null && !rejected,
+        onConfirm = { candidate?.takeUnless(conflict)?.let(onApply) },
+        modifier = Modifier.onPreviewKeyEvent {
             val event = it.nativeKeyEvent
             if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
                 if (event.action == KeyEvent.ACTION_UP) onDismiss()
@@ -41,16 +39,10 @@ internal fun ShortcutRecorderDialog(graph: AppGraph, title: String, conflict: (K
                 keyboardShortcutFromEvent(event)?.let { candidate = it }
             }
             true
-        }.focusRequester(focus).focusable(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            ManagementSubheading(title)
-            ManagementBody(candidate?.let(::keyboardShortcutLabel) ?: stringResource(R.string.screenshot_settings_press))
-            if (rejected) ManagementBody(stringResource(R.string.screenshot_settings_conflict))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ManagementButton(enabled = settings.ready && settings.writable && candidate != null && !rejected,
-                    onClick = { candidate?.takeUnless(conflict)?.let(onApply) }) { Text(stringResource(R.string.screenshot_settings_apply)) }
-                ManagementButton(onClick = onDismiss) { Text(stringResource(R.string.management_cancel)) }
-            }
-        }
+        }.focusRequester(focus).focusable(),
+    ) {
+        ManagementBody(candidate?.let(::keyboardShortcutLabel) ?: stringResource(R.string.screenshot_settings_press))
+        if (rejected) ManagementBody(stringResource(R.string.screenshot_settings_conflict))
         LaunchedEffect(title) { focus.requestFocus() }
     }
 }

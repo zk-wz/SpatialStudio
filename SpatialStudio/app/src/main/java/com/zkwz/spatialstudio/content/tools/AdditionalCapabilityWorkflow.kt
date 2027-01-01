@@ -19,13 +19,16 @@ data class CapabilityAvailability(val currentVersion: String?, val upgradeTarget
     } == true
 }
 
-enum class CapabilityInstallPhase { IDLE, CHECKING, CONFIRMATION, INSTALLING, CONTINUING, STORE_UPDATE_REQUIRED, FAILED, CURRENT }
+enum class CapabilityInstallPhase {
+    IDLE, CHECKING, WINE_OUTDATED, WINE_CHECK_FAILED, CONFIRMATION, INSTALLING, CONTINUING, STORE_UPDATE_REQUIRED, FAILED, CURRENT
+}
 data class CapabilityInstallState(
     val request: Long = 0, val phase: CapabilityInstallPhase = CapabilityInstallPhase.IDLE,
     val requirements: List<CapabilityRequirement> = emptyList(),
     val progress: InitializationSnapshot = InitializationSnapshot(),
     val appName: String = "",
     val currentVersions: Map<String, String?> = emptyMap(),
+    val wineTarget: String? = null,
     val appId: String = "",
     val failureReason: String? = null,
     val standalone: Boolean = false,
@@ -37,6 +40,8 @@ class AdditionalCapabilityWorkflow(
     private val inspect: suspend (CapabilityRequirement) -> CapabilityAvailability,
     private val install: suspend (CapabilityRequirement, (InitializationSnapshot) -> Unit) -> Unit,
     private val report: (String, String) -> Unit = { _, _ -> },
+    private val selectWine: () -> Unit = {},
+    private val refreshWine: suspend () -> Unit = {},
 ) {
     private data class Pending(val request: Long, val appName: String, val appId: String,
         val requirements: List<CapabilityRequirement>, val continueInstall: (() -> Unit)?)
@@ -47,7 +52,7 @@ class AdditionalCapabilityWorkflow(
     val snapshot = state.asStateFlow()
 
     suspend fun checkAndRequest(requirements: List<CapabilityRequirement>, appName: String = "",
-        appId: String = "", standalone: Boolean = false,
+        appId: String = "", standalone: Boolean = false, automatic: Boolean = false,
         continueInstall: (() -> Unit)? = null): Boolean {
         if (!mutex.tryLock()) return false
         try {
@@ -58,21 +63,77 @@ class AdditionalCapabilityWorkflow(
             pending = intent
             state.value = CapabilityInstallState(request, CapabilityInstallPhase.CHECKING, requirements = intent.requirements,
                 appName = appName, appId = appId, standalone = standalone)
-            val missing = withContext(Dispatchers.IO) { evaluate(intent) }
+            val missing = withContext(Dispatchers.IO) {
+                if (requirements.any { it.capability == "wine" }) selectWine()
+                evaluate(intent)
+            }
+            if (automatic) {
+                if (missing.none { it.second.currentVersion != null && it.second.upgradeTarget != null }) {
+                    pending = null
+                    state.value = CapabilityInstallState(request)
+                    return missing.isEmpty()
+                }
+            }
             if (missing.isEmpty()) {
                 pending = null
                 complete(request)
                 return true
             }
-            showMissing(missing)
+            val wine = missing.firstOrNull { it.first.capability == "wine" }?.second
+            when {
+                intent.continueInstall != null && wine?.currentVersion != null ->
+                    showMissing(missing, CapabilityInstallPhase.WINE_OUTDATED)
+                intent.continueInstall != null && wine != null && wine.upgradeTarget == null ->
+                    refreshForInstall(intent)
+                else -> showMissing(missing)
+            }
             return false
         } catch (cancelled: CancellationException) {
             pending = null; state.value = CapabilityInstallState(); throw cancelled
         } catch (failure: Exception) {
             report("error", reason(failure))
+            if (automatic) {
+                pending = null
+                state.value = CapabilityInstallState()
+                return false
+            }
             state.value = state.value.copy(phase = CapabilityInstallPhase.FAILED, failureReason = reason(failure))
             return false
         } finally { mutex.unlock() }
+    }
+
+    fun checkWine(expected: CapabilityInstallState) {
+        val intent = pending?.takeIf { it.request == expected.request } ?: return
+        if (expected.phase != CapabilityInstallPhase.WINE_OUTDATED && expected.phase != CapabilityInstallPhase.WINE_CHECK_FAILED) return
+        if (state.compareAndSet(expected, expected.copy(phase = CapabilityInstallPhase.CHECKING))) {
+            scope.launch(Dispatchers.IO) { refreshForInstall(intent) }
+        }
+    }
+
+    private suspend fun refreshForInstall(intent: Pending) {
+        try {
+            refreshWine()
+            selectWine()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            report("error", reason(failure))
+            state.value = state.value.copy(phase = CapabilityInstallPhase.WINE_CHECK_FAILED)
+            return
+        }
+        try {
+            val missing = evaluate(intent)
+            if (missing.isNotEmpty()) {
+                showMissing(missing)
+            } else {
+                resumeInstall(intent)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            report("error", reason(failure))
+            state.value = state.value.copy(phase = CapabilityInstallPhase.FAILED, failureReason = reason(failure))
+        }
     }
 
     fun dismiss(request: Long) {
@@ -117,10 +178,7 @@ class AdditionalCapabilityWorkflow(
                     else state.value = state.value.copy(phase = CapabilityInstallPhase.FAILED, failureReason = "TARGET_NOT_REACHED")
                     return@launch
                 }
-                state.value = state.value.copy(phase = CapabilityInstallPhase.CONTINUING)
-                pending = null
-                intent.continueInstall?.invoke()
-                complete(request)
+                resumeInstall(intent)
                 report("ok", "")
             } catch (cancelled: CancellationException) {
                 pending = null; state.value = CapabilityInstallState(request); throw cancelled
@@ -129,6 +187,13 @@ class AdditionalCapabilityWorkflow(
                 state.value = state.value.copy(phase = CapabilityInstallPhase.FAILED, failureReason = reason(failure))
             }
         }
+    }
+
+    private fun resumeInstall(intent: Pending) {
+        state.value = state.value.copy(phase = CapabilityInstallPhase.CONTINUING)
+        pending = null
+        intent.continueInstall?.invoke()
+        complete(intent.request)
     }
 
     private fun complete(request: Long) {
@@ -140,10 +205,14 @@ class AdditionalCapabilityWorkflow(
     private suspend fun evaluate(intent: Pending): List<Pair<CapabilityRequirement, CapabilityAvailability>> =
         intent.requirements.map { it to inspect(it) }.filter { !it.second.satisfies(it.first) }
 
-    private fun showMissing(missing: List<Pair<CapabilityRequirement, CapabilityAvailability>>) {
+    private fun showMissing(
+        missing: List<Pair<CapabilityRequirement, CapabilityAvailability>>,
+        phase: CapabilityInstallPhase = if (missing.any { it.second.upgradeTarget == null })
+            CapabilityInstallPhase.STORE_UPDATE_REQUIRED else CapabilityInstallPhase.CONFIRMATION,
+    ) {
         state.value = state.value.copy(
-            phase = if (missing.any { it.second.upgradeTarget == null }) CapabilityInstallPhase.STORE_UPDATE_REQUIRED
-                else CapabilityInstallPhase.CONFIRMATION,
+            phase = phase,
+            wineTarget = missing.firstOrNull { it.first.capability == "wine" }?.second?.upgradeTarget,
             requirements = missing.map { it.first },
             currentVersions = missing.associate { it.first.capability to it.second.currentVersion })
     }

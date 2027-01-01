@@ -52,6 +52,7 @@ import com.zkwz.spatialstudio.windowhost.InputMethodSettings
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Text
@@ -84,7 +85,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.ModelAnimationFrames
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
 import com.zkwz.spatialstudio.content.onboarding.messageResource
 import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
@@ -232,12 +232,9 @@ private fun EyeHandOption(label: String, checked: Boolean, enabled: Boolean, hel
         }
     }
     if (helpOpen) {
-        BasicAlertDialog(onDismissRequest = { helpOpen = false }) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ManagementSubheading(label)
-                ManagementBody(help)
-                ManagementButton(onClick = { helpOpen = false }) { Text(stringResource(R.string.management_close)) }
-            }
+        ManagementPrompt(title = label, onDismiss = { helpOpen = false },
+            dismissLabel = stringResource(R.string.management_close)) {
+            ManagementBody(help)
         }
     }
 }
@@ -349,11 +346,10 @@ private fun KeyboardSetting(graph: AppGraph, active: Boolean) {
 
     }
     if (unsupported) {
-        BasicAlertDialog(onDismissRequest = graph.settings::dismissKeyboardUnsupported) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ManagementBody(stringResource(R.string.management_keyboard_unsupported))
-                ManagementButton(onClick = graph.settings::dismissKeyboardUnsupported) { Text(stringResource(R.string.management_close)) }
-            }
+        ManagementPrompt(title = stringResource(R.string.management_keyboard),
+            onDismiss = graph.settings::dismissKeyboardUnsupported,
+            dismissLabel = stringResource(R.string.management_close)) {
+            ManagementBody(stringResource(R.string.management_keyboard_unsupported))
         }
     }
 }
@@ -441,15 +437,15 @@ private fun FontSizeSetting(graph: AppGraph) {
         }
     }
     if (restartState.phase == ApplicationRestartPhase.CONFIRMATION || restartState.running) {
-        BasicAlertDialog(onDismissRequest = { if (!restartState.running) restart.cancel(restartState.request) }) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ManagementSubheading(if (restartState.running) stringResource(R.string.management_restarting) else stringResource(R.string.management_restart_title))
-                if (!restartState.running) {
-                    ManagementBody(stringResource(R.string.management_restart_warning))
-                    ManagementButton(onClick = { restart.confirmSaved(restartState.request) }) { Text(stringResource(R.string.management_restart_confirm)) }
-                    ManagementButton(onClick = { restart.cancel(restartState.request) }) { Text(stringResource(R.string.management_cancel)) }
-                }
-            }
+        ManagementPrompt(
+            title = stringResource(if (restartState.running) R.string.management_restarting else R.string.management_restart_title),
+            onDismiss = { restart.cancel(restartState.request) },
+            confirmLabel = stringResource(R.string.management_restart_confirm),
+            onConfirm = { restart.confirmSaved(restartState.request) },
+            running = restartState.running,
+        ) {
+            if (restartState.running) ManagementActivity()
+            else ManagementBody(stringResource(R.string.management_restart_warning))
         }
     }
 }
@@ -700,15 +696,31 @@ private fun FileAccessSetting(graph: AppGraph) {
 @Composable
 private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
     val store by graph.catalog.store.collectAsState()
+    val wine by graph.installedWineVersion.collectAsStateWithLifecycle(initialValue = Result.success<String?>(null))
+    val wineVersion = if (wine.isFailure) stringResource(R.string.management_unavailable) else wine.getOrNull() ?: "-"
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(store.catalogVersion, wineVersion)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_version_title))
         ManagementBody(stringResource(R.string.management_version_help))
         Spacer(Modifier.height(8.dp))
         ManagementBody(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME))
-        ManagementBody(stringResource(R.string.management_center_version, store.catalogVersion.ifBlank { "—" }))
+        SettingsActionRow(stringResource(R.string.management_center_version, store.catalogVersion.ifBlank { "—" }), gap = 0.dp) {
+            StoreDirectoryRefreshButton(graph.storeDirectoryUpdate, fromSettings = true)
+        }
+        SettingsActionRow(stringResource(R.string.management_wine_version, wineVersion), gap = 0.dp) {
+            WineRefreshButton(graph, installed = wine.getOrNull() != null)
+        }
         RuntimeUpdateSetting(graph)
         Spacer(Modifier.height(16.dp))
         ManagementButton(onClick = onOpenAdvanced) { Text(stringResource(R.string.management_advanced)) }
+    }
+}
+
+@Composable
+internal fun SettingsActionRow(text: String, gap: Dp = 12.dp, action: @Composable () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+        ManagementBody(text, Modifier.weight(1f, fill = false))
+        action()
     }
 }
 
@@ -719,11 +731,10 @@ private fun RuntimeUpdateSetting(graph: AppGraph) {
     com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(state.phase, state.update)
     if (state.update == null) return
     state.availableUpdate?.let { update ->
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        SettingsActionRow("${update.source} → ${update.target}") {
             ManagementButton(onClick = { workflow.prepareExisting() }) {
                 Text(stringResource(R.string.management_runtime_update))
             }
-            ManagementBody("${update.source} → ${update.target}")
         }
     }
     if (state.phase == RootfsInstallPhase.PREPARE_FAILED || state.phase == RootfsInstallPhase.REFRESH_FAILED) {
@@ -762,10 +773,7 @@ private fun AddressGroup(label: String, vararg addresses: String) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ManagementSubheading(label)
         for (address in addresses) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                ManagementBody(address, Modifier.weight(1f))
-                CopyAddressButton(label, address)
-            }
+            SettingsActionRow(address, gap = 0.dp) { CopyAddressButton(label, address, fromSettings = true) }
         }
     }
 }

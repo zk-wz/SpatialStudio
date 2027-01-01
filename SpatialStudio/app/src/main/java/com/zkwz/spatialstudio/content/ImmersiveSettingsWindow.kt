@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt
 import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.content.store.AdditionalCapabilityPrompt
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 import com.zkwz.spatialstudio.windowhost.HostSettingsDestination
@@ -48,7 +49,12 @@ internal fun ImmersiveSettingsWindow(graph: AppGraph, windowId: WindowId) {
         }
         val workflow = graph.tools.rootfsInstall
         val install by workflow.snapshot.collectAsStateWithLifecycle()
-        EnvironmentUpdatePrompt(workflow, install)
+        if (!EnvironmentUpdatePrompt(workflow, install)) {
+            val store by graph.catalog.store.collectAsStateWithLifecycle()
+            StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store, fromSettings = true)
+            AdditionalCapabilityPrompt(graph.storeController, standalone = true)
+            WineCheckFailurePrompt(graph.wineUpdate)
+        }
         FontSizeNotice(graph)
     }, heading = { SettingsPageHeading(navigator) }, presentation = { WorkspaceHandGestureRecordingSurface(it) }) {
         com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(navigator.route)

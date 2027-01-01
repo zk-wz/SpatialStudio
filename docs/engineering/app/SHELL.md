@@ -50,7 +50,7 @@ Full 管理页分类/设置菜单、搜索框及管理按钮通过 workspaceComp
 
 ## 语言与界面大小
 
-SettingsRepository 为 Application 级注入服务；SettingsPage 呈现语言、界面大小、首次引导、输入、本机文件访问和版本信息。文字大小默认为“中”，文件访问状态来自 `FileAccessController`，不能以本地保存的授权布尔值代替系统状态。Linux 环境、诊断、基准和恢复仍由内部服务维护；设置内的运行环境更新入口不提供任意运维命令。
+SettingsRepository 为 Application 级注入服务；SettingsPage 呈现语言、界面大小、首次引导、输入、本机文件访问和版本信息。文字大小默认为“中”，文件访问状态来自 `FileAccessController`，不能以本地保存的授权布尔值代替系统状态。Linux 环境、诊断、基准和恢复仍由内部服务维护；设置内的运行环境更新入口不提供任意运维命令。关于页的应用中心和 Wine 版本行各自调用应用级更新流程。刷新和复制共用 ManagementActionIconButton，在设置中按正文字号与行高排版，首页和应用中心工具栏沿用 WorkspaceToolbarIconButton。管理页对话框使用 ManagementPrompt，遵循[管理弹窗](../../design/desktop/experience/spaces.md#管理弹窗)。
 
 设置复用通用、引导、功能、输入、文件、关于六类和同一 SettingsRepository。通用合并语言和文字大小，正文保留分组和短距淡入、滑动。应用界面大小、触控板滚动速度、候选大小和麦克风音量共用 PercentageSlider，按各自档位预览并在松手时保存；实际字号修改成功后才显示下方的重启按钮和说明，成功重启后隐藏。Android 原生设置置于「系统设置」分组下。固定中文页面、分组、导航及弹窗标题最多四字，应用名称保留完整身份。
 

@@ -29,6 +29,8 @@ class AppGraph(
     val catalog: CatalogStore,
     val packageClient: PackageClient,
     val storeController: StoreController,
+    val installedWineVersion: kotlinx.coroutines.flow.Flow<Result<String?>>,
+    val wineUpdate: WineUpdate,
     val storeDirectoryUpdate: com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate,
     val benchmarkKitDeployer: BenchmarkKitDeployer,
     val mediaLibrary: MediaLibrary,
