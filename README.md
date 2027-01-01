@@ -37,7 +37,7 @@ More in the [user guide](docs/guides/desktop/README.md) (Chinese): [keyboard inp
 
 ## Version and compatibility
 
-This source tree targets **PICO Space Pro** running **PICO OS 6.3 or later** (Android 16, ARM64). The [source version](versions/manifest.json) is **1.3.0**. The Spatial SDK version is a build dependency, not the headset firmware version. See the [changelog](docs/guides/CHANGELOG.md).
+This source tree targets **PICO Space Pro** running **PICO OS 6.3 or later** (Android 16, ARM64). The [source version](versions/manifest.json) is **2.0.0**. The Spatial SDK version is a build dependency, not the headset firmware version. See the [changelog](docs/guides/CHANGELOG.md).
 
 - In App Center, select **+** next to Refresh to import a trusted **ARM64 Type 2 AppImage** from Android storage or your Linux home directory. It must contain a usable desktop entry.
 - Some Windows software can run through the optional Wine extension. Architecture, permissions, graphics, and input support vary. Check the [per-app notes](docs/work/apps/README.md) for tested versions and limitations.
@@ -95,7 +95,7 @@ On Windows, use PowerShell directly, without entering WSL. With a uv-managed Pyt
 
 Docker builds share `sbk-builder` and its caches. `debug` restarts a stopped builder. Run `init` only if the engine has no builder. On a version mismatch, compare `sbk status` with the [project pin](spatial-build.toml) before [switching versions](docs/guides/CONFIGURATION.md#docker-构建).
 
-All three paths export **`tmp/sbk/app-debug.apk`**. These commands do not run unit tests or embed a Linux root filesystem in the APK. For custom paths and download issues see [configuration](docs/guides/CONFIGURATION.md) and [ARM build inputs](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入).
+All three paths save the standard Debug APK as **`dist/apk/debug/SpatialStudio-debug-<versionName>.apk`**. The installer uses the same build at `tmp/sbk/app-debug.apk`. The version number appears only in the filename. These commands do not run unit tests or embed a Linux root filesystem in the APK. For custom paths and download issues see [configuration](docs/guides/CONFIGURATION.md) and [ARM build inputs](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入).
 
 ### Installing on a headset
 
@@ -106,6 +106,6 @@ Install ADB on the host and connect a headset with developer debugging enabled. 
 | Windows | `python sbk adb devices -l` | `python sbk adb -s SERIAL install -r tmp/sbk/app-debug.apk` |
 | Linux | `./scripts/adb-linux.sh devices -l` | `./scripts/install-linux.sh --configuration Debug --no-launch` |
 
-Open **Spatial Studio Debug** manually. After setup, type in a terminal and switch spaces with it open. Debug and release builds have separate app data and Linux home directories. If Android reports a signing conflict, **do not uninstall**: that would delete the app’s data.
+On the headset, open **空间工作台调试版** (`com.zkwz.spatialstudio.debug`). After setup, type in a terminal and switch spaces with it open. Debug and release builds have separate app data and Linux home directories. If Android reports a signing conflict, **do not uninstall** the app, as that would delete its data.
 
 [Choosing checks](docs/guides/DEVELOPMENT.md) · [Current work](docs/progress/progress.md) · [Known issues](docs/work/README.md) · [Third-party materials and distribution](docs/guides/SOURCE-DISTRIBUTION.md) · [Documentation map](docs/README.md)

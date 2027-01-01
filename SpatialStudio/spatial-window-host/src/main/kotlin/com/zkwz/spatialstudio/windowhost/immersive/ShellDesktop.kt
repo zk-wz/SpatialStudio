@@ -119,6 +119,8 @@ internal data class ShellDesktopSnapshot(
     val activeCanopyMembers get() = topology.canopyByWorkspace[activeCanopy].orEmpty()
     val membership get() = topology.membership
 
+    val activeTrack get() = adjacentTrack(0)
+
     fun adjacentTrack(delta: Int): ShellDesktopRow? =
         topology.rowPositions[activeRow]?.let { rows.getOrNull(it + delta) }
 
@@ -257,6 +259,10 @@ internal sealed interface ShellDestination {
         val centerOnDrop: Boolean = false, val replacementCenter: WindowId? = null) : ShellDestination
     data class Task(val id: ShellTaskId?, val index: Int = Int.MAX_VALUE) : ShellDestination
 }
+
+internal fun DesktopAction.rotatesTrack(mode: ShellDesktopMode) =
+    mode == ShellDesktopMode.TILED && (this == DesktopAction.PREVIOUS_WINDOW || this == DesktopAction.NEXT_WINDOW)
+
 internal sealed interface ShellDesktopCommand {
     data class EditCanopyMember(val id: WindowId, val x: Double, val y: Double,
         val size: ShellContentSize? = null, val drag: ShellCanopyDragSample? = null) : ShellDesktopCommand

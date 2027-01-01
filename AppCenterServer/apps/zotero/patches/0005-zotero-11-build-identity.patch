@@ -1,0 +1,11 @@
+--- app/application.ini
++++ app/application.ini
+@@ -2,7 +2,7 @@
+ Vendor=Zotero
+ Name=Zotero
+ Version=11.0.1
+-BuildID=20261230181048
++BuildID=20261231082818
+ Copyright=Copyright (c) 2006-2025 Contributors
+ ID=zotero@zotero.org
+ 

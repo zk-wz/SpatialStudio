@@ -64,6 +64,34 @@ internal object ShellFrameLayout {
     const val HANDLE_VISUAL_HEIGHT=.004f
     const val HANDLE_HIT_WIDTH=.104f
     const val HANDLE_HIT_HEIGHT=.044f
+
+    /** Project the pointer once in the fixed frame, independently of any animated control. */
+    inline fun projectControls(origin: Vector3, point: Vector3, chromeDepth: Float,
+        sample: (Vector3, Float, Vector3) -> ModelControlHover.Sample?): ModelControlHover.Sample? {
+        val ray=point-origin
+        if(!ray.x.isFinite() || !ray.y.isFinite() || !ray.z.isFinite() || abs(ray.z)<.00001f)return null
+        val t=-origin.z/ray.z
+        if(!t.isFinite() || t<=0f)return null
+        val local=origin+ray*t
+        val distance=(local-origin).let {sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}
+        if(!distance.isFinite() || distance<.00001f)return null
+        val chromePoint=if(chromeDepth!=0f)origin+ray*((chromeDepth-origin.z)/ray.z)else local
+        return sample(local,distance,chromePoint)
+    }
+
+    fun openChrome(owner: Any, point: Vector3, bounds: ShellFrameRect, drag: ShellFrameRect?): ModelControlHover.Sample? {
+        if (!bounds.contains(point.x,point.y)) return null
+        val control=if(drag?.contains(point.x,point.y)==true)ModelControl.DRAG else null
+        return ModelControlHover.Sample(owner,0f,true,listOf(ModelControlHover.Candidate(owner,control,0f)),nearClickedBody=true)
+    }
+
+    fun titleCandidate(owner: Any, point: Vector3, distance: Float, rect: ShellFrameRect, pointer: Boolean,
+        control: ModelControl?): ModelControlHover.Candidate? {
+        val margin=if(pointer) POINTER_MARGIN_M else SPATIAL_TITLE_DISCOVERY_M
+        if(point.x<rect.left-margin || point.x>rect.right+margin || point.y<rect.bottom-margin || point.y>rect.top+margin)return null
+        val dx=point.x-rect.centerX;val dy=point.y-rect.centerY
+        return ModelControlHover.Candidate(owner,control,(dx*dx+dy*dy)/(distance*distance))
+    }
     /** The lower toolbar must also clear the outer corner hits on very narrow windows. */
     const val HANDLE_GAP=ModelWindowChrome.GAP_M
     const val POINTER_MARGIN_M=.004f
@@ -231,6 +259,8 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
 
     private val parts=mutableListOf<Part>()
     private val componentLeases=mutableListOf<ShellComponentLease>()
+    private val chromeMounted=androidx.compose.runtime.mutableStateOf(false)
+    val chromeParts get()=if(chromeMounted.value)ModelChromePart.entries else emptyList()
     private var chromeExpanded=false
     private var chromeBounds: ShellFrameRect?=null
     private var dragRect: ShellFrameRect?=null
@@ -318,6 +348,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         if(p.exposure==exposure && p.hitLease!=null)return
         val hadInput=p.acceptsHit && p.hitLease!=null
         p.exposure=exposure
+        if(p.control==ModelControl.DRAG && exposure==ShellComponentExposure.NONE)chromeMounted.value=false
         if(!p.acceptsHit) {
             // Retire input immediately, not the member's geometry pool. NONE ends ownership.
             if(hadInput)scene.releaseFramePart(window,p.control,panel)
@@ -413,42 +444,29 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     /** Project the same Stage ray onto the window or the attachment's own frame plane. */
     fun controlSample(point: Vector3,source: Vector3): ModelControlHover.Sample? {
         if(parts.isEmpty() || !movable())return null
-        val origin=root.convertPositionFrom(source,null)
-        val ray=root.convertPositionFrom(point,scene.owner)-origin
-        if(!ray.x.isFinite() || !ray.y.isFinite() || !ray.z.isFinite() || abs(ray.z)<.00001f)return null
-        val t=-origin.z/ray.z
-        if(!t.isFinite() || t<=0f)return null
-        val local=origin+ray*t
-        val distance=(local-origin).let {sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}
-        if(!distance.isFinite() || distance<.00001f)return null
-        val chromePoint=if(chromeVisible)origin+ray*((ModelWindowChrome.PLANE_Z_M-origin.z)/ray.z)else local
-        return sample(local,distance,chromePoint)
+        return ShellFrameLayout.projectControls(root.convertPositionFrom(source,null), root.convertPositionFrom(point,scene.owner),
+            if(chromeVisible) ModelWindowChrome.PLANE_Z_M else 0f, ::sample)
     }
 
     private fun sample(local: Vector3,distance: Float,chromePoint: Vector3): ModelControlHover.Sample? {
         val m=metrics?:return null
         val owner=panel?.entry?.key?:window.id
-        if(chromeVisible && scene.onboarding.permitsControl(window,ModelControl.DRAG) && scene.windowSnap.titleAllowed(window.id) && chromeBounds?.contains(chromePoint.x,chromePoint.y)==true) {
-            val control=if(dragRect?.contains(chromePoint.x,chromePoint.y)==true)ModelControl.DRAG else null
-            return ModelControlHover.Sample(owner,0f,true,listOf(ModelControlHover.Candidate(owner,control,0f)),nearClickedBody=true)
+        if(chromeVisible && scene.onboarding.permitsControl(window,ModelControl.DRAG) && scene.windowSnap.titleAllowed(window.id)) {
+            chromeBounds?.let {ShellFrameLayout.openChrome(owner,chromePoint,it,dragRect)}?.let {return it}
         }
         val candidates=ArrayList<ModelControlHover.Candidate>()
         var nearResize=false
         val pointer=scene.host.workspace.inputSource==WorkspaceInputSource.POINTER
         fun add(control: ModelControl,rect: ShellFrameRect,point: Vector3=local) {
             if(exposure(control)==ShellComponentExposure.NONE || !scene.onboarding.permitsControl(window,control))return
-            if(control.isResize && !canResize)return
+            if(!control.isResize) {
+                ShellFrameLayout.titleCandidate(owner,point,distance,rect,pointer,control)?.let(candidates::add)
+                return
+            }
+            if(!canResize)return
             val distanceSquared=rect.distanceSquared(point.x,point.y)
-            if(pointer && control.isResize && ShellFrameLayout.isNearPointerCorner(distanceSquared))nearResize=true
-            // Corner discovery is independent of the actual collision. Title discovery keeps its
-            // original small margin, so the wider corner radius cannot open the title from afar.
-            val discovered=if(control.isResize) ShellFrameLayout.isCornerDiscovered(distanceSquared)
-                else {
-                    val margin=if(pointer) ShellFrameLayout.POINTER_MARGIN_M else ShellFrameLayout.SPATIAL_TITLE_DISCOVERY_M
-                    point.x>=rect.left-margin && point.x<=rect.right+margin &&
-                        point.y>=rect.bottom-margin && point.y<=rect.top+margin
-                }
-            if(discovered) {
+            if(pointer && ShellFrameLayout.isNearPointerCorner(distanceSquared))nearResize=true
+            if(ShellFrameLayout.isCornerDiscovered(distanceSquared)) {
                 val dx=point.x-rect.centerX;val dy=point.y-rect.centerY
                 candidates+=ModelControlHover.Candidate(owner,control,(dx*dx+dy*dy)/(distance*distance))
             }
@@ -492,6 +510,11 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         val dt=if(controlTime==0L)0f else ((now-controlTime).coerceAtLeast(0)/1_000_000_000f).coerceAtMost(.05f)
         controlTime=now
         val movable=movable()
+        // A restored member can already have an interactive handle lease while its
+        // root is disabled for desktop preparation. Start the producer in a live
+        // hierarchy, then keep it through fades until the handle actually retires.
+        if(panel==null && !chromeMounted.value && window.hasExpandableChrome && movable && !window.waitingForDesktopReveal &&
+            exposure(ModelControl.DRAG)!=ShellComponentExposure.NONE)chromeMounted.value=true
         val resizable=movable && (canResize || dragging && active?.isResize==true)
         val mouseDiscovery=source==WorkspaceInputSource.POINTER && scene.pointerResizeDiscovery
         val frameOwner=panel?.entry?.key?:window.id

@@ -2,6 +2,12 @@
 
 [沉浸模式窗口管理重设计](README.md)
 
+## 多窗从共享空间返回后无画面
+
+固件 20261230164124、自用版 Debug 1.3.0 的只读现场中，三个 Linux 窗口均已重挂显示表面，仅一窗恢复焦点等级并提交画面，另两窗未收到首帧。按[沉浸窗口重建时的首帧](../../../design/desktop/implementation/render.md#沉浸窗口重建时的首帧)，在统一呈现创建入口调用现有可见等级同步逻辑，保留最小化、教学挂起及首帧判定。
+
+待真机复验多窗往返后，未获得焦点的窗口能否在点击前显示正文，最小化窗口是否仍隐藏。窗口倾斜单独排查。
+
 ## 2026-11-27 原生界面和 Linux 的容器尺度统一
 
 用户反馈应用中心、环境、设置等原生窗口加入容器时显示大小不统一。按[空间桌面成员设计](../../../design/desktop/experience/navigation.md#31-全局空间桌面入口)及[Shell组件与呈现](../../../design/desktop/shell/attachments.md#components)，源码对照发现原生界面以Spatial density生成像素、应用中心另按2/3生成紧凑栅格，而Linux直接使用其显示像素，旧每米换算未区分dp与显示像素。例如已有固件分析的约699px/m基准下，720dp×2最小宽度超过多轨40×0.04m的可用上限；不能通过放宽窗口约束或增加轨道大小解决。复用[现有像素米制测量依据](../../../research/workspace/full-stage-initial-placement.md#初始尺寸与距离曲线)及[距离补偿](../../../research/workspace/full-stage-orbit-projection.md)，不引入SDK接口或调整设备设置。

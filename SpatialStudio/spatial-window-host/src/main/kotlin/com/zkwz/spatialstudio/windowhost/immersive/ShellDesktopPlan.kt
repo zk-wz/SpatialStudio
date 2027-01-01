@@ -27,6 +27,7 @@ internal data class ShellWindowFacts(
     val freeReferenceDistance: Float? = null,
     val freeDistanceScaleBase: Float? = null,
 ) {
+    val busyForTransition get() = captured || guestDrag || resizing
     /** Constraint updates can precede the real buffer that fits their new bounds. */
     val constraintsValid get() = pixelsPerMeter.isFinite() && pixelsPerMeter > 0f &&
         sizing.width > 0 && sizing.height > 0 && sizing.minWidth > 0 && sizing.minHeight > 0 &&
@@ -82,7 +83,7 @@ internal data class ShellDesktopPlan(
 }
 
 /** Transient request hint; it never becomes a second viewport source. */
-internal data class ShellNavigation(val center: WindowId? = null, val reveal: WindowId? = null)
+internal data class ShellNavigation(val center: WindowId? = null, val reveal: WindowId? = null, val step: Int = 0)
 
 internal data class ShellCanopyInsertion(val id: WindowId, val drag: ShellCanopyDragSample?)
 

@@ -70,9 +70,9 @@ private class ModelAttachmentContents(private val scene: ImmersiveScene) {
         navigationCards.getOrPut(key) {{ content(key) }}
     private class WindowContents(scene: ImmersiveScene,window: ModelWindow) {
         val owner: ()->WindowId? = {window.id}
-        val body: @Composable ()->Unit = {ModelHostedSurface(scene,window)}
+        val body: @Composable ()->Unit = {key(window) {ModelHostedSurface(scene,window)}}
         val chrome=ModelChromePart.entries.associateWith {part ->
-            val content: @Composable ()->Unit={ModelWindowToolbar(scene,window,part)}
+            val content: @Composable ()->Unit={key(window,part) {ModelWindowToolbar(scene,window,part)}}
             content
         }
     }
@@ -345,11 +345,9 @@ private fun WorkspaceSpatialView(scene: ImmersiveScene,navigationIcon: @Composab
     }}
     // Observe commits inside the membership calculation. A revision alone must not
     // invalidate SpatialView or redeclare the same native attachments.
-    val chromeWindows by remember(scene, desktop) {derivedStateOf(structuralEqualityPolicy()) {
-        desktop.value
+    val chromeWindows by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
         scene.windows.values.mapNotNull { window ->
-            if (!window.placed || window.minimized) null
-            else scene.shell.chromeParts(window).takeIf { it.isNotEmpty() }?.let { ChromeAttachments(window, it) }
+            window.frame.chromeParts.takeIf { it.isNotEmpty() }?.let { ChromeAttachments(window, it) }
         }
     }}
     val panelAttachments by remember(scene, desktop) {derivedStateOf(structuralEqualityPolicy()) {
@@ -361,9 +359,6 @@ private fun WorkspaceSpatialView(scene: ImmersiveScene,navigationIcon: @Composab
     }}
     val badgeVisible by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
         scene.region.surfaceVisible(scene.region.desktopBadgeKey)
-    }}
-    val tooltipVisible by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
-        scene.region.surfaceVisible(scene.region.tooltipKey)
     }}
     val sideHintVisible by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {scene.sideControlHint!=null}}
     val contents=remember(scene) {ModelAttachmentContents(scene)}
@@ -458,7 +453,7 @@ private fun WorkspaceSpatialView(scene: ImmersiveScene,navigationIcon: @Composab
                         if(scene.onboarding.managedRegionVisible) {
                             contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
                             if(badgeVisible)contents.attach(this,scene.region.desktopBadgeKey,size=scene.region.desktopBadgeSize,content=regionDesktopBadgeContent)
-                            if(tooltipVisible)contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
+                            contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
                             if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)
                         }
                         scene.region.emptySurfaceKeys.forEach {key ->
@@ -502,7 +497,7 @@ private fun WorkspaceSpatialView(scene: ImmersiveScene,navigationIcon: @Composab
                         contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
                         if(badgeVisible)contents.attach(this,scene.region.desktopBadgeKey,
                             size=scene.region.desktopBadgeSize,content=regionDesktopBadgeContent)
-                        if(tooltipVisible)contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
+                        contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
                         if(scene.region.surfaceVisible(menuSurfaceKey))contents.attach(this,menuSurfaceKey,size=scene.region.menuSize,content=regionMenuContent)
                         if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)
                         scene.region.emptySurfaceKeys.forEach {key ->

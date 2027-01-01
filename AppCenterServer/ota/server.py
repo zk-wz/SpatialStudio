@@ -1,11 +1,15 @@
 """WSGI application for SpatialStudio store catalogs by workbench version."""
 
 from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
+import csv
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from hashlib import sha256
 from hmac import compare_digest
 from http import HTTPStatus
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -37,6 +41,7 @@ def require_digest(record):
 class Snapshot:
     revision: bytes
     catalog: bytes
+    catalog_version: str
     etag: str = field(init=False)
     content_digest: str = field(init=False)
 
@@ -70,12 +75,14 @@ class Snapshot:
         document.pop("catalogRevision", None)
         document.setdefault("schemaVersion", 1)
         document["catalogRevision"] = sha256(json_bytes(document)).hexdigest()
-        return cls(json_bytes({"catalogRevision": document["catalogRevision"]}), json_bytes(document))
+        return cls(json_bytes({"catalogRevision": document["catalogRevision"]}), json_bytes(document),
+                   document.get("catalogVersion", ""))
 
     @classmethod
     def from_saved(cls, body):
-        revision = json.loads(body)["catalogRevision"]
-        return cls(json_bytes({"catalogRevision": revision}), body)
+        document = json.loads(body)
+        return cls(json_bytes({"catalogRevision": document["catalogRevision"]}), body,
+                   document.get("catalogVersion", ""))
 
 
 def version_key(value):
@@ -153,6 +160,17 @@ def send(start_response, status, body, headers=()):
     return [body]
 
 
+def append_access(path, row):
+    try:
+        with path.open("a", encoding="utf-8", newline="") as output:
+            writer = csv.writer(output)
+            if output.tell() == 0:
+                writer.writerow(("sentAtUtc", "clientIp", "workbenchVersion", "catalogVersion", "httpStatus"))
+            writer.writerow(row)
+    except (OSError, csv.Error, UnicodeError):
+        logging.exception("Could not append OTA catalog access")
+
+
 def create_application(state_directory=None, password_file=None):
     directory = Path(state_directory if state_directory is not None else os.environ["STATE_DIRECTORY"])
     credentials = Path(password_file) if password_file is not None else Path(os.environ["CREDENTIALS_DIRECTORY"]) / "upload-password"
@@ -160,32 +178,50 @@ def create_application(state_directory=None, password_file=None):
     if not password:
         raise ValueError("OTA upload password file is empty")
     store = Store(directory)
+    access_log = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ota-access")
 
     def application(environ, start_response):
         method = environ["REQUEST_METHOD"]
         path = environ["PATH_INFO"]
+        query = environ.get("QUERY_STRING", "")
+        version = ""
+        snapshot = None
+
+        def respond(status, body, headers=()):
+            response = send(start_response, status, body, headers)
+            if path == PUBLIC_CATALOG:
+                row = (datetime.now(timezone.utc).isoformat(),
+                       environ.get("HTTP_X_REAL_IP") or environ.get("REMOTE_ADDR", ""),
+                       version, snapshot.catalog_version if snapshot else "", status.value)
+                try:
+                    access_log.submit(append_access, directory / "deliveries.csv", row)
+                except RuntimeError:
+                    logging.exception("Could not queue OTA catalog access")
+            return response
+
         uploading = method == "PUT" and path == UPLOAD
         if uploading:
             if not compare_digest(environ.get("HTTP_X_OTA_PASSWORD", "").encode("latin-1"), password):
                 return send(start_response, HTTPStatus.FORBIDDEN, json_bytes({"error": "invalid_upload_password"}))
         elif method != "GET" or path != PUBLIC_CATALOG:
-            return send(start_response, HTTPStatus.NOT_FOUND, json_bytes({"error": "not_found"}))
+            return respond(HTTPStatus.NOT_FOUND, json_bytes({"error": "not_found"}))
 
         try:
-            key = request_version(environ.get("QUERY_STRING", ""))
+            key = request_version(query)
         except ValueError:
-            return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": "invalid_workbench_version"}))
+            return respond(HTTPStatus.BAD_REQUEST, json_bytes({"error": "invalid_workbench_version"}))
 
         if not uploading:
+            version = query.partition("=")[2] or "default"
             selected, snapshot = store.select(key)
             if snapshot is None:
-                return send(start_response, HTTPStatus.NOT_FOUND, json_bytes({"error": "catalog_unpublished"}))
+                return respond(HTTPStatus.NOT_FOUND, json_bytes({"error": "catalog_unpublished"}))
             headers = [("X-OTA-Catalog-Target", target_name(selected)), ("ETag", snapshot.etag)]
             provided_tags = environ.get("HTTP_IF_NONE_MATCH", "").split(",")
             if any(tag.strip().removeprefix("W/") in ("*", snapshot.etag) for tag in provided_tags):
-                return send(start_response, HTTPStatus.NOT_MODIFIED, b"", headers)
-            return send(start_response, HTTPStatus.OK, snapshot.catalog,
-                        [*headers, ("Content-Digest", snapshot.content_digest)])
+                return respond(HTTPStatus.NOT_MODIFIED, b"", headers)
+            return respond(HTTPStatus.OK, snapshot.catalog,
+                           [*headers, ("Content-Digest", snapshot.content_digest)])
 
         try:
             length = int(environ.get("CONTENT_LENGTH", ""))

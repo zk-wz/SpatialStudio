@@ -103,6 +103,7 @@
     <string name="desktop_mode_boundless">Infinite Multi-track</string>
     <string name="desktop_mode_canopy">Curved Canopy</string>
     <string name="desktop_mode_focus">Focused windows</string>
+    <string name="desktop_show_container_controls">Show container controls</string>
     <string name="desktop_region_settings">Container settings</string>
     <string name="desktop_close_panel">Close panel</string>
     <string name="desktop_previous_canopy">Previous canopy</string>

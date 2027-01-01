@@ -182,7 +182,7 @@ internal class ShellDesktopController(
                 if (source.mode == ShellDesktopMode.TILED && command.mode != ShellDesktopMode.TILED)
                     target = target.copy(tiledReading = tiledReading(source))
                 if (selected != null && command.mode == ShellDesktopMode.FOCUS)
-                    target = select(target, selected, changeContext = true)
+                    target = select(target, selected)
             }
             is ShellDesktopCommand.Join -> {
                 val ids = command.ids.distinct()
@@ -305,25 +305,15 @@ internal class ShellDesktopController(
             is ShellDesktopCommand.Select -> {
                 // Tiled selections were handled as state-only above; only a Focus task switch
                 // reaches the layout path.
-                target = select(source, command.id, changeContext = true)
+                target = select(source, command.id)
                 needsPreview = false
             }
             is ShellDesktopCommand.Navigate -> {
                 when (command.action) {
                     DesktopAction.PREVIOUS_WINDOW, DesktopAction.NEXT_WINDOW -> {
-                        // FOCUS selection already published as state; this path is the tiled viewport reveal.
-                        val applied=transitions.applied
-                        val rowData=if(source.topology===applied?.topology?.topology)
-                            applied.tiledGeometry?.rows?.get(source.activeRow) else null
-                        val members=rowData?.ids?:source.activeMembers()
-                        if (members.isEmpty()) return rejected(ShellPlanRejection.EMPTY_SELECTION)
-                        val delta = if (command.action == DesktopAction.PREVIOUS_WINDOW) -1 else 1
-                        val current=rowData?.positions?.get(source.selected)?:members.indexOf(source.selected)
-                        val index = if (current < 0) (if (delta > 0) 0 else members.lastIndex)
-                            else (current + delta).coerceIn(0, members.lastIndex)
-                        if (members[index] == source.selected) return ShellCommandResult.Unchanged
-                        target = select(source, members[index], changeContext = false)
-                        navigation = ShellNavigation(center = members[index])
+                        val row = source.activeTrack
+                        if (row == null || row.columns.isEmpty()) return rejected(ShellPlanRejection.EMPTY_SELECTION)
+                        navigation = ShellNavigation(step = if (command.action == DesktopAction.PREVIOUS_WINDOW) -1 else 1)
                         needsPreview = false
                     }
                     DesktopAction.PREVIOUS_CONTEXT, DesktopAction.NEXT_CONTEXT -> {
@@ -417,7 +407,7 @@ internal class ShellDesktopController(
                     if(!fact.minimized && fact.contentReady && options?.minimized!=true && !contextChanged &&
                         !revealTrack && extra.isEmpty())
                         return stateOnly(source.copy(selected=id))
-                    target=select(source,id,changeContext=true)
+                    target=select(source,id)
                     navigation=if (revealTrack && recalled != null) ShellNavigation(center=id) else ShellNavigation(reveal=id)
                 }
                 needsPreview = false
@@ -486,6 +476,9 @@ internal class ShellDesktopController(
                 is ShellPlanResult.Success -> result.plan
             }
         }
+        if (navigation != null && navigation.step != 0 &&
+            base?.topology?.activeTrack?.focusU == source.activeTrack?.focusU)
+            return ShellCommandResult.Unchanged
         val freeResult = if (freeVisible.isNotEmpty() || freeMinimized.isNotEmpty()) {
             val all = freeVisible + freeMinimized
             val memories = all.associateWith { id ->
@@ -655,12 +648,12 @@ internal class ShellDesktopController(
         return column.slot.id
     }
 
-    private fun select(source: ShellDesktopSnapshot, id: WindowId, changeContext: Boolean): ShellDesktopSnapshot {
+    private fun select(source: ShellDesktopSnapshot, id: WindowId): ShellDesktopSnapshot {
         val owner = source.membership[id]
         return when {
-            owner is ShellMembership.Tiled && changeContext -> source.copy(selected = id, activeRow = owner.workspace)
-            owner is ShellMembership.Focus && changeContext -> source.copy(selected = id, activeTask = owner.task)
-            owner is ShellMembership.Canopy && changeContext -> source.copy(selected = id, activeCanopy = owner.workspace)
+            owner is ShellMembership.Tiled -> source.copy(selected = id, activeRow = owner.workspace)
+            owner is ShellMembership.Focus -> source.copy(selected = id, activeTask = owner.task)
+            owner is ShellMembership.Canopy -> source.copy(selected = id, activeCanopy = owner.workspace)
             else -> source.copy(selected = id)
         }
     }

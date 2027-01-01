@@ -4,6 +4,10 @@
 
 ## 两个工程根
 
+开发工程的标准 Debug 包名为 `com.zkwz.spatialstudio.debug`，启动器显示「空间工作台调试版」。正式版使用 `com.zkwz.spatialstudio`。两个版本可同时安装，各自保留应用数据和 Linux 主目录。
+
+日常构建从仓库根目录运行 SBK，标准 Debug 交付包放在 `dist/apk/debug/SpatialStudio-debug-<versionName>.apk`，同版本重新构建时覆盖同名文件。版本号只写入文件名。Gradle 和 SBK 保留各自的 `app-debug.apk`。默认安装使用本次 SBK 导出的文件。直接运行原生构建脚本时，安装命令显式指定本次 Gradle 产物。`dist/` 不进 Git，也不参与发布工程导出。
+
 开发者选定开发提交，按[发布操作](../../guides/VIBELAB.md)导出到不存在的目录。Linux 端在隔离检出中重放固定上游与补丁，从正式环境准备交叉编译输入，生成目录、原生库、Guest 程序和组件，核对发布覆盖。开发树、旧导出和用户配置不作为生成目录，不清空或改写。无法重放的 Smithay 改动先固定为补丁。中断、缺项、冲突或来源不明时不发布半份工程。
 
 开发与发布共用 [模块边界](../../../SpatialStudio/gradle/modules.properties)、Gradle 脚本、依赖目录、Manifest、应用版本和 [R8 规则](../../../SpatialStudio/app/proguard-rules.pro)。仅开发树加载本地生产任务，包含调试缓存应用、运行实验、NDK 和可选本地签名。`prepare` 必须通过环境覆盖、模块边界、JNI 及原生依赖锁检查，生成只含发布生产物、许可和 `prebuilt.json` 的预制目录。`snapshot` 按同一文件映射检查集合、来源、大小、摘要、上游锁定提交和环境选择，再与当前跟踪源码组装。`provenance.json` 用 `sourceCommit` 表示开发源码基线，`prebuiltCommit` 表示预制物生产基线；二者都不是发布提交。

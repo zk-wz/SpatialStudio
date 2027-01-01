@@ -40,6 +40,42 @@ class ModelHitTriangleTest {
         override fun destroy(target: Target) {targets.remove(target)}
     }
 
+    @Test fun regionRevealPreservesTheCentralCollisionLeavesAndRetractsOnlyTheSurround() {
+        val layout = ShellRegionBarLayout
+        fun mesh(shown: Boolean) = mutableListOf<ModelHitTriangle.Instance>().also { triangles ->
+            layout.hitPolygons(shown).forEach { polygon ->
+                ModelHitTriangle.appendFan(polygon.map { ModelHitTriangle.Point(it.x, it.y) },
+                    layout.WIDTH_M, layout.HEIGHT_M, triangles)
+            }
+        }
+        fun area(triangles: List<ModelHitTriangle.Instance>) = triangles.sumOf { it.width.toDouble() * it.height / 2 }
+        val closed = mesh(false)
+        val open = mesh(true)
+        assertEquals(2, closed.size)
+        assertEquals(layout.handle.width.toDouble() * layout.handle.height, area(closed), 1e-8)
+        val radius = layout.HEIGHT_M / 2.0
+        val ends = 8 * radius * radius * sin(PI / 8)
+        assertEquals((layout.WIDTH_M - layout.HEIGHT_M) * layout.HEIGHT_M + ends, area(open), 1e-8)
+
+        assertEquals(layout.SURROUND_TRIANGLES, open.size - closed.size)
+        val pool = Aperture(layout.SURROUND_TRIANGLES)
+        pool.apply(closed.toMutableList())
+        val center = pool.targets.associateWith { it.geometry }
+        for (shape in listOf(open, closed, open, closed)) {
+            val writes = pool.switches
+            pool.apply(shape.toMutableList())
+            assertEquals(open.size - closed.size, pool.switches - writes)
+            assertEquals(shape.size, pool.hits.size)
+            assertEquals(open.size, pool.targets.size)
+            assertEquals(open.size, pool.transforms)
+            for ((target, geometry) in center) {
+                assertTrue(target in pool.targets && target.enabled)
+                assertSame(geometry, target.geometry)
+            }
+        }
+        pool.close()
+    }
+
     @Test fun suspensionAndReturnDoNotRestoreTheOtherApertureOrRewriteAnUnchangedLeaf() {
         val a=ModelHitTriangle.Instance(0f,0f,1f,1f,0f)
         val b=a.copy(x=1f)

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-31",
+  "selection": "AppCenterServer/apps/client-versions/1.0.73.json",
+  "catalog": {
+    "apps": [
+      {
+        "appId": "zotero",
+        "desktopId": "zotero.desktop",
+        "launchProfileId": "zotero-wayland-v1",
+        "packageName": "zotero",
+        "validationStatus": "candidate",
+        "version": "11.0.1-1"
+      }
+    ],
+    "architecture": "aarch64",
+    "channel": "testing",
+    "minimumApkVersion": 1,
+    "environmentVersion": "261214",
+    "rootfsVersion": "20260815",
+    "runtimeId": "arch-arm-20260815-overlay-v1",
+    "schemaVersion": 6
+  },
+  "bundles": [
+    {
+      "packageName": "zotero",
+      "version": "11.0.1-1",
+      "filename": "zotero-11.0.1-1-6da39c32f1faecd4-aarch64.tar.gz",
+      "size": 642933447,
+      "sha256": "19ef59cd327b295545be47080d98edbcf3cad9254aad9e1ec56e2497c62d5e64",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-31/zotero-11.0.1-1-6da39c32f1faecd4-aarch64.tar.gz"
+    }
+  ]
+}

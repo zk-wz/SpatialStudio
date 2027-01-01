@@ -261,6 +261,14 @@ internal class ShellFrameScheduler(private val externalWindowMotion: () -> Boole
     fun rowFocus(row: ShellWorkspaceId): Double? =
         rowMotion?.takeIf { it.row == row }?.motion?.value?.toDouble()
 
+    // A click must keep the committed destination and the leases of the moving row.
+    fun pauseRowForPress() { rowMotion?.motion?.pause(now) }
+    fun resumeRowAfterPress() { if (pausedAt == null) rowMotion?.motion?.resume(now) }
+    fun ownsRowPose(target: ShellTargetId): Boolean {
+        val lease = rowMotion?.leases?.get(target) ?: return false
+        return valid(lease)
+    }
+
     /** Stops the rigid focus motion when its row is named; presented values stay intact. */
     fun cancelRowMotion(rows: Set<ShellWorkspaceId> = rowMotion?.let { setOf(it.row) } ?: emptySet()) {
         val motion = rowMotion ?: return
@@ -395,7 +403,7 @@ internal class ShellFrameScheduler(private val externalWindowMotion: () -> Boole
 
     fun moving(target: ShellTargetId): Boolean =
         entries[target]?.let { it.motion.running || it.alpha.running } == true ||
-            trackMotion?.leases?.containsKey(target) == true ||
+            ownsRowPose(target) || trackMotion?.leases?.containsKey(target) == true ||
             canopyMotion?.members?.get(target)?.lease?.let { entries[target]?.lease === it } == true
     /** The pose this target actually presents now; a new press freezes exactly this value. */
     fun presented(target: ShellTargetId): ShellPose? = entries[target]?.motion?.presented

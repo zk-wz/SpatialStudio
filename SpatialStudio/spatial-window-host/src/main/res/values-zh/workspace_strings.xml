@@ -103,6 +103,7 @@
     <string name="desktop_mode_boundless">无限多轨</string>
     <string name="desktop_mode_canopy">弧形穹幕</string>
     <string name="desktop_mode_focus">聚焦窗口</string>
+    <string name="desktop_show_container_controls">展开容器控制栏</string>
     <string name="desktop_region_settings">容器设置</string>
     <string name="desktop_close_panel">关闭面板</string>
     <string name="desktop_previous_canopy">上一穹幕</string>

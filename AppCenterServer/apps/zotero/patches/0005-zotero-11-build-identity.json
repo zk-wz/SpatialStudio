@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "files": [
+    {
+      "path": "usr/lib/zotero/app/application.ini",
+      "replacements": [
+        {
+          "old": "BuildID=20261230181048",
+          "new": "BuildID=20261231082818"
+        }
+      ]
+    }
+  ]
+}

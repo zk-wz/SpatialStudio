@@ -9,6 +9,20 @@ internal class ModelChromeMotion {
     private var from=0f
     private var started=0L
     private var duration=OPEN_NS
+    private var lastNear=0L
+
+    fun approach(now: Long) { lastNear=now }
+    fun clearApproach() { lastNear=0L }
+    fun recentlyNear(now: Long)=lastNear!=0L && now-lastNear<LEAVE_NS
+
+    /** The title and the managed region share the same approach, hold and departure decision. */
+    fun present(now: Long, near: Boolean, held: Boolean, allowed: Boolean = true,
+        forced: Boolean = false, reducedMotion: Boolean = false): Float {
+        if (near || held) approach(now)
+        val expanded = allowed && (forced || near || held || recentlyNear(now))
+        if (!held && reducedMotion) settle(expanded) else update(expanded, now, held)
+        return progress
+    }
 
     fun update(expanded: Boolean,now: Long,captured: Boolean): Float {
         val next=if(expanded)1f else 0f
@@ -26,7 +40,14 @@ internal class ModelChromeMotion {
         return progress
     }
     private fun duration(next: Float)=((if(next>progress)OPEN_NS else CLOSE_NS)*abs(next-progress)).toLong().coerceAtLeast(1)
-    fun reset() {progress=0f;target=0f;from=0f;started=0L;duration=OPEN_NS}
+    fun reset(expanded: Boolean = false) {
+        clearApproach()
+        settle(expanded)
+    }
+    private fun settle(expanded: Boolean) {
+        progress=if(expanded)1f else 0f
+        target=progress;from=progress;started=0L;duration=OPEN_NS
+    }
     companion object {
         const val OPEN_NS=320_000_000L
         const val LEAVE_NS=100_000_000L

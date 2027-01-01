@@ -23,7 +23,7 @@ OTA 服务实现位于 [ota 目录](../ota/)。用户通过应用中心发出条
 
 两个路径均可附加 `?workbenchVersion=1.0`，取工作台的 APK versionName。无查询串的 PUT 只更新默认目录，GET 只读默认目录。带参数的 PUT 始终只写该版本。GET 精确优先，纯数字点分版本按整数段向下取最近版本，前导零及冗余尾零段忽略。例如 1.9、1.10 同时存在时，1.9.1 取 1.9，1.11 取 1.10。带后缀版本如 1.0-environment-demo 只精确匹配。无匹配取默认目录，仍无目录返回 `404 catalog_unpublished`。成功响应及 304 的 `X-OTA-Catalog-Target` 为实际目标，数字使用规范形式（1.0.0 为 1），默认目录为 `default`。
 
-查询串只接受一个 `workbenchVersion`，值为 1 至 64 个 ASCII 字符，数字段用点分隔，可用短横线追加由点或短横线分隔的非空字母数字段。空值、重复、其他字段或格式不符返回 400。上传先核对密码。服务使用原路径 `/var/lib/spatialstudio-ota/catalog.json` 保存默认目录，分版文件在相邻的 `versions/<规范版本>.json`，同目录原子替换，单 worker 重启加载全部目录。升级时仅替换 server.py 并重启 spatialstudio-ota.service，保留状态目录。现有 Nginx 原样传递查询串。首次按版本上传前先确认公开 GET 已返回目标头，旧服务忽略查询串，会覆盖默认目录。
+查询串只接受一个 `workbenchVersion`，值为 1 至 64 个 ASCII 字符，数字段用点分隔，可用短横线追加由点或短横线分隔的非空字母数字段。空值、重复、其他字段或格式不符返回 400。上传先核对密码。服务使用原路径 `/var/lib/spatialstudio-ota/catalog.json` 保存默认目录，分版文件在相邻的 `versions/<规范版本>.json`，同目录原子替换，单 worker 重启加载全部目录。升级时保留状态目录和原查询串。先在分发域名的目录 location 中按 [Nginx 配置](../ota/nginx.conf.example) 设置 `proxy_set_header X-Real-IP $proxy_protocol_addr;`，覆盖外部同名头，经 `nginx -t` 通过并重载后，再替换 `server.py` 并重启 `spatialstudio-ota.service`。首次按版本上传前先确认公开 GET 已返回目标头，旧服务忽略查询串，会覆盖默认目录。
 
 目录修订值按 JSON 内容生成，上传同样的内容复用同一修订值。客户端确认的是这次检查收到并核对过的目录，服务在随后发生替换时由下一次检查取回。发布方可自行保管旧目录副本，回退时重新上传。
 
@@ -32,6 +32,20 @@ OTA 服务实现位于 [ota 目录](../ota/)。用户通过应用中心发出条
 ```bash
 { printf 'X-OTA-Password: '; cat .secrets/spatialstudio-ota/upload-password; } | curl --fail-with-body --header @- --request PUT --header 'Content-Type: application/json' --data-binary @catalog.json 'https://upshop.v50to.cc/v1/store/upload?workbenchVersion=1.0'
 ```
+
+## 目录访问记录
+
+单 worker 服务为公开目录路径的每次访问生成响应时，由后台线程串行追加到 `/var/lib/spatialstudio-ota/deliveries.csv`。文件包含请求方 IP，保留在权限为 `0700` 的状态目录内，不对外提供下载。首行是表头，按 UTF-8 CSV 读取。
+
+| 列 | 含义 |
+|---|---|
+| `sentAtUtc` | 服务端响应时间，ISO 8601 UTC |
+| `clientIp` | 分发入口从 PROXY 协议取得的请求方 IP |
+| `workbenchVersion` | 原始请求版本，省略参数时为 `default`，向下匹配时仍保留请求值，非法参数留空 |
+| `catalogVersion` | 所选快照的显示版本，无快照或旧目录未提供时留空 |
+| `httpStatus` | HTTP 状态码，例如 200、304、400、404 |
+
+按数据行统计访问次数，包括 304 和错误响应。仅统计 200 可得完整目录响应次数。上传接口不写表。记录不代表客户端已收到或应用目录。响应无需等待文件写入，写入失败会记入服务日志，写入失败或进程异常退出可能丢失记录。
 
 ## 1.3.0 完整目录
 
