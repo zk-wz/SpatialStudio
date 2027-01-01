@@ -72,7 +72,7 @@
           "prerequisites": [
             {
               "capability": "wine",
-              "minVersion": "261112-3"
+              "minVersion": "270101"
             }
           ]
         },

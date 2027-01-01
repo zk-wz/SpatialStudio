@@ -85,14 +85,22 @@
   - 优先级：P1
   - 依赖：P6.3-043、SRV-A2-029
   - 验收：安装指定归档并通过共享Wine入口启动SabbatOfTheWitch_start.exe，确认实际窗口、输入、声音、存档及普通卸载；管理员确认版本后标verified。
-  - 进展：2026-12-03｜本地Wine261202-2及32位DXVK就绪；原Prefix从应用中心打开并显示主菜单，输入、声音、存档和审核待验。
-  - 证据：[配方](../../../AppCenterServer/apps/sabbat-of-the-witch/app.json)；[版本锁](../../../AppCenterServer/apps/sabbat-of-the-witch/versions/2023.07.21.json)
+  - 进展：2027-01-01｜已上架2.0.0-debug，2026-12-03在Wine261202-2及32位DXVK下已显示主菜单；新合集安装、FEX运行、输入、声音、存档及审核待验。
+  - 证据：[配方](../../../AppCenterServer/apps/sabbat-of-the-witch/app.json)；[版本锁](../../../AppCenterServer/apps/sabbat-of-the-witch/versions/2023.07.21.json)；[发布清单](../../../AppCenterServer/bootstrap/gitcode-apps-2027-01-01.json)
   - 问题记录：
 
     | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
     |---|---|---|---|---|
     | `P6.3-046-I01` | 已解决 | 2026-12-02 | 问题：安装7006，包内UTF-8路径转换失败；处理：包服务初始化LC_CTYPE为C.UTF-8，原校验保持；验证：用户复验安装事务完成 | [现场证据](../../evidence/games/compatibility.md#魔女的夜宴安装路径编码失败) |
     | `P6.3-046-I02` | 已解决 | 2026-12-03 | 问题：打开后无窗口；处理：修复WoW64转译，更新原配置并启用32位DXVK；验证：应用中心打开显示游戏主菜单 | [现场证据](../../evidence/games/compatibility.md#魔女的夜宴打开无响应) |
-    | `P6.3-046-I03` | 已解决 | 2026-12-03 | 问题：Windows标题栏及菜单中文显示方框；处理：为Wine Tahoma补充现有Noto中文字体回退；验证：真机标题、菜单和主菜单可读 | [现场证据](../../evidence/games/compatibility.md#魔女的夜宴窗口中文字体) |
+    | `P6.3-046-I03` | 待验证 | 2027-01-01 | 问题：Wine 261229-1 的标题和菜单中文再次缺字；处理：270101 重建系统链接时补齐中文与符号；验证：静态字库检查完成，真机待复验 | [现场证据](../../evidence/games/compatibility.md#魔女的夜宴窗口中文字体) |
     | `P6.3-046-I04` | 处理中 | 2026-12-04 | 问题：261202-2首次安装在apply退出1；处理：让安装入口使用配方的来源版本校验；验证：待真机冷安装 | [现场证据](../../research/runtime/wine/integration.md#wine261202-2冷安装来源版本错误) |
     | `P6.3-046-I05` | 待验证 | 2026-12-13 | 问题：Wine 261213 本地入口白屏；处理：区分 1.0.64 本地入口与配方 DXVK 参数；验证：按配方诊断未取得 Surface，主菜单待验 | [补充检查](../../evidence/games/wine.md#wine-虚拟-z-盘) |
+
+- [ ] `P6.3-053` 千恋万花：官中版 Wine 安装与本地供给
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6.3-043、SRV-A2-029
+  - 验收：自用版从本地应用中心下载完整合集，安装后经共享 Wine 打开 SenrenBanka.exe，确认中文、输入、声音、存档读写和普通卸载后的数据保留。
+  - 进展：2027-01-01｜已核对 x86 主程序、版本资源 1.2.0.3 和 D3D9，待完成本地供给和用户验证。
+  - 证据：[来源与供给](../../../AppCenterServer/docs/validation/senren-banka.md)

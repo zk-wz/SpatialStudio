@@ -11,7 +11,7 @@ class CandidateProfilesTest {
             prerequisites = listOf(CapabilityRequirement("wine", "261112-3")))
         assertEquals(listOf(CapabilityRequirement("system", "261115"), CapabilityRequirement("wine", "261112-3")),
             declared.installationRequirements)
-        assertEquals(listOf(CapabilityRequirement("wine", "261112-3")),
+        assertEquals(listOf(CapabilityRequirement("wine", "270101")),
             CandidateProfiles.all.single { it.appId == "pvz-fusion" }.installationRequirements)
     }
     @Test fun installationIncludesRuntimePluginsBeforeEntryPolicy() {

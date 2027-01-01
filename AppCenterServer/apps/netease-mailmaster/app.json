@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "netease-mailmaster",
+  "packageName": "netease-mailmaster",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "netease-mailmaster",
+      "desktopId": "spatialstudio-netease-mailmaster.desktop",
+      "packageName": "netease-mailmaster",
+      "launchProfileId": "netease-mailmaster-wine-v1",
+      "homepage": "https://dashi.163.com/",
+      "license": "LicenseRef-NetEase-MailMaster"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "netease-mailmaster",
+      "desktopId": "spatialstudio-netease-mailmaster.desktop",
+      "packageName": "netease-mailmaster",
+      "validation": "unverified"
+    }
+  ],
+  "management": {
+    "installPackages": ["netease-mailmaster", "spatialdesktop-app-entries"],
+    "removePackages": ["netease-mailmaster"],
+    "installArgv": ["pacman", "-Syu", "--", "netease-mailmaster", "spatialdesktop-app-entries"],
+    "removeArgv": ["pacman", "-Rns", "--", "netease-mailmaster"]
+  },
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "spatialstudio-netease-mailmaster.desktop",
+      "name": "网易邮箱大师",
+      "iconResource": "store_netease_mailmaster",
+      "summary": "集中收发多个邮箱的邮件，管理附件、待办和日程。",
+      "description": "网易邮箱大师支持在同一客户端管理个人邮箱和企业邮箱。可按发件人或关键词查找邮件、查看附件，也可以把需要跟进的邮件转为待办，安排提醒。",
+      "descriptionSources": ["https://dashi.163.com/", "https://dashi.163.com/download.html"],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "5.8.1.1011-1": "5.8.1.1011"
+      },
+      "translations": {
+        "en": {
+          "name": "NetEase Mail Master",
+          "summary": "Manage multiple inboxes, attachments, tasks and calendars.",
+          "description": "NetEase Mail Master brings personal and work email accounts together. Search by sender or keyword, view attachments and turn messages into tasks with reminders."
+        }
+      },
+      "attributes": {
+        "categories": ["Office", "Network", "Email"],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/spatial-wine",
+            "/opt/spatial-apps/netease-mailmaster/mailmaster.exe"
+          ],
+          "guestIcon": "netease-mailmaster"
+        },
+        "windowResize": {"enabled": false},
+        "launchNotice": {"enabled": false},
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": true,
+          "prerequisites": [{"capability": "wine", "minVersion": "270101"}]
+        },
+        "defaultFileHandler": {"enabled": false}
+      }
+    }
+  ]
+}

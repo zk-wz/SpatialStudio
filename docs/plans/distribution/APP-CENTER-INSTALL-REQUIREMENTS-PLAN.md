@@ -4,6 +4,14 @@
 
 > 更新：2026-11-15；状态：按用户“进行实施”完成代码、静态检查、Debug编译及保留数据仅安装；实际运行未验证。产品依据为[最低版本与安装续接设计](../../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md)，本Plan不替代产品规格。
 
+## OTA 应用入口的 Wine 最低版本
+
+按[版本语义](../../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md#2-应用需求及版本语义)和[升级提示](../../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md#33-wine或其他声明组件不足)，在安装时从生效目录取 Wine 要求，与 APK 同入口已有要求合并，保留通用环境及其他组件逻辑。排除已装应用打开路径上的 Wine 最低版本检查。按[邮箱启动记录](../../../AppCenterServer/docs/validation/netease-mailmaster.md#添加邮箱窗口闪退)更新配方。首次安装和更新提示说明 Wine 的用途，安装时填入所选应用名称。低版本提示关闭后单次查询，确认后重检并续装。人工核对缺失、低于、等于和高于四种情况，以及重复关闭、检查失败、没有可用升级和取消操作。
+
+## 网易邮箱大师的 Windows 安装包
+
+依据[单应用完整依赖安装合集](../../../AppCenterServer/docs/plan.md#单应用完整依赖安装合集)和[Windows 应用与 Proton](../../design/platform/runtime/execution.md#windows-应用与-proton)，封装网易 Windows 32 位增强版原始 EXE，核对主程序位宽、版本、图标、许可和邮件关联。安装和升级时由包内脚本用 Guest 的 bsdtar 展开双层 7z，普通卸载只移除该包安装的程序文件。使用已有 WoW64 转译及[前置能力要求](../../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md#2-应用需求及版本语义)，按实际冻结仓库审查入口、求解完整依赖并检查归档。头显解包、登录、收发邮件和附件打开待用户手动确认。
+
 ## 1. 阅读入口与已确认范围
 
 新会话先读根AGENTS、自动加载的开发校验决策skill、[当前进展](../../progress/progress.md)、设计§1～6及本Plan，再核对现有工作区。用户已经明确授权本地逐应用最低系统/组件版本检查、低版本补丁引导、无升级路径时PICO商城提示及成功后重检自动续装，不重复询问这项授权，不恢复APK与远端目录/合集的相等校验。
@@ -158,6 +166,10 @@ assembleDebug、app/package-manager/rootfs-manager既有及新增规格源码编
 按 [X11 应用随包安装](../../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md#x11-应用随包安装)，先核对 ARM64 Deb 的 Qt 插件、入口及文件关联，再用 Arch 依赖和按需启动命令打包，最后以独立测试清单和 USB 供给交付。只做静态检查、构建和安装，出窗、重复打开、关闭、输入、文件和图形路径交用户验证。
 
 WPS 本机测试清单随 debug_packages 选用，命令行显式选择优先。复验日常 Debug 构建保留入口。
+
+## 千恋万花本地供给
+
+依据[单应用完整依赖安装合集](../../../AppCenterServer/docs/plan.md#单应用完整依赖安装合集)、[Windows 应用与 Proton](../../design/platform/runtime/execution.md#windows-应用与-proton)及[Debug 接入](../../design/platform/APP-CENTER-OTA.md#debug-接入)，锁定官中版原始 PE 和图标，排除存档与使用记录，统一桌面及应用中心的 32 位 D3D9 入口。用真实基线求解完整依赖，复核共享入口和各分卷，仅给自用版启用这款游戏的 USB 本地下载。由用户验证安装、启动、中文、声音、输入和存档，保持未审核。
 
 ## WPS 正式构建
 

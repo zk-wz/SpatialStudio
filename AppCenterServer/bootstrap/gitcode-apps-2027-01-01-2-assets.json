@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "gitcode-assets",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2027-01-01-2",
+  "selection": "AppCenterServer/apps/client-versions/1.0.75.json",
+  "catalogSha256": "854005fcbd47cba55744f6c841ae9da01f3d2593e31e267adab152404314e3cf",
+  "bundles": [
+    {
+      "packageName": "netease-mailmaster",
+      "version": "5.8.1.1011-1",
+      "filename": "netease-mailmaster-5.8.1.1011-1-d9867a199ede6dc2-aarch64.tar.gz",
+      "size": 615447573,
+      "sha256": "e6150ab9fc9d420585c22f863a6918a0afddf48a7c1b26a128e0cda331a55bff",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2027-01-01-2/netease-mailmaster-5.8.1.1011-1-d9867a199ede6dc2-aarch64.tar.gz"
+    }
+  ]
+}

@@ -438,6 +438,19 @@
       "license": "项目许可证",
       "dimensions": [512, 512],
       "transformation": "原创双语气泡 SVG，librsvg 输出 512×512 PNG"
+    },
+    {
+      "name": "senren-banka",
+      "source": "User-provided Senren＊Banka 1.2.0.3 archive",
+      "package": "senren-banka.7z",
+      "member": "千恋万花(官中)/SenrenBanka.exe:RT_GROUP_ICON",
+      "license": "LicenseRef-SenrenBanka",
+      "author": "YUZUSOFT and original asset rights holders",
+      "transformation": "Original 256×256 PE icon decoded to PNG without scaling",
+      "dimensions": [
+        256,
+        256
+      ]
     }
   ]
 }

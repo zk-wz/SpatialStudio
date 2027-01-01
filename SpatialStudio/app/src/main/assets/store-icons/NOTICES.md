@@ -45,3 +45,5 @@ GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当�
 - Adwaita 通用文本文件图标（text-x-generic）：GNOME Project，Adwaita 48.0，按 GNU LGPL v3 分发；项目官方来源 https://github.com/GNOME/adwaita-icon-theme/tree/48.0 ，上游许可 https://github.com/GNOME/adwaita-icon-theme/blob/48.0/COPYING ，原SVG、固定URL及摘要见 sources.json，完整许可见 LGPL-3.0.txt。
 
 - 魔女的夜宴：从用户提供的SabbatOfTheWitch_start.exe提取原始PE图标，保留最大256×256图像，不重绘；仅用于识别软件，版权归YUZUSOFT及原权利人，来源及摘要见sources.json。
+
+- 千恋万花使用用户提供的 SenrenBanka.exe 中的原始 256×256 图标。版权归 YUZUSOFT 及原权利人，仅用于本机应用识别。来源见 sources.json。

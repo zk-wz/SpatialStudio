@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "kind": "gitcode-assets",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2027-01-01",
+  "selection": "AppCenterServer/apps/client-versions/1.0.74.json",
+  "catalogSha256": "90555c21c9999a8e05b6966eb4d83795ece651772a31bd33ef479a6252f85977",
+  "bundles": [
+    {
+      "packageName": "sabbat-of-the-witch",
+      "version": "2023.07.21-1",
+      "filename": "sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz",
+      "size": 7553849221,
+      "sha256": "8bef92d006fc005f84a5ba969bb611bca3c2b09719774af3b588bfa536ef6584",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz.part0001",
+          "size": 1900000000,
+          "sha256": "07239a41a62a7a339c5eceec07171095ad57e670d3fb555b058bbf57e6505ee4",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2027-01-01/sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 1900000000,
+          "fileName": "sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz.part0002",
+          "size": 1900000000,
+          "sha256": "adf704e38833783239c24f6f82852563335395389a2dcb213b41cd20fde2cac7",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2027-01-01/sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 3800000000,
+          "fileName": "sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz.part0003",
+          "size": 1900000000,
+          "sha256": "ebafc76072385b6b32b63b2627334507fd6b6759121a0b0648f1320c9d88d83f",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2027-01-01/sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 5700000000,
+          "fileName": "sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz.part0004",
+          "size": 1853849221,
+          "sha256": "5509c3b2efab32e5bf40fdb17e24d0735a7ee05d10cbc4da2f236fee3bca4d3e",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2027-01-01/sabbat-of-the-witch-2023.07.21-1-966bc0c2d176fc9e-aarch64.tar.gz.part0004"
+          ]
+        }
+      ]
+    }
+  ]
+}

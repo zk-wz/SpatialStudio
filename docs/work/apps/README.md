@@ -11,10 +11,10 @@
 | [文件与工具](files.md) | 内置文件管理器、Thunar、File Roller、KeePassXC、Transmission |
 | [媒体与创作](media.md) | SpatialStudio 播放器、mpv、imv、GIMP、Inkscape、Krita、Audacity、[FilmCraft](media.md#用户安装的视频编辑器)、Blender |
 | [浏览器](browsers.md) | Chromium 特供版、Firefox、跨应用兼容与保护复核 |
-| [社交与协作](communication.md) | 微信、QQ Linux、Discord、Slack |
+| [社交与协作](communication.md) | [网易邮箱大师](communication.md#网易邮箱大师)、微信、QQ Linux、Discord、Slack |
 | [终端与远程](remote.md) | foot、Termius、Tabby、Moonlight、Remmina |
 | [开发工具](development.md) | Visual Studio Code、Geany、Kate、Postman、Codex、DeepSeek Harness |
-| [游戏与 Wine](games.md) | osu!、Wine 公共运行时、植物大战僵尸融合版、魔女的夜宴 |
+| [游戏与 Wine](games.md) | osu!、Wine 公共运行时、植物大战僵尸融合版、魔女的夜宴、千恋万花 |
 
 ## 如何记录一款应用
 

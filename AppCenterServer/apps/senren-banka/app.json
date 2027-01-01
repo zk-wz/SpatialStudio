@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "id": "senren-banka",
+  "packageName": "senren-banka",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "senren-banka",
+      "desktopId": "spatialstudio-senren-banka.desktop",
+      "packageName": "senren-banka",
+      "launchProfileId": "senren-banka-wine-v1",
+      "homepage": "https://store.steampowered.com/app/1144400/SenrenBanka/",
+      "license": "LicenseRef-SenrenBanka"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "senren-banka",
+      "desktopId": "spatialstudio-senren-banka.desktop",
+      "packageName": "senren-banka",
+      "validation": "unverified"
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "senren-banka",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "senren-banka"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "senren-banka",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "senren-banka"
+    ]
+  },
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "spatialstudio-senren-banka.desktop",
+      "summary": "以山村温泉小镇为舞台的日式恋爱视觉小说。",
+      "description": "在穗织，主人公有地将臣意外折断了供奉在神社的神刀，从此卷入一桩突如其来的婚约。玩家通过阅读故事和选择对话，探索小镇的传说和不同角色的故事。",
+      "usageInstructions": "",
+      "softwareVersions": {
+        "1.2.0.3-1": "1.2.0.3"
+      },
+      "attributes": {
+        "windowResize": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": true,
+          "text": "该应用启动等待时间较长，请耐心等待，窗口出现前请勿重复点击。"
+        },
+        "resourceIntensive": true,
+        "categories": [
+          "Game"
+        ],
+        "installationRequirements": {
+          "enabled": true,
+          "prerequisites": [
+            {
+              "capability": "wine",
+              "minVersion": "270101"
+            }
+          ]
+        },
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/spatial-wine",
+            "--dxvk-d3d9-32",
+            "/opt/spatial-apps/senren-banka/SenrenBanka.exe"
+          ],
+          "windowComment": "以山村温泉小镇为舞台的日式恋爱视觉小说。",
+          "guestIcon": "senren-banka"
+        },
+        "openFromCenter": true,
+        "communityClient": false,
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "千恋万花",
+      "iconResource": "store_senren_banka",
+      "translations": {
+        "en": {
+          "launchNotice": "This app can take longer to start. Please wait and avoid opening it again before its window appears.",
+          "name": "Senren＊Banka",
+          "summary": "A romantic visual novel set in a mountain hot spring town.",
+          "description": "After accidentally breaking a sacred sword in Hoori, Masaomi finds himself facing an unexpected engagement. Follow the town’s legends and choose how his relationships unfold."
+        }
+      },
+      "descriptionSources": [
+        "https://store.steampowered.com/app/1144400/SenrenBanka/"
+      ]
+    }
+  ]
+}

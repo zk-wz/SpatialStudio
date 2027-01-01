@@ -22,7 +22,7 @@ class RecipeTest(unittest.TestCase):
     def test_windows_game_download_requires_explicit_wine_capability(self):
         registry, catalog = client_documents(APPS / 'client-versions/1.0.56.json')
         row = next(r for r in registry['apps'] if r['desktopId'] == 'spatialstudio-pvz-fusion.desktop')
-        self.assertEqual([dict(capability='wine', minVersion='261112-3')], row['prerequisites'])
+        self.assertEqual([dict(capability='wine', minVersion='270101')], row['prerequisites'])
         self.assertEqual('pvz-fusion', row['packageName'])
         self.assertEqual(['Game'], row['categories'])
         self.assertNotIn(row['desktopId'], {r['desktopId'] for r in catalog['localLaunchers']})

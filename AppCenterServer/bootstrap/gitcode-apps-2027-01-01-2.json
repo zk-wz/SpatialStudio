@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2027-01-01-2",
+  "selection": "AppCenterServer/apps/client-versions/1.0.75.json",
+  "catalog": {
+    "apps": [
+      {
+        "appId": "netease-mailmaster",
+        "categories": [
+          "Office",
+          "Network",
+          "Email"
+        ],
+        "desktopId": "spatialstudio-netease-mailmaster.desktop",
+        "extraPackages": [],
+        "homepage": "https://dashi.163.com/",
+        "iconResource": "store_netease_mailmaster",
+        "launchProfileId": "netease-mailmaster-wine-v1",
+        "license": "LicenseRef-NetEase-MailMaster",
+        "packageName": "netease-mailmaster",
+        "prerequisites": [
+          {
+            "capability": "wine",
+            "minVersion": "261202-2"
+          }
+        ],
+        "version": "5.8.1.1011-1"
+      }
+    ],
+    "architecture": "aarch64",
+    "channel": "testing",
+    "minimumApkVersion": 1,
+    "environmentVersion": "261230",
+    "rootfsVersion": "20260815",
+    "runtimeId": "arch-arm-20260815-overlay-v1",
+    "schemaVersion": 6
+  },
+  "bundles": [
+    {
+      "packageName": "netease-mailmaster",
+      "version": "5.8.1.1011-1",
+      "filename": "netease-mailmaster-5.8.1.1011-1-d9867a199ede6dc2-aarch64.tar.gz",
+      "size": 615447573,
+      "sha256": "e6150ab9fc9d420585c22f863a6918a0afddf48a7c1b26a128e0cda331a55bff",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2027-01-01-2/netease-mailmaster-5.8.1.1011-1-d9867a199ede6dc2-aarch64.tar.gz"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "version": "5.8.1.1011",
+  "mode": "windows",
+  "packageVersion": "5.8.1.1011-1",
+  "package": {
+    "name": "netease-mailmaster",
+    "architecture": "aarch64",
+    "filename": "netease-mailmaster-5.8.1.1011-1-aarch64.pkg.tar.xz",
+    "version": "5.8.1.1011-1",
+    "license": ["LicenseRef-NetEase-MailMaster"]
+  },
+  "source": {
+    "format": "vendor-exe",
+    "provenance": "vendor",
+    "url": "https://res.126.net/dl/client/pcmail/dashi/mail5.exe",
+    "terms": "https://maas.mail.163.com/dashi-web-extend/html/mastermail.html",
+    "filename": "mail5.exe",
+    "size": 130377208,
+    "packedOffset": 1366944,
+    "packedSize": 128872788,
+    "innerArchive": "mailmaster.7z"
+  },
+  "build": {
+    "windowsArchitecture": "x86",
+    "archiveRoot": "MailMaster-bin",
+    "executable": "mailmaster.exe",
+    "arguments": [],
+    "inputs": ["install.py", "open.py"],
+    "depends": ["python", "libarchive", "desktop-file-utils"],
+    "expandedSize": 315723668,
+    "buildDate": 1798789568,
+    "parallelCompression": true
+  },
+  "desktopEntries": [
+    {
+      "desktopId": "spatialstudio-netease-mailmaster.desktop",
+      "mimeTypes": ["x-scheme-handler/mailto", "message/rfc822"],
+      "exec": "/usr/bin/python3 -I /usr/lib/netease-mailmaster/open.py %u"
+    }
+  ],
+  "patches": []
+}
