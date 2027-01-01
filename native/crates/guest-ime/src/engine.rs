@@ -2,16 +2,18 @@ use crate::peer;
 use crate::protocol::{self, encode, Composition, Failure, Group, Method, KEYBOARD};
 use crate::{DBUS, DBUS_PATH, IC, INPUT_METHOD};
 use futures_util::StreamExt;
-use rustix::process::{kill_process, Pid, Signal};
+use rustix::process::{getppid, kill_process, set_parent_process_death_signal, Pid, Signal};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
-use std::io;
+use std::io::{self, BufRead};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+use tokio::signal::unix::{signal, SignalKind};
 use tokio::time::{sleep, timeout};
 use zbus::message::Type;
 use zbus::zvariant::{DynamicType, OwnedObjectPath};
@@ -25,10 +27,38 @@ const PREFIX: &str = "/run/spatialdesktop/chinese-ime-component";
 const CAPABILITIES: u64 = (1 << 1) | (1 << 4) | (1 << 37) | (1 << 39);
 const PROFILE: &str = "[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n\n[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n\n[Groups/0/Items/1]\nName=pinyin\nLayout=\n\n[GroupOrder]\n0=Default\n";
 
-struct Engine(Child);
+// Run in the child, then replace it in place. The parent can disappear before
+// prctl takes effect, in which case there is no longer a session to serve.
+pub fn exec_bus(parent: u32) -> Result<(), Failure> {
+    set_parent_process_death_signal(Some(Signal::TERM)).map_err(io::Error::from)?;
+    if Pid::as_raw(getppid()) as u32 != parent {
+        return Err(Failure::Io);
+    }
+    Err(Command::new("/usr/bin/dbus-daemon")
+        .args(["--nofork", "--session", "--print-address=1"])
+        .exec()
+        .into())
+}
 
-impl Engine {
-    fn start() -> io::Result<Self> {
+struct Service(Child);
+
+impl Service {
+    fn bus() -> io::Result<(Self, String)> {
+        let mut daemon = Command::new("/proc/self/exe")
+            .arg("--bus")
+            .arg(std::process::id().to_string())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map(Self)?;
+        let output = daemon.0.stdout.take().unwrap();
+        let address = io::BufReader::new(output)
+            .lines()
+            .next()
+            .ok_or(io::ErrorKind::UnexpectedEof)??;
+        Ok((daemon, address))
+    }
+
+    fn engine(address: &str) -> io::Result<Self> {
         let home = std::env::home_dir().ok_or(io::ErrorKind::NotFound)?;
         let config = home.join(".config/spatialstudio/chinese-ime");
         fs::create_dir_all(config.join("fcitx5"))?;
@@ -40,6 +70,7 @@ impl Engine {
         Command::new(Path::new(PREFIX).join("usr/bin/fcitx5"))
             .arg("--disable=classicui,kimpanel,xcb,wayland,waylandim,ibusfrontend,fcitx4frontend,xim,notificationitem,notifications,clipboard,cloudpinyin")
             .arg("--enable=keyboard,dbus,dbusfrontend,pinyin,punctuation")
+            .env("DBUS_SESSION_BUS_ADDRESS", address)
             .env("LD_LIBRARY_PATH", Path::new(PREFIX).join("usr/lib"))
             .env("FCITX_ADDON_DIRS", dirs("lib/fcitx5"))
             .env("FCITX_DATA_DIRS", dirs("share/fcitx5"))
@@ -72,7 +103,7 @@ impl Engine {
     }
 }
 
-impl Drop for Engine {
+impl Drop for Service {
     fn drop(&mut self) {
         if let Ok(None) = self.0.try_wait() {
             let _ = kill_process(Pid::from_child(&self.0), Signal::TERM);
@@ -336,9 +367,28 @@ impl Session {
 }
 
 pub async fn run(uid: u32) -> Result<(), Failure> {
-    let mut engine = Engine::start()?;
-    let bus = Connection::session().await?;
+    let mut exits = signal(SignalKind::child())?;
+    let (mut daemon, address) = Service::bus()?;
+    let mut engine = Service::engine(&address)?;
+    let bus = zbus::connection::Builder::address(address.as_str())?
+        .build()
+        .await?;
     let owner = engine.owner(&bus).await?;
+    let serving = serve(uid, bus, owner);
+    tokio::pin!(serving);
+    loop {
+        tokio::select! {
+            result = &mut serving => return result,
+            _ = exits.recv() => {
+                if daemon.0.try_wait()?.is_some() || engine.0.try_wait()?.is_some() {
+                    return Err(Failure::Bus(None));
+                }
+            }
+        }
+    }
+}
+
+async fn serve(uid: u32, bus: Connection, owner: String) -> Result<(), Failure> {
     let mut session = Session {
         messages: MessageStream::from(&bus),
         bus,

@@ -82,7 +82,12 @@ class GuestAppLauncher(
             )
             service?.takeIf { it.awaitStarted(SESSION_SERVICE_START_MS) }?.launchId
         },
-        ping = {
+        ping = probe@ {
+            val started = System.nanoTime()
+            supervisor.busObservers.ping()?.let { return@probe it }
+            // Cold starts and sessions without a connected observer still probe independently.
+            val remainingMs = 5_000L - (System.nanoTime() - started) / 1_000_000L
+            if (remainingMs <= 0) return@probe false
             val outcome = supervisor.launchCommand(
                 argv = listOf(
                     "/usr/bin/timeout", "--kill-after=1s", "2s",
@@ -91,7 +96,7 @@ class GuestAppLauncher(
                     "org.freedesktop.DBus.Peer.Ping",
                 ),
                 env = mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS),
-                uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = 5_000,
+                uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = remainingMs,
             )
             if (outcome is LaunchOutcome.TimedOut) supervisor.stopLaunch(outcome.launchId)
             outcome is LaunchOutcome.Completed && outcome.exit.exitCode == 0 && outcome.exit.signal == null

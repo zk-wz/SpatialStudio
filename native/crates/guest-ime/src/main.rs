@@ -29,6 +29,7 @@ async fn main() -> ExitCode {
     let result = match editing::Mode::parse(std::env::args().skip(1)) {
         Some(editing::Mode::Engine(uid)) => engine::run(uid).await,
         Some(editing::Mode::Qt(uid)) => qt::run(uid).await,
+        Some(editing::Mode::Bus(parent)) => engine::exec_bus(parent),
         None => return ExitCode::FAILURE,
     };
     if result.is_ok() {

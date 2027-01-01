@@ -144,7 +144,7 @@ pub fn watch_names(
         let name = name.to_owned();
         initial.borrow_mut().insert(name.clone());
         let (bus, pending, changed) = (bus.clone(), initial.clone(), change.clone());
-        MainContext::default().spawn_local(async move {
+        MainContext::ref_thread_default().spawn_local(async move {
             let current = owner(&bus, &name).await;
             if pending.borrow_mut().remove(&name) {
                 if let Some(current) = current {
@@ -183,7 +183,7 @@ impl<T> Worker<T> {
     pub fn new<F: Future<Output = ()> + 'static>(start: impl FnOnce(Inbox<T>) -> F) -> Self {
         let (tx, rx) = unbounded();
         let refresh = Rc::new(Cell::new(false));
-        let job = MainContext::default().spawn_local(start(Inbox {
+        let job = MainContext::ref_thread_default().spawn_local(start(Inbox {
             rx,
             refresh: refresh.clone(),
         }));

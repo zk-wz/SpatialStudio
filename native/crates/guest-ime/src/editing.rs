@@ -2,15 +2,16 @@
 pub enum Mode {
     Engine(u32),
     Qt(u32),
+    Bus(u32),
 }
 
 impl Mode {
     pub fn parse(mut args: impl Iterator<Item = String>) -> Option<Self> {
         let first = args.next()?;
-        Some(if first == "--qt" {
-            Self::Qt(args.next()?.parse().ok()?)
-        } else {
-            Self::Engine(first.parse().ok()?)
+        Some(match first.as_str() {
+            "--qt" => Self::Qt(args.next()?.parse().ok()?),
+            "--bus" => Self::Bus(args.next()?.parse().ok()?),
+            _ => Self::Engine(first.parse().ok()?),
         })
     }
 }
@@ -133,6 +134,7 @@ mod tests {
         let parse = |args: &str| Mode::parse(args.split_whitespace().map(str::to_owned));
         assert_eq!(parse("10421"), Some(Mode::Engine(10421)));
         assert_eq!(parse("--qt 10421"), Some(Mode::Qt(10421)));
+        assert_eq!(parse("--bus 2048"), Some(Mode::Bus(2048)));
         assert_eq!(parse("--qt"), None);
         assert_eq!(parse("--qt -1"), None);
         assert_eq!(parse(""), None);

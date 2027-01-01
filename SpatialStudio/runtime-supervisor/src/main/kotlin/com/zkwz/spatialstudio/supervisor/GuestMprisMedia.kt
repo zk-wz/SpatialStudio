@@ -35,7 +35,7 @@ class GuestMprisMedia(
         scope.launch(Dispatchers.IO) {
             visible.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { observed ->
                 if (!observed) return@collectLatest
-                supervisor.observeSessionBus(BusObserver.MEDIA, ::exchange)
+                supervisor.busObservers.observe(BusObserver.MEDIA, ::exchange)
             }
         }
     }
