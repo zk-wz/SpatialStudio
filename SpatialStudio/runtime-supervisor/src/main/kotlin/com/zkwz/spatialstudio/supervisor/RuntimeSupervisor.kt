@@ -498,6 +498,8 @@ class RuntimeSupervisor internal constructor(
         }
         cleanupSocketFile()
 
+        // Wine can also start from a mailto handler or terminal, outside the catalog launcher.
+        if (File(rootfsDir, "usr/local/bin/spatial-wine").isFile) networkMonitor.prepare()
         val handshake = StartHandshake()
         helloDeferred = handshake.hello
         try {

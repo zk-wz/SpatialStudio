@@ -3,6 +3,7 @@
 # SpatialStudio Wine preparation protocol v2
 """Shared Windows x86 and x86-64 entry in the existing SRT/Wayland session."""
 import argparse
+from contextlib import contextmanager
 import filecmp
 import fcntl
 import json
@@ -18,6 +19,7 @@ import tempfile
 INITIALIZATION_FAILED = 78
 FONT_LINK_KEY = r"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontLink\SystemLink"
 CJK_FONT_LINK = "NotoSansCJKsc-Regular.otf,Noto Sans CJK SC"
+PREFIX_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
 
 class InitializationFailed(Exception):
     pass
@@ -121,6 +123,27 @@ def managed_module(target, runtime, old_versions, project, arch, dll):
         for candidate in (root / project / arch / dll, builtin(root, arch, dll))
     )
 
+def register_windows_fonts(runtime, command, env):
+    # wine.inf can replace a full path with a basename even when the face is
+    # outside C:\windows\Fonts. GDI rewrites its own external-font entries.
+    # Keep DirectWrite's paths under separate names, without copying fonts.
+    fonts = runtime / 'wine/share/wine/fonts'
+    lines = ["Windows Registry Editor Version 5.00", "",
+             r"[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Fonts]"]
+    for name in ('tahoma.ttf', 'tahomabd.ttf', 'marlett.ttf', 'symbol.ttf', 'webdings.ttf', 'wingding.ttf'):
+        source = fonts / name
+        if source.is_file() and not (Path(env['WINEPREFIX']) / 'drive_c/windows/Fonts' / name).is_file():
+            path = 'Z:' + str(source).replace('/', '\\\\')
+            lines.append(f'"SpatialStudio {name}"="{path}"')
+    if len(lines) == 3:
+        return
+    with tempfile.TemporaryDirectory(prefix='spatialstudio-font-') as directory:
+        registry = Path(directory) / 'runtime.reg'
+        registry.write_bytes(('\r\n'.join(lines) + '\r\n').encode('utf-16'))
+        subprocess.run(command + [r'C:\windows\system32\reg.exe', 'import',
+                       'Z:' + str(registry).replace('/', '\\')], env=env,
+                       stdout=subprocess.DEVNULL, check=True)
+
 def prepare_prefix(prefix, runtime, version, command, env, reinitialize, dxvk_d3d9_32, audio_client):
     pending = prefix.parent / (prefix.name + ".spatialstudio-initializing")
     created = not (prefix / "system.reg").is_file()
@@ -178,8 +201,12 @@ def prepare_prefix(prefix, runtime, version, command, env, reinitialize, dxvk_d3
             stage = "wineboot"
             subprocess.run(command + [r"C:\windows\system32\cmd.exe", "/d", "/c", "ver"],
                            env=setup, stdout=subprocess.DEVNULL, check=True)
-        stage = "graphics"
         installed = dict(previous)
+        if native and (reinitialize or previous.get('fontRuntimeVersion') != version):
+            stage = "fonts"
+            register_windows_fonts(runtime, command, setup)
+            installed['fontRuntimeVersion'] = version
+        stage = "graphics"
         if (created or reinitialize or not previous.get('audioDefaultOffered')) and audio_client:
             installed['audioDefaultOffered'] = offer_audio_default(command, setup, audio_client)
         for key, target, source, ownership in updates:
@@ -225,6 +252,11 @@ def wine_environment(runtime, version, prefix, dxvk_d3d9_32):
         # Keep the session's ARM64 Vulkan ICD, EGL vendor and PipeWire client.
         # Wine resolves its own UnixLibs; only the extension's missing SONAMEs
         # are added to the loader search path, including on server and child exec.
+        # Only preload the session's managed ARM64 address adapter. The same
+        # environment reaches wineboot, winedevice and subsequent Windows apps.
+        monitor = Path('/run/spatialdesktop/libspatial-address-monitor.so')
+        if monitor.is_file():
+            env.update(LD_PRELOAD=str(monitor), SPATIAL_WINE_NETWORK='1')
         libraries = [env.get('LD_LIBRARY_PATH'), '/usr/lib', str(runtime / 'lib')]
         config = 'Z:' + str(runtime / 'share/fex-emu').replace('/', '\\') + '\\'
         env.update(LD_LIBRARY_PATH=':'.join(filter(None, libraries)),
@@ -243,7 +275,46 @@ def wine_environment(runtime, version, prefix, dxvk_d3d9_32):
                        SPA_PLUGIN_DIR=str(audio / 'spa'))
     return command, env, audio
 
+@contextmanager
+def prefix_lock(prefix):
+    with (prefix.parent / (prefix.name + '.spatialstudio.lock')).open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+def update_prefixes(prefixes, legacy, runtime, version, stop):
+    # Only visit existing prefixes. Installing Wine alone never creates a Windows profile.
+    candidates = [legacy]
+    if prefixes.is_dir():
+        candidates.extend(path for path in prefixes.iterdir() if PREFIX_NAME.fullmatch(path.name))
+    for prefix in candidates:
+        if not prefix.is_dir():
+            continue
+        with prefix_lock(prefix):
+            if stop:
+                _, env, _ = wine_environment(runtime, version, prefix, False)
+                # -k also returns 1 when no server is running. Wait on the prefix's server lock.
+                subprocess.run([env['WINESERVER'], '-k'], env=env)
+                subprocess.run([env['WINESERVER'], '-w'], env=env, check=True)
+            elif (prefix / 'system.reg').is_file():
+                marker = prefix / '.spatialstudio-dxvk.json'
+                d3d9 = marker.is_file() and 'syswow64/d3d9.dll' in json.loads(marker.read_text())
+                command, env, audio = wine_environment(runtime, version, prefix, d3d9)
+                prepare_prefix(prefix, runtime, version, command, env, False, d3d9, audio)
+
 def main():
+    versions = Path('/etc/spatialdesktop/.environment-version')
+    if versions.is_symlink() or not versions.is_file() or versions.stat().st_size > 512: raise ValueError('Wine version unavailable')
+    lines = [line.removeprefix('wine=') for line in versions.read_text().splitlines() if line.startswith('wine=')]
+    if len(lines) != 1 or not re.fullmatch(r'[0-9]{6}(?:-[1-9][0-9]*)?', lines[0]): raise ValueError('Wine is not installed')
+    runtime = Path('/opt/spatial-wine/versions') / lines[0] / 'runtime'
+    if not (runtime.parent / 'verified.json').is_file(): raise ValueError('Wine runtime incomplete')
+    home = Path.home()
+    legacy = home / '.local/share/spatialstudio-wine-validation/261109-10/prefix'
+    prefixes = home / '.local/share/spatialstudio/wine/prefixes'
+    if sys.argv[1:] in (['--stop-for-update'], ['--migrate-prefixes']):
+        update_prefixes(prefixes, legacy, runtime, lines[0], sys.argv[1] == '--stop-for-update')
+        return 0
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix-name', default='default')
     parser.add_argument('--prepare-only', action='store_true')
@@ -252,25 +323,18 @@ def main():
     parser.add_argument('executable', type=Path)
     parser.add_argument('arguments', nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}', args.prefix_name): raise ValueError('Invalid prefix name')
-    versions = Path('/etc/spatialdesktop/.environment-version')
-    if versions.is_symlink() or not versions.is_file() or versions.stat().st_size > 512: raise ValueError('Wine version unavailable')
-    lines = [line.removeprefix('wine=') for line in versions.read_text().splitlines() if line.startswith('wine=')]
-    if len(lines) != 1 or not re.fullmatch(r'[0-9]{6}(?:-[1-9][0-9]*)?', lines[0]): raise ValueError('Wine is not installed')
-    runtime = Path('/opt/spatial-wine/versions') / lines[0] / 'runtime'
-    if not (runtime.parent / 'verified.json').is_file(): raise ValueError('Wine runtime incomplete')
+    if not PREFIX_NAME.fullmatch(args.prefix_name): raise ValueError('Invalid prefix name')
     executable = args.executable.resolve(strict=True)
     if not executable.is_file(): raise ValueError('Windows application unavailable')
-    home = Path.home()
-    legacy = home / '.local/share/spatialstudio-wine-validation/261109-10/prefix'
-    prefix = legacy if args.prefix_name == 'default' and (legacy / 'system.reg').is_file() else home / '.local/share/spatialstudio/wine/prefixes' / args.prefix_name
+    prefix = legacy if args.prefix_name == 'default' and (legacy / 'system.reg').is_file() else prefixes / args.prefix_name
     prefix.parent.mkdir(parents=True, exist_ok=True)
     command, env, audio_client = wine_environment(runtime, lines[0], prefix, args.dxvk_d3d9_32)
-    with (prefix.parent / (prefix.name + '.spatialstudio.lock')).open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with prefix_lock(prefix):
         try:
             prepare_prefix(prefix, runtime, lines[0], command, env, args.reinitialize, args.dxvk_d3d9_32, audio_client)
-            prepare_tahoma_font_link(prefix, command, env, args.reinitialize)
+            # Older engines need the registry fix. New Wine owns the links at codepage setup.
+            if lines[0].split('-', 1)[0] < '270101':
+                prepare_tahoma_font_link(prefix, command, env, args.reinitialize)
         except InitializationFailed:
             return INITIALIZATION_FAILED
     if args.prepare_only:

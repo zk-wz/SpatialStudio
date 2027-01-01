@@ -37,6 +37,10 @@ Debug APK SHA-256 bea542e48b8a7a85a8fa679ab892dee99b54232b51eeeb5ed2691f767798e7
 
 ## 魔女的夜宴窗口中文字体
 
+2027-01-01，固件 20261230164124、API 36，自用版 Debug 2.0.0-debug，通用环境 261230、Wine 261229-1、游戏 2023.07.21-1。用户反馈标题文字再次异常。只读核对已保存的配置，标题和菜单均使用 Tahoma，代码页为 936。共享 Noto Sans CJK SC 已登记，启动器的一次性字体标记仍在，但 Tahoma 的九项回退与 [Valve Wine 简体中文默认值](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/win32u/font.c#L1631-L1640)完全相同，没有 Noto。该版在[代码页和 DPI 未改变时也重写回退](https://github.com/ValveSoftware/wine/blob/957ac7cfa4f533fe995b3cccdddf9646b25f16f0/dlls/win32u/font.c#L3074-L3083)。复用游戏主包，修复放在 Wine 公共层。本次未启动游戏或采集画面，旧版实测记录如下。
+
+2027-01-01，270101 编译已更新系统链接生成代码。静态查看 Wine 版本目录和工作台共享字库，54 个替代名均有目标字体族，抽查的中英文标题、假名、标点、方向箭头、货币与数学符号在字符表中存在。未复验实际窗口和菜单。
+
 2026-12-03，用户报告窗口文字乱码。既有真机Surface显示标题和原生菜单中文为方框，游戏主菜单的同类文字可读。只读核对该Prefix的CaptionFont和MenuFont均为Tahoma，Wine已把共享Noto Sans CJK SC登记为可用字体。Tahoma的SystemLink只列运行时未提供的其它东亚字体，没有共享Noto。Wine 11.21通过SystemLink按文件名和字体族加载回退，受管启动准备追加共享字体到Tahoma现有列表末尾。[Wine 11.21字体链接实现](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/win32u/font.c#L1873-L1916)
 
 Swan 6.3.0、API36、Wine261202-2原默认Prefix，Debug APK SHA-256 f3c64b50639805ab33ef1c1a7e78a879187533acdf8b3403cc330ea6c8a167c4。Debug组装、模块边界、原数据覆盖安装及受管启动器字节核对通过。应用中心的同一打开入口于00:13:05提交一次，首次字体准备约10秒，退出0。注册表读回与更新前对照，只在Tahoma原列表末尾追加一项。00:13:59.477的实际Linux Surface清楚显示窗口标题及文件、显示、文本语言、操作、帮助。00:14:32.371同一窗口内显示完整简体中文游戏主菜单，原生标题和菜单文字仍清晰。仅本地Debug范围。

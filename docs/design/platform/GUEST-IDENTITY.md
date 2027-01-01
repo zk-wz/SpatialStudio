@@ -36,6 +36,8 @@
 
 受管入口也可在配方预加载列表显式使用同一观察库。glibc 的 if_nameindex 被拒绝且返回 EACCES 时，按地址快照中的真实接口索引去重，返回有地址的接口名称。无地址接口不可见，读取失败保留错误。释放遵循 [glibc 接口数组约定](https://codebrowser.dev/glibc/glibc/sysdeps/unix/sysv/linux/if_index.c.html)。
 
+受管 ARM64 Wine 在前缀迁移、初始化和正常启动时共用上述观察库。只给 Wine 及其子进程启用网卡查询，在系统拒绝读取时从同一地址快照提供接口名、IPv4、IPv6 和掩码，按 Wine 订阅的地址组发送变化。按 [glibc 的释放方式](https://codebrowser.dev/glibc/glibc/sysdeps/unix/sysv/linux/ifaddrs.c.html#842)将地址列表存入一块连续内存。Chromium 的订阅范围不变。原生查询正常时保留结果，查询失败时 Wine 的网卡表释放互斥锁并向调用者返回失败。旧 QEMU 加载器、Android 权限与网络路由保持原样。
+
 ## statx 文件身份映射
 
 SRT 在初始化时取得宿主真实身份，子进程继承这份宿主基准。私有普通文件和目录按[终端文件身份和重复认证](runtime/identity.md#终端文件身份和重复认证)返回文件自身的属主与组。其余沿用保存身份映射的对象取当前线程的身份快照。无论查询路径还是已打开的目录，保留内核实际返回的错误、可用字段和设备权限。目录不解析模拟硬链接，普通文件仍按已有扩展处理。

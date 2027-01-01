@@ -1,6 +1,6 @@
 # 已发布 Wine 的 QEMU 接口适配记录
 
-公开版 [Wine 261215](../../../../environment-patches/wine-261215/inputs/runtime-sources.json) 使用 QEMU 11.1.4 的 `x86_64-linux-user`，应用 0001、0009、0010、0011 和 0012。旧源码补丁和制作脚本保存在 Git 历史 `fbfab35`。仅显式指定本地来源的 Debug 使用 [Wine 261229-1](../../../../environment-patches/wine-261229-1/README.md)，该配方使用 FEX，不构建或分发 QEMU。下列结论只适用于记录所列版本。
+公开版 [Wine 261215](../../../../environment-patches/wine-261215/inputs/runtime-sources.json) 使用 QEMU 11.1.4 的 `x86_64-linux-user`，应用 0001、0009、0010、0011 和 0012。旧源码补丁和制作脚本保存在 Git 历史 `fbfab35`。后续构建默认使用 [Wine 261229-1](../../../../environment-patches/wine-261229-1/README.md)，该配方使用 FEX，不构建或分发 QEMU。下列结论只适用于记录所列版本。
 
 ## GPU 接口与最初验证范围
 

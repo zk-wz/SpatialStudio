@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -18,8 +22,17 @@ internal class GuestNetworkMonitor(private val context: Context, private val run
     private val signal = File(runtime, "network-change")
     private var callback: ConnectivityManager.NetworkCallback? = null
 
+    fun prepare(): String? = try {
+        prepareLibrary()
+    } catch (failure: Exception) {
+        StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+            result = "degraded", fields = mapOf("reason" to "network_monitor_unavailable",
+                "exceptionType" to failure.javaClass.simpleName))
+        null
+    }
+
     @Synchronized
-    fun prepare(): String {
+    private fun prepareLibrary(): String {
         val library = File(runtime, LIBRARY.substringAfterLast('/'))
         if (callback == null) {
             val stage = File.createTempFile("network-", ".tmp", runtime)

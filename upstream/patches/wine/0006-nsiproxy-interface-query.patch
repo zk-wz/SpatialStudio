@@ -1,0 +1,82 @@
+--- a/dlls/nsiproxy.sys/ndis.c
++++ b/dlls/nsiproxy.sys/ndis.c
+@@ -328,11 +328,14 @@
+     return entry;
+ }
+ 
+-static unsigned int update_if_table( void )
++static int update_if_table( void )
+ {
+     struct if_nameindex *indices = if_nameindex(), *entry;
+     unsigned int append_count = 0;
+     struct if_entry *if_entry;
++
++    /* A denied link dump must not fault while holding if_list_lock. */
++    if (!indices) return -1;
+ 
+     for (entry = indices; entry->if_index; entry++)
+     {
+@@ -531,7 +534,11 @@
+ 
+     pthread_mutex_lock( &if_list_lock );
+ 
+-    update_if_table();
++    if (update_if_table() < 0)
++    {
++        pthread_mutex_unlock( &if_list_lock );
++        return STATUS_UNSUCCESSFUL;
++    }
+ 
+     LIST_FOR_EACH_ENTRY( entry, &if_list, struct if_entry, entry )
+     {
+@@ -568,8 +575,8 @@
+ 
+     if (!(entry = find_entry_from_luid( (const NET_LUID *)key )))
+     {
+-        update_if_table();
+-        entry = find_entry_from_luid( (const NET_LUID *)key );
++        if (update_if_table() < 0) status = STATUS_UNSUCCESSFUL;
++        else entry = find_entry_from_luid( (const NET_LUID *)key );
+     }
+     if (entry)
+     {
+@@ -632,8 +639,8 @@
+ 
+     if (!(entry = find_entry_from_luid( (const NET_LUID *)key )))
+     {
+-        update_if_table();
+-        entry = find_entry_from_luid( (const NET_LUID *)key );
++        if (update_if_table() < 0) status = STATUS_UNSUCCESSFUL;
++        else entry = find_entry_from_luid( (const NET_LUID *)key );
+     }
+     if (entry)
+     {
+@@ -668,8 +675,8 @@
+ 
+     if (!(entry = find_entry_from_index( *(UINT *)key )))
+     {
+-        update_if_table();
+-        entry = find_entry_from_index( *(UINT *)key );
++        if (update_if_table() < 0) status = STATUS_UNSUCCESSFUL;
++        else entry = find_entry_from_index( *(UINT *)key );
+     }
+     if (entry)
+     {
+@@ -699,7 +706,7 @@
+                 goto done;
+             }
+         }
+-    } while (!updated++ && update_if_table());
++    } while (!updated++ && update_if_table() > 0);
+ 
+ done:
+     pthread_mutex_unlock( &if_list_lock );
+@@ -726,7 +733,7 @@
+                 goto done;
+             }
+         }
+-    } while (!updated++ && update_if_table());
++    } while (!updated++ && update_if_table() > 0);
+ 
+ done:
+     pthread_mutex_unlock( &if_list_lock );

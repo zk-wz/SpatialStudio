@@ -1,10 +1,12 @@
-// Chromium AddressTrackerLinux requests two snapshots, then polls the same fd.
-// Only serve that read-only subscription when Android denies the native bind.
+// Chromium requests link and address snapshots. Wine subscribes to address
+// changes only. Both use the same read-only source after a denied native bind.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
 #include <net/if.h>
+#include <netinet/in.h>
 #include <linux/if.h>
 #include <linux/rtnetlink.h>
 #include <poll.h>
@@ -140,7 +142,73 @@ struct if_nameindex *if_nameindex(void) {
     return names;
 }
 
-struct monitor { int peer, watch; struct address *addresses; };
+// Linux glibc frees the entire getifaddrs list in a single free(head).
+struct interface {
+    struct ifaddrs item;
+    char name[IFNAMSIZ];
+    union ip { struct sockaddr_in v4; struct sockaddr_in6 v6; } addr, mask;
+};
+
+static int fill_interface(struct interface *out, const struct address *a) {
+    const struct ifaddrmsg *ifa = NLMSG_DATA(&a->msg);
+    int family = ifa->ifa_family;
+    if (family != AF_INET && family != AF_INET6) return 0;
+    unsigned bytes = family == AF_INET ? sizeof(struct in_addr) : sizeof(struct in6_addr);
+    const void *ip = NULL;
+    int remaining = IFA_PAYLOAD(&a->msg);
+    for (struct rtattr *r = IFA_RTA(ifa); RTA_OK(r, remaining); r = RTA_NEXT(r, remaining)) {
+        if (RTA_PAYLOAD(r) != bytes) continue;
+        if (r->rta_type == IFA_ADDRESS) ip = RTA_DATA(r);
+        if (r->rta_type == IFA_LOCAL) { ip = RTA_DATA(r); break; }
+    }
+    if (!ip) return 0;
+
+    memcpy(out->name, a->name, IFNAMSIZ);
+    out->item.ifa_name = out->name;
+    out->item.ifa_flags = a->link.ifi_flags;
+    out->item.ifa_addr = (struct sockaddr *)&out->addr;
+    out->item.ifa_netmask = (struct sockaddr *)&out->mask;
+    out->item.ifa_addr->sa_family = out->item.ifa_netmask->sa_family = family;
+    unsigned char *mask;
+    if (family == AF_INET) {
+        memcpy(&out->addr.v4.sin_addr, ip, bytes);
+        mask = (unsigned char *)&out->mask.v4.sin_addr;
+    } else {
+        memcpy(&out->addr.v6.sin6_addr, ip, bytes);
+        if (IN6_IS_ADDR_LINKLOCAL(&out->addr.v6.sin6_addr))
+            out->addr.v6.sin6_scope_id = ifa->ifa_index;
+        mask = out->mask.v6.sin6_addr.s6_addr;
+    }
+    for (unsigned bit = 0; bit < ifa->ifa_prefixlen && bit < bytes * 8; ++bit)
+        mask[bit / 8] |= 0x80u >> (bit % 8);
+    return 1;
+}
+
+int getifaddrs(struct ifaddrs **result) {
+    int (*original)(struct ifaddrs **) = dlsym(RTLD_NEXT, "getifaddrs");
+    if (!original) { errno = ENOSYS; return -1; }
+    int status = original(result);
+    if (!status || errno != EACCES || !getenv("SPATIAL_WINE_NETWORK")) return status;
+
+    struct address *head = NULL;
+    if (snapshot(&head)) { release(head); return -1; }
+    size_t count = 0;
+    for (struct address *a = head; a; a = a->next) ++count;
+    struct interface *entries = calloc(count, sizeof(*entries));
+    if (!entries && count) { release(head); return -1; }
+    size_t used = 0;
+    for (struct address *a = head; a; a = a->next) {
+        if (!fill_interface(&entries[used], a)) continue;
+        if (used) entries[used - 1].item.ifa_next = &entries[used].item;
+        ++used;
+    }
+    release(head);
+    if (!used) free(entries);
+    *result = used ? &entries[0].item : NULL;
+    return 0;
+}
+
+struct monitor { int peer, watch, links; struct address *addresses; };
 
 static void dispose(struct monitor *m) {
     close(m->peer);
@@ -156,11 +224,13 @@ static int refresh(struct monitor *m) {
     int fd = m->peer, result = 0;
     for (struct address *a = old; a && !result; a = a->next) {
         if (!contains(fresh, a, 0)) result = emit(fd, &a->msg, RTM_DELADDR, 0);
-        if (!result && !contains(fresh, a, 1)) result = link_event(fd, a, RTM_DELLINK, 0);
+        if (m->links && !result && !contains(fresh, a, 1)) result = link_event(fd, a, RTM_DELLINK, 0);
+    }
+    for (struct address *a = fresh; a && !result; a = a->next) {
+        if (m->links || !contains(old, a, 0)) result = emit(fd, &a->msg, RTM_NEWADDR, 0);
+        if (m->links && !result) result = link_event(fd, a, RTM_NEWLINK, 0);
     }
     release(old);
-    for (struct address *a = fresh; a && !result; a = a->next)
-        result = emit(fd, &a->msg, RTM_NEWADDR, 0) || link_event(fd, a, RTM_NEWLINK, 0);
     return result;
 }
 
@@ -198,8 +268,10 @@ int bind(int fd, const struct sockaddr *addr, socklen_t size) {
     if (!result || errno != EACCES || size != sizeof(struct sockaddr_nl) ||
         addr->sa_family != AF_NETLINK) return result;
     const struct sockaddr_nl *nl = (const void *)addr;
-    const unsigned groups = RTMGRP_IPV4_IFADDR | RTMGRP_IPV6_IFADDR | RTMGRP_NOTIFY | RTMGRP_LINK;
-    if (nl->nl_groups != groups || nl->nl_pid) return result;
+    const unsigned addresses = RTMGRP_IPV4_IFADDR | RTMGRP_IPV6_IFADDR;
+    const unsigned groups = addresses | RTMGRP_NOTIFY | RTMGRP_LINK;
+    int wine = nl->nl_groups == addresses && getenv("SPATIAL_WINE_NETWORK");
+    if ((!wine && nl->nl_groups != groups) || nl->nl_pid) return result;
     int protocol;
     socklen_t len = sizeof(protocol);
     if (getsockopt(fd, SOL_SOCKET, SO_PROTOCOL, &protocol, &len) || protocol != NETLINK_ROUTE)
@@ -209,6 +281,7 @@ int bind(int fd, const struct sockaddr *addr, socklen_t size) {
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair)) { free(m); goto denied; }
     m->peer = pair[1];
+    m->links = !wine;
     m->watch = inotify_init1(IN_CLOEXEC);
     pthread_t worker;
     if (m->watch < 0 || inotify_add_watch(m->watch, "/run/spatialdesktop/network-change", IN_ATTRIB) < 0 ||

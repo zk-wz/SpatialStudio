@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "wine-270101",
+  "version": "270101",
+  "executor": "local-script-v1",
+  "operations": [
+    {"component": "wine-runtime", "action": "apply-and-verify-local-change"},
+    {"component": "wine-launcher", "action": "apply-and-verify-local-change"}
+  ],
+  "preserve": ["user-home", "user-configuration", "user-application-data", "unmanaged-packages"],
+  "networkAtRuntime": false,
+  "existingEnvironmentMigration": true
+}

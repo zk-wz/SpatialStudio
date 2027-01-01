@@ -42,6 +42,10 @@ D-Bus、音频及密钥助手使用常驻服务提交句柄：有效 Started 登
 
 旧会话结束后只清理自有端点和锁，保留 Host 的 `audio.pcm`。
 
+会话启动时如已有 Wine，或本次安装已完成受管入口步骤，提前提供[网络观察库](../../design/platform/GUEST-IDENTITY.md#普通应用网络接口发现)。ARM64 入口清除外部预加载配置后只接入这一份库。通过 `SPATIAL_WINE_NETWORK` 启用地址列表和仅地址的变化通知，适用于 wineboot、winedevice 和直接打开的程序。普通 Linux 客户端继续按原请求加载。
+
+ARM64 Wine 在首次准备、切换运行库和重新初始化时，使用独立注册表值登记运行库字体的实际路径，避免 DirectWrite 只在前缀字体目录查找文件。保留用户字体和已有注册表值。见[网易邮箱大师复验](../../../AppCenterServer/docs/validation/netease-mailmaster.md#添加邮箱窗口闪退)。
+
 Wine 全版本共用 APK 的 `guest-bin/spatial-wine`；普通供给与 Wine 归档完成自身安装和检查后都刷新同一受管入口，不通过音频归档打第二份启动器。新、旧前缀只在没有显式选择时提供 ALSA 默认值。ARM64 Wine 继承会话的 PipeWire 和 ALSA 配置，不再启动 x86 Linux 音频客户端。只有未升级的已发布运行库继续使用其原有的 amd64 客户端。
 
 Guest 的 `PULSE_SERVER` 与 PipeWire 的本地监听地址均为 `unix:/run/spatialdesktop/pulse/native`，保留 [libpulse 禁用自动拉起旧服务的契约](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/pulse/client-conf.c)，仅设置变量不能证明协议可用。旧会话退出后清理该套接字并保留同目录下的客户端状态。

@@ -56,10 +56,11 @@ def dependencies():
 
     @cache
     def resolve(name):
-        for base in (UNIX, GUEST, DEBIAN, DEBIAN / 'pulseaudio'):
+        # Arch's libpulse.so.0 resolves its matching libpulsecommon via this RUNPATH.
+        for base in (UNIX, GUEST, GUEST / 'pulseaudio', DEBIAN, DEBIAN / 'pulseaudio'):
             path = base / name
             if path.is_file():
-                if base in (UNIX, GUEST):
+                if base in (UNIX, GUEST, GUEST / 'pulseaudio'):
                     return path
                 return Path(shutil.copyfile(path, private / name))
         raise FileNotFoundError(f'Unresolved guest library: {name}')

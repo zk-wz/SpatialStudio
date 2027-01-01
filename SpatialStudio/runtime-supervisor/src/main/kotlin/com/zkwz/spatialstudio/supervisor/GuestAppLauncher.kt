@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+private const val WINE_LAUNCHER = "/usr/local/bin/spatial-wine"
 
 /**
  * Guest application launcher: starts Wayland clients inside the SRT session.
@@ -54,6 +55,7 @@ class GuestAppLauncher(
 ) {
 
     private val packageServiceMutex = Mutex()
+    private val wineMutex = Mutex()
     private val audioSidecarMutex = Mutex()
     private var audioSession: String? = null
     @Volatile private var audioComponent: GuestAudioComponent? = null
@@ -139,11 +141,26 @@ class GuestAppLauncher(
     suspend fun launchAppResult(argv: List<String>, extraEnv: Map<String, String> = emptyMap(), applicationName: GuestApplicationName? = null,
         reinitializeWine: Boolean = false): LaunchOutcome {
         if (argv.isEmpty()) return LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "empty argv")
-        return rememberName(applicationName, launchUserApplication(
+        suspend fun launch() = rememberName(applicationName, launchUserApplication(
             argv = argv,
             extraEnv = extraEnv,
             reinitializeWine = reinitializeWine,
         ))
+        return if (argv.first() == WINE_LAUNCHER) wineMutex.withLock { launch() } else launch()
+    }
+
+    /** Keep new Windows launches out of the gap between stopping the old server and migrating prefixes. */
+    suspend fun switchWineRuntime(commit: () -> Unit) = wineMutex.withLock {
+        suspend fun runStep(option: String) {
+            val result = supervisor.launchCommand(listOf(WINE_LAUNCHER, option), waylandEnv,
+                uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = Long.MAX_VALUE)
+            check(result is LaunchOutcome.Completed && result.exit.signal == null && result.exit.exitCode == 0) {
+                "Wine update failed at $option"
+            }
+        }
+        runStep("--stop-for-update")
+        commit()
+        runStep("--migrate-prefixes")
     }
 
     /** Fixed metadata worker: no windows, audio, codecs or credential-unlock dependency. */
@@ -293,20 +310,12 @@ class GuestAppLauncher(
                     }
                     val requested = GuestNetworkMonitor.LIBRARY in preloads
                     if (requested || (libraries == null && usesChromium(argv))) {
-                        try {
-                            val monitor = supervisor.networkMonitor.prepare()
-                            if (!requested) put("LD_PRELOAD", monitor)
-                        } catch (failure: Exception) {
-                            StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR,
-                                Events.GUEST_CMD_LAUNCH, result = "degraded",
-                                fields = mapOf("reason" to "network_monitor_unavailable",
-                                    "exceptionType" to failure.javaClass.simpleName))
-                        }
+                        supervisor.networkMonitor.prepare()?.let { if (!requested) put("LD_PRELOAD", it) }
                     }
                     audioComponent?.configureClient(this)
                     put("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS_ADDRESS)
                 }
-                if (argv.firstOrNull() == "/usr/local/bin/spatial-wine" && managedWineLauncher()) {
+                if (argv.firstOrNull() == WINE_LAUNCHER && managedWineLauncher()) {
                     val prepare = listOf(argv.first(), "--prepare-only") +
                         (if (reinitializeWine) listOf("--reinitialize") else emptyList()) + argv.drop(1)
                     val outcome = preserveLaunchOutcome {
