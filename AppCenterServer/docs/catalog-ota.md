@@ -64,7 +64,14 @@ python3 -B AppCenterServer/ota/prepare_catalog.py tmp/ota130/previous.json tmp/o
 | 位置 | 字段 |
 |---|---|
 | `apps[]` | `appId`、`desktopId`、`packageName`、`version`，以及名称、简介、描述、分类、翻译等应用中心展示字段。 |
+| `apps[].minimumWineVersion` | 依赖 Wine 的入口给出最低版本字符串，如 `270101`。与 `profile.prerequisites` 中的 Wine 项由同一条配方声明生成。其他入口省略此字段，查询参数仍只有 `workbenchVersion`。 |
 | `files[]` | `packageName`、`version`、`filename`、`size`、`sha256`，以及单文件 `url` 或有序 `parts`。相同软件包的套件入口共用一条归档记录。 |
 | `files[].parts[]` | `index`、`offset`、`fileName`、`size`、`sha256`、`urls`。 |
 
 应用展示来自 `apps/<应用>/app.json`。使用 `ota/prepare_catalog.py <manifest> <output> --catalog-version 1.3.0` 生成指定显示版本的目录。归档记录可复用 `bootstrap/` 中 GitCode 恢复清单的 `bundles`，只加入已经公开供给的发布字节及其摘要。OTA 元数据发布与应用包构建、下载后校验、执行策略各自沿用现有流程。 [下载归档规则](../../docs/guides/GITCODE.md#分卷与下载清单)
+
+## Wine 清单
+
+按[独立更新设计](../../docs/design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md#wine-独立更新)维护 Wine。使用 `python3 -B AppCenterServer/ota/prepare_wine.py tmp/wine-ota.json` 从当前 Wine 配方和已发布制品生成清单。该命令不下载、不制作补丁、不上传。清单包含 `selection.targetVersion` 和有序 `patches`，每个补丁含元数据、安装计划、进度、完整归档和各分卷的地址、长度及 SHA-256。发布前核对所选工作台的启动器、补丁执行器和支持的来源版本。
+
+部署时同步更新服务和 [Nginx 路由](../ota/nginx.conf.example)。分发域名提供 `GET /v1/wine/manifest.json?workbenchVersion=2.0.0-debug`。上传域名提供 `PUT /v1/wine/upload?workbenchVersion=2.0.0-debug`，仅在取得发布授权后使用原有密码头和 HTTPS 上传完整 JSON。两者均须明确指定工作台 versionName。服务原子替换 `wine/<versionName>.json`，只读写精确版本。无清单时返回 404。成功上传返回目标 Wine 版本，分发与上传都以 `X-OTA-Wine-Target` 标明工作台版本。按相同查询串回读并核对目标和完整清单。两个接口均不改变应用中心目录和已发布旧客户端。

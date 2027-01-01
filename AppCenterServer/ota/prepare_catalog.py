@@ -62,6 +62,9 @@ def directory_apps(entries, apps_root, selection=DEFAULT_SELECTION):
         row["launch"] = launch
         row["profile"] = {k: v for k, v in profile.items() if k != "iconResource"}
         row["profile"].update(version=version, extraPackages=entry.get("extraPackages", app.get("installExtraPackages", [])))
+        for requirement in profile.get("prerequisites", []):
+            if requirement["capability"] == "wine":
+                row["minimumWineVersion"] = requirement["minVersion"]
         rows.append(row)
     order = {key: i for i, key in enumerate(client["recommendationOrder"])}
     return sorted(rows, key=lambda row: order.get(row["desktopId"], len(order)))

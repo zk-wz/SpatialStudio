@@ -1,4 +1,4 @@
-"""WSGI application for SpatialStudio store catalogs by workbench version."""
+"""WSGI application for SpatialStudio store catalogs and Wine manifests by workbench version."""
 
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +20,8 @@ from threading import Lock
 BASE = "/v1/store/"
 PUBLIC_CATALOG = BASE + "catalog.json"
 UPLOAD = BASE + "upload"
+PUBLIC_WINE = "/v1/wine/manifest.json"
+UPLOAD_WINE = "/v1/wine/upload"
 JSON_TYPE = "application/json; charset=utf-8"
 
 
@@ -139,17 +141,21 @@ class Store:
             if key is not None:
                 self.versions.mkdir(exist_ok=True)
                 path = self.versions / f"{target_name(key)}.json"
-            temporary = NamedTemporaryFile(dir=path.parent, prefix=".catalog-", delete=False)
-            staged = Path(temporary.name)
-            try:
-                with temporary:
-                    temporary.write(snapshot.catalog)
-                    temporary.flush()
-                    os.fsync(temporary.fileno())
-                staged.replace(path)
-                self.snapshots[key] = snapshot
-            finally:
-                staged.unlink(missing_ok=True)
+            replace_snapshot(path, snapshot.catalog)
+            self.snapshots[key] = snapshot
+
+
+def replace_snapshot(path, body):
+    temporary = NamedTemporaryFile(dir=path.parent, prefix=".ota-", delete=False)
+    staged = Path(temporary.name)
+    try:
+        with temporary:
+            temporary.write(body)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def send(start_response, status, body, headers=()):
@@ -169,6 +175,25 @@ def append_access(path, row):
             writer.writerow(row)
     except (OSError, csv.Error, UnicodeError):
         logging.exception("Could not append OTA catalog access")
+
+
+def wine_manifest(body):
+    document = json.loads(body)
+    selection = document["selection"]
+    patches = document["patches"]
+    target = selection["targetVersion"]
+    if selection["capability"] != "wine" or not patches or patches[-1]["metadata"]["version"] != target:
+        raise CatalogFormatError("请提供所选 Wine 版本的完整清单。")
+    for patch in patches:
+        artifact = patch["artifact"]
+        require_digest(artifact)
+        if not artifact["parts"]:
+            raise CatalogFormatError("Wine 归档缺少分卷。")
+        for part in artifact["parts"]:
+            require_digest(part)
+            if not part["urls"]:
+                raise CatalogFormatError("Wine 分卷缺少下载地址。")
+    return target
 
 
 def create_application(state_directory=None, password_file=None):
@@ -199,20 +224,33 @@ def create_application(state_directory=None, password_file=None):
                     logging.exception("Could not queue OTA catalog access")
             return response
 
-        uploading = method == "PUT" and path == UPLOAD
+        wine = path in (PUBLIC_WINE, UPLOAD_WINE)
+        uploading = method == "PUT" and path in (UPLOAD, UPLOAD_WINE)
         if uploading:
             if not compare_digest(environ.get("HTTP_X_OTA_PASSWORD", "").encode("latin-1"), password):
                 return send(start_response, HTTPStatus.FORBIDDEN, json_bytes({"error": "invalid_upload_password"}))
-        elif method != "GET" or path != PUBLIC_CATALOG:
+        elif method != "GET" or path not in (PUBLIC_CATALOG, PUBLIC_WINE):
             return respond(HTTPStatus.NOT_FOUND, json_bytes({"error": "not_found"}))
 
         try:
             key = request_version(query)
+            if wine and key is None:
+                raise ValueError("Wine requires an explicit workbench version")
         except ValueError:
             return respond(HTTPStatus.BAD_REQUEST, json_bytes({"error": "invalid_workbench_version"}))
 
+        version = query.partition("=")[2] or "default"
+        if wine:
+            # The launcher and executor belong to this exact APK variant.
+            manifest = directory / "wine" / f"{version}.json"
+            wine_headers = [("X-OTA-Wine-Target", version)]
+            if not uploading:
+                try:
+                    return respond(HTTPStatus.OK, manifest.read_bytes(), wine_headers)
+                except FileNotFoundError:
+                    return respond(HTTPStatus.NOT_FOUND, json_bytes({"error": "wine_unpublished"}), wine_headers)
+
         if not uploading:
-            version = query.partition("=")[2] or "default"
             selected, snapshot = store.select(key)
             if snapshot is None:
                 return respond(HTTPStatus.NOT_FOUND, json_bytes({"error": "catalog_unpublished"}))
@@ -232,6 +270,16 @@ def create_application(state_directory=None, password_file=None):
                 raise ValueError
         except (OSError, ValueError):
             return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": "请上传完整的目录文件。"}))
+        if wine:
+            try:
+                target = wine_manifest(body)
+                manifest.parent.mkdir(exist_ok=True)
+                replace_snapshot(manifest, body)
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
+                return respond(HTTPStatus.BAD_REQUEST, json_bytes({"error": "invalid_wine_manifest"}))
+            except OSError:
+                return respond(HTTPStatus.INTERNAL_SERVER_ERROR, json_bytes({"error": "wine_save_failed"}))
+            return respond(HTTPStatus.OK, json_bytes({"targetVersion": target}), wine_headers)
         try:
             snapshot = Snapshot.from_upload(body)
         except CatalogFormatError as error:

@@ -29,10 +29,11 @@ def development_artifact(directory, origin):
     return validate(artifact, verify_patch=True)
 
 
-def compile_wine_manifest(root, *, debug_assets=None, origin=None):
+def wine_manifest(root, *, debug_assets=None, origin=None):
     root = Path(root)
     selection = json.loads((root / 'versions/wine-patches.json').read_text())
     if debug_assets is not None:
+        selection['localWine'] = True
         identity = selection['developmentPatch']
         version = patch_version(identity)
         selection.update(targetVersion=version, selectedPatches=[identity],
@@ -72,7 +73,13 @@ def compile_wine_manifest(root, *, debug_assets=None, origin=None):
                 current = meta['version']
         if current != selection['targetVersion']:
             raise ValueError('Wine target is unreachable')
+    return dict(schemaVersion=1, selection=selection, patches=rows)
+
+
+def compile_wine_manifest(root, *, debug_assets=None, origin=None):
     from prepare import write
+    document = wine_manifest(root, debug_assets=debug_assets, origin=origin)
+    rows = document['patches']
     output = (debug_assets if debug_assets is not None else root / 'SpatialStudio/app/environment-patch-asset') / 'wine-patches'
-    write(output / 'downloads.json', dict(schemaVersion=1, selection=selection, patches=rows))
+    write(output / 'downloads.json', document)
     write(output / 'progress-plan.json', dict(schemaVersion=1, patches=[dict(id=r['metadata']['id'], steps=r['progress']['steps']) for r in rows]))

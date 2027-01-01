@@ -12,6 +12,10 @@ server {
     proxy_cache off;
     gzip off;
 
+    location = /v1/wine/manifest.json {
+        proxy_pass http://spatialstudio_ota;
+    }
+
     location = /v1/store/catalog.json {
         proxy_set_header X-Real-IP $proxy_protocol_addr;
         proxy_pass http://spatialstudio_ota;
@@ -30,6 +34,10 @@ server {
     ssl_certificate_key /opt/spatialstudio-ota/.secrets/tls/shop.example.com.key;
 
     proxy_cache off;
+
+    location = /v1/wine/upload {
+        proxy_pass http://spatialstudio_ota;
+    }
 
     location = /v1/store/upload {
         proxy_pass http://spatialstudio_ota;
