@@ -2,7 +2,7 @@
 
 [维护事项](README.md) · [清单格式](../progress/todo-format.md)
 
-> 更新：2026-11-15
+> 更新：2027-01-01
 > 专题状态：进行中
 
 先区分窗口自身的大小、归属和手势问题，还是模式切换时内容与空间环境的恢复问题。窗口命名、首窗尺寸上限与整体界面三档缩放使用公共约定，不按应用单独修补。应用级编组、任务架和附件关系见[桌面管理](desktop.md)，遮挡羽化、帧时间与历史对照见[渲染优化](rendering.md)。
@@ -89,8 +89,8 @@
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-037
-  - 验收：确认销毁旧窗后切换；模型直接显示应用，导航/拖缩正确，原生鼠标落点、命中平面与点击所属主体一致，柄旁最小化/关闭及常驻恢复列表可用；遮挡按整组面积透明/低优先级前方遮挡者局部羽化处理，主体持久排序，正文与全部附件共享遮罩，窗口及Augment复用关系注册并排除父子同组；保留Shared默认及单会话，行为由用户手测。 独立环境Demo先确认虚拟环境、系统渐进沉浸及退出恢复可行性。
-  - 进展：2026-11-05｜用户将最远距离调整为15m，统一修改拖动/手势/惯性/恢复及尺寸补偿共用上限，保留默认1.75m、最小.45m及切向惯性；本轮静态交付与手测边界见[15米修订](../evidence/pointer/resize.md#full-stage最远距离调整为15米静态修订)。此前两轮授权单窗动态确认：旧版保留9个End均启动、6个随后因硬边界全速清零，且存在释放后重组/布局长帧。现触界只去越界法向速度、保留切向衰减并隔离指针状态读取，用户拖动条样式保持；28项定向JVM及Debug/模块检查、保留数据安装通过，用户连续十几次复验均有效后停止。后版保留8个End，7个释放帧约6.7～7.1ms，另1个70ms；未实际触界及环形覆盖早段保持限制，多窗/长稳及Shared全链路仍待验。应用级窗口/组逻辑与Stage呈现分离的重构沿[P6-100～P6-105](desktop.md)管理，本项继续负责销毁式模式切换与内容组件。
+  - 验收：切换空间保留应用窗口，退出沉浸时只载入选中窗口，随后可在共享空间通过「窗口」逐个带回仍留在沉浸后台的窗口及其附属对话框。模型直接显示应用，导航/拖缩正确，原生鼠标落点、命中平面与点击所属主体一致，柄旁最小化/关闭及常驻恢复列表可用；遮挡按整组面积透明/低优先级前方遮挡者局部羽化处理，主体持久排序，正文与全部附件共享遮罩，窗口及Augment复用关系注册并排除父子同组；保留Shared默认及单会话，行为由用户手测。 独立环境Demo先确认虚拟环境、系统渐进沉浸及退出恢复可行性。
+  - 进展：2027-01-01｜[从窗口管理载入沉浸后台窗口](../plans/desktop/management/handoff.md#从共享窗口管理载入沉浸后台窗口)已完成 Debug 构建、模块检查及保留数据安装，空选退出后列表和按窗显示待用户手测。2026-11-05 用户将最远距离调整为15m，统一修改拖动/手势/惯性/恢复及尺寸补偿共用上限，保留默认1.75m、最小.45m及切向惯性；本轮静态交付与手测边界见[15米修订](../evidence/pointer/resize.md#full-stage最远距离调整为15米静态修订)。此前两轮授权单窗动态确认：旧版保留9个End均启动、6个随后因硬边界全速清零，且存在释放后重组/布局长帧。现触界只去越界法向速度、保留切向衰减并隔离指针状态读取，用户拖动条样式保持；28项定向JVM及Debug/模块检查、保留数据安装通过，用户连续十几次复验均有效后停止。后版保留8个End，7个释放帧约6.7～7.1ms，另1个70ms；未实际触界及环形覆盖早段保持限制，多窗/长稳及Shared全链路仍待验。应用级窗口/组逻辑与Stage呈现分离的重构沿[P6-100～P6-105](desktop.md)管理，本项继续负责空间切换与内容组件。
   - 证据：[鼠标动态修复](../evidence/pointer/mouse.md#full-stage鼠标边界惯性与松手长帧动态修复)；[渲染优化专项TODO](rendering.md)；[鼠标底柄依据](../research/input/full-stage-mouse-native-motion.md)；[持续透明与路径恢复](../evidence/scene/comparison.md#full-stage持续透明与呈现路径恢复)；[面板透明静态修订](../evidence/desktop/workspaces-2.md#full-stage首页与控制面板透明静态修订)；[动画帧管线与路线评估](../research/graphics/frames/README.md)；[默认位置与尺寸](../research/workspace/full-stage-initial-placement.md)；[原生距离尺寸曲线](../research/workspace/full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)；[系统底柄轨迹与惯性](../research/input/full-stage-native-motion.md)；[组件与手测清单](../research/workspace/immersive-workspace.md)；[拖动与缩放修订](../evidence/pointer/resize-2.md#full-stage拖动随动与缩放透明修订)；[遮挡固件静态依据](../research/graphics/full-stage-native-occlusion.md)；[球面与投影修订](../research/workspace/full-stage-orbit-projection.md)；[整组优先级与手势增益](../research/workspace/full-stage-family-priority.md)；[轮廓、急停及Host适配](../research/graphics/full-stage-contour-feather.md)；[8米、随帧及Host材质](../research/graphics/full-stage-eight-frame-host.md)；[优先输入与Host图层](../research/input/full-stage-priority-input-host.md)；[原生命中平面](../research/input/full-stage-native-hit-plane.md)；[羽化过渡与角标显示](../research/graphics/full-stage-feather-transitions.md)；[原生导航对照](../research/workspace/full-stage-native-tabbar.md)；[离屏配色与动画提交](../research/graphics/full-stage-raster-colors-animation.md)；[控件与被动输入覆盖](../research/input/controls/README.md)；[虚拟环境与沉浸度Demo](../research/environment/full-stage-environment-demo.md)；[固件系统环境提取与Stage验证](../research/environment/system-scenes/README.md)；[切换清理线程崩溃](../evidence/scene/comparison.md#full-stage切换清理线程导致闪退静态修订)；[持续使用原生崩溃](../evidence/scene/comparison.md#full-stage持续使用后原生绘制崩溃静态修订)；[系统玻璃调查](../research/graphics/full-stage-system-glass.md)；[轻透材质交付](../evidence/scene/visibility.md#full面板轻透材质静态交付)；[统一样式增强交付](../evidence/scene/visibility.md#full统一面板样式增强静态交付)；[重复拖动惯性](../evidence/pointer/mouse.md#full-stage鼠标重复拖动惯性静态修订)；[原生释放边界](../evidence/pointer/mouse.md#full-stage鼠标原生释放边界静态修订)
 
 - [ ] `P6-040` Full常驻面板的官方沉浸场景选择与缓存恢复

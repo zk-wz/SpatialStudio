@@ -7,7 +7,7 @@ import com.zkwz.spatialstudio.windowhost.WindowRecord
 import com.zkwz.spatialstudio.windowhost.WindowState
 import com.zkwz.spatialstudio.windowhost.displayLabel
 
-/** Presentation of existing containers only; does not assert Surface readiness or placement support. */
+/** A live window can be parked without a Shared container or a ready Surface. */
 internal data class RunningWindowItem(
     val windowId: WindowId,
     val name: String,
@@ -39,7 +39,7 @@ internal fun runningWindowItems(
         }
         val state = when (record.state) {
             WindowState.OPENING -> "正在打开"
-            WindowState.OPEN -> "已打开"
+            WindowState.OPEN -> if (record.parkedInFull) "沉浸后台" else "已打开"
             WindowState.CLOSING -> "正在关闭"
             WindowState.CLOSED -> "已关闭"
         }

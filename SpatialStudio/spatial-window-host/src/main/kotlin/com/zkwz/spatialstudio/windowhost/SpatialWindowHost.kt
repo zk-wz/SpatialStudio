@@ -313,9 +313,9 @@ class SpatialWindowHost(
         detachedShared.clear()
     }
 
-    internal fun recreateSharedEndpoints(): Boolean {
+    internal fun recreateSharedEndpoints(records: Collection<WindowRecord> = registry.windows.value.values): Boolean {
         var restored = true
-        for (record in registry.windows.value.values) {
+        for (record in records) {
             if (record.parkedInFull) {
                 if (record.contentSource == WindowContentSource.LINUX) surfaceSink()?.onVisibility(record.windowId, 0)
                 continue
@@ -333,7 +333,7 @@ class SpatialWindowHost(
     }
 
     private fun restoreSharedEndpoint(id: WindowId): Boolean {
-        val opened = restoreWindow(id)
+        val opened = requestSharedWindow(id)
         if (!opened) recoveryNotLaunched.add(id)
         return opened
     }
@@ -1395,9 +1395,18 @@ class SpatialWindowHost(
         return requested
     }
 
-    /** Reuses the existing tag to request Shared Space foreground display; true means request sent. */
+    /** Bring a parked window into Shared once. Subsequent requests reuse its Shared tag. */
     fun restoreWindow(windowId: WindowId): Boolean {
-        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) return workspace.presenter?.restore(windowId) == true
+        val space = workspace.state.value
+        if (space.mode == WorkspaceMode.IMMERSIVE) return workspace.presenter?.restore(windowId) == true
+        if (!space.switching && registry.windows.value[windowId]?.parkedInFull == true) {
+            val family = registry.prepareParkedFamily(windowId)
+            return family.isNotEmpty() && recreateSharedEndpoints(family)
+        }
+        return requestSharedWindow(windowId)
+    }
+
+    private fun requestSharedWindow(windowId: WindowId): Boolean {
         var record = registry.windows.value[windowId]
         if (record == null) {
             StructuredLog.event(

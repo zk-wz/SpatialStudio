@@ -72,6 +72,7 @@
     <string name="status_host_media">Built-in media</string>
     <string name="status_opening">Opening</string>
     <string name="status_opened">Open</string>
+    <string name="status_parked_in_full">In immersive space</string>
     <string name="status_closing">Closing</string>
     <string name="status_closed">Closed</string>
     <string name="status_terminal">Terminal</string>

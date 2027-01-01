@@ -118,6 +118,7 @@ private val statusResources = mapOf(
     "截图贴图" to R.string.status_screenshot_pin,
     "正在打开" to R.string.status_opening,
     "已打开" to R.string.status_opened,
+    "沉浸后台" to R.string.status_parked_in_full,
     "正在关闭" to R.string.status_closing,
     "已关闭" to R.string.status_closed,
     "终端" to R.string.status_terminal,

@@ -72,6 +72,7 @@
     <string name="status_host_media">内置媒体</string>
     <string name="status_opening">正在打开</string>
     <string name="status_opened">已打开</string>
+    <string name="status_parked_in_full">沉浸后台</string>
     <string name="status_closing">正在关闭</string>
     <string name="status_closed">已关闭</string>
     <string name="status_terminal">终端</string>

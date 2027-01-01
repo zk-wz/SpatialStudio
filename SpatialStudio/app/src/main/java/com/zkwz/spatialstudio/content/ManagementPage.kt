@@ -35,6 +35,7 @@ import com.zkwz.spatialstudio.storage.permissionActivityResults
 import com.zkwz.spatialstudio.settings.DisplayLanguage
 import com.zkwz.spatialstudio.windowhost.WindowRecord
 import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarHost
+import com.zkwz.spatialstudio.windowhost.sharedCapable
 import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -103,7 +104,7 @@ internal fun managementWindows(graph: AppGraph): List<WindowRecord> {
     val records by remember(source) {
         source.distinctUntilChanged { before, after -> sameManagementWindows(before.values, after.values) }
     }.collectAsStateWithLifecycle(initialValue = source.value)
-    return remember(records) { records.values.filterNot { it.parkedInFull } }
+    return remember(records) { records.values.filter { it.sharedCapable } }
 }
 
 @Composable

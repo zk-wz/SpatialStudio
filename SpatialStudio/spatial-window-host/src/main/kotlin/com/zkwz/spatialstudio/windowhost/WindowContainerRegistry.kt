@@ -74,7 +74,7 @@ data class WindowRecord(
     val surfaceAttachFailed: Boolean = false,
 )
 
-internal val WindowRecord.sharedCapable get() = !onboardingOwned && when (contentSource) {
+val WindowRecord.sharedCapable get() = !onboardingOwned && when (contentSource) {
     WindowContentSource.LINUX, WindowContentSource.HOST_MEDIA, WindowContentSource.HOST_IMAGE,
     WindowContentSource.HOST_FILES, WindowContentSource.HOST_TRANSLATION -> true
     else -> false
@@ -111,7 +111,7 @@ class WindowContainerRegistry {
     private fun WindowRecord.nextPresentation(): WindowRecord {
         val next = generation + 1
         return copy(generation = next, state = if (recovering) WindowState.OPEN else state,
-            recovering = false, contentReady = false, surfaceAttachFailed = false,
+            parkedInFull = false, recovering = false, contentReady = false, surfaceAttachFailed = false,
             tag = tag.substringBefore("/generation-") + "/generation-$next")
     }
 
@@ -133,6 +133,18 @@ class WindowContainerRegistry {
                 else -> record
             }
         } }
+    }
+
+    /** A later Show request transfers only the parked members of the current owner/dialog tree. */
+    internal fun prepareParkedFamily(windowId: WindowId): List<WindowRecord> {
+        while (true) {
+            val current = _windows.value
+            val family = sharedWindowFamilies(current).values.firstOrNull { windowId in it } ?: return emptyList()
+            val moved = family.mapNotNull { id ->
+                current.getValue(id).takeIf { it.parkedInFull }?.nextPresentation()
+            }
+            if (_windows.compareAndSet(current, current + moved.associateBy { it.windowId })) return moved
+        }
     }
 
     internal fun resumeFullWindows() {

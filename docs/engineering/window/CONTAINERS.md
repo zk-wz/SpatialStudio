@@ -46,7 +46,9 @@ Debug 默认 PixelCopy 仍抓 Linux Surface，capture-window-ui 显式抓 Androi
 
 Linux 原生最小化由 SpatialWindowHost.minimizeLinuxWindow 按稳定 WindowId/显示版本转接到独占任务根 Activity 的 moveTaskToBack(false)；Shared Space 不能调用要求 Stage 的 SDK minimizeWindowContainer。仅系统实际生命周期/容器回调更新焦点与可见性，不缩小 Guest 尺寸、不关闭 Guest；恢复复用原 tag 并允许 Surface 重建，失败保留文档。
 
-显示既有窗口保留 WindowId/tag/generation/guest peer；Linux 重发当前尺寸、父关系和代次，媒体保留原始打开参数。打开参数仅在 Host 私有内存中复制，窗口关闭同步释放，不输出媒体路径。Boolean 返回仅表示请求已发送，不证明焦点、位置或头显可见；关闭中/不存在窗口拒绝，失败恢复仍遵守显式 generation 重试。
+首次显示留在沉浸后台的窗口时，宿主按[窗口交接](../../design/desktop/shell/presentation.md#shared-与-full-的窗口交接)的父子关系找到所属主窗和附属对话框。注册表一次更新其中仍留在后台的记录，保留 WindowId、guest peer 和 presentationRevision，推进 generation 并换用对应的 tag。随后按主窗、子窗顺序复用退出时的尺寸切换、媒体播放交接和原生容器恢复，其他窗口保持原状。
+
+召回已在共享空间的窗口保留 WindowId/tag/generation/guest peer。Linux 重发当前尺寸、父关系和代次，媒体保留原始打开参数。打开参数仅在 Host 私有内存中复制，窗口关闭同步释放，不输出媒体路径。Boolean 返回仅表示请求已发送，不证明焦点、位置或头显可见。关闭中或不存在的窗口拒绝显示，失败恢复仍遵守显式 generation 重试。
 
 Linux 容器 Bundle 同时携带 presentationRevision 与 generation；Activity 的 Surface、输入、销毁及恢复回调均核对二者。显示迁移退役先移除旧端点所有权再按精确 tag 关闭 PICO 容器，不调用 registry.onClosed、不请求 Guest close、不启动容器恢复；新的显示版本使用不同 tag，拒绝旧 Activity 的迟到回调。SDK 退役失败保留精确 tag 并报告错误，真实 Guest close 再清理。
 

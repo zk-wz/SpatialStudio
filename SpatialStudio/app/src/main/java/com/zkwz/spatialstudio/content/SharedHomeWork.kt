@@ -56,7 +56,7 @@ internal class HomeWorkCatalog(private val store: StoreCatalogSnapshot, recommen
         val items = buildList<HomeWorkItem>(windows.size + history.items.size) {
             val represented = HashSet<String>()
             for (record in windows.asReversed()) {
-                if (record.state != WindowState.OPEN) continue
+                if (record.parkedInFull || record.state != WindowState.OPEN) continue
                 val app = when (record.contentSource) {
                     WindowContentSource.HOST_FILES -> builtin(BackendPolicy.HOST_FILES)
                     WindowContentSource.HOST_TRANSLATION -> builtin(BackendPolicy.HOST_TRANSLATION)
