@@ -15,7 +15,7 @@ Default to static analysis, patch maintenance, necessary compilation and packagi
 ./scripts/sync-submodules.sh
 ```
 
-The script initializes Smithay, checks out the pinned commit and applies `patches/smithay/` patches 0001-0006 through `scripts/lib/apply-patch.sh`. Keep the changes in the submodule worktree. Never commit them inside the submodule.
+The script initializes Smithay, checks out the pinned commit and applies `patches/smithay/` patches 0001-0007 through `scripts/lib/apply-patch.sh`. Keep the changes in the submodule worktree. Never commit them inside the submodule.
 
 - `native/Cargo.toml` uses `smithay/` as a `[patch.crates-io]` path dependency. The compositor cannot build without the checkout.
 - `build/` is an ignored cache for native build intermediates. `scripts/prepare-usvg-linux.sh` unpacks the pinned crates.io archive into `build/usvg-0.51.0` and applies hash-pinned patches. Gradle native builds and full builds prepare it first. Run the script before direct Cargo checks as well. Keep changes only in `patches/usvg/`, never in the Cargo registry cache. See the manifest for provenance, license and hashes.
@@ -58,7 +58,7 @@ Never use `sed` in `build-in-wsl.sh` or another script to edit Mesa source. Neve
 
 ## Current pins and evidence
 
-- Smithay v0.7.0, commit `96e0fa26`, MIT, patches 0001-0005. Patch 0002 retains the committed caret rectangle and editor generation for Android system IME anchoring. Reset the relevant state on enable, disable, leave and destroy. Never transmit or log document text.
+- Smithay v0.7.0, commit `96e0fa26`, MIT, patches 0001-0007. Patch 0002 retains the committed caret rectangle and editor generation for Android system IME anchoring. Reset the relevant state on enable, disable, leave and destroy. Never transmit or log document text.
 - Smithay 0004 adds explicit pixel stride to GLES memory texture updates, preserving format conversion, texture fences and GL state restoration. Patch 0005 handles the first upload of aligned padded buffers while retaining size, fourcc and fence semantics. Avoiding repeated row packing for L1 does not make it zero-copy. These are not Mesa changes and do not warrant a guest GPU revision bump.
 - Mesa 26.3.3 retains 0001 KGSL Wayland WSI, 0002 fd-less Wayland Kopper, 0003 finite millisecond timeout clamping, 0004 fd-less surfaceless Kopper, 0005 deferred depth/stencil clear synchronization, 0006 A840 GPU blit clears and 0007 A8xx GMEM resolve mode initialization. Patch 0008 imports compositor-allocated images into the existing WSI. Generate both ends from the [same protocol](../native/crates/wayland-core/spatial-image-allocator-v1.xml). Share the actual pitch with swapchain aliases and preserve native allocation on older compositors.
 - Upstream 26.3.0 already included KGSL zero-timeout polling, absolute deadline handling and present semaphore recycling per swapchain image. Do not layer the old algorithms onto the new implementation. Keep live series consecutive from 0001 and preserve original numbering in release provenance.

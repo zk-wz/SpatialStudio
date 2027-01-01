@@ -263,6 +263,11 @@
           "file": "upstream/patches/smithay/0006-gles-visible-rows.patch",
           "sha256": "6948d81a0f283651125f0914b4dfe0e272ff877a693c5f610c59db7e121765b3",
           "note": "Clamp filtered GLES sampling at the last visible texel of vertically padded shared images"
+        },
+        {
+          "file": "upstream/patches/smithay/0007-gles-shm-format-reuse.patch",
+          "sha256": "6e98a538a1c286db67596d877553570cbfeb291d0a31e72ac1944b8f50828682",
+          "note": "Preserve shared-memory alpha across GLES format changes and exclude viewport padding from filtered edges"
         }
       ]
     },

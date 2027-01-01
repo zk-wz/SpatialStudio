@@ -11,7 +11,7 @@ uniform samplerExternalOES tex;
 uniform sampler2D tex;
 #endif
 uniform float alpha;
-uniform float max_v;
+uniform vec2 max_uv;
 uniform vec4 content_rect;
 uniform float corner_radius;
 uniform float target_height;
@@ -66,7 +66,7 @@ vec2 projectMask(vec3 a,vec3 b,vec3 c,vec3 p) {
 float insideMask(vec2 uv) {return float(uv.x>=0.0 && uv.y>=0.0 && uv.x<=1.0 && uv.y<=1.0);}
 
 void main() {
-    vec4 color = texture2D(tex, vec2(v_coords.x, min(v_coords.y, max_v)));
+    vec4 color = texture2D(tex, min(v_coords, max_uv));
 #if defined(NO_ALPHA)
     color.a = 1.0;
 #endif

@@ -24,6 +24,7 @@
 - `upstream/patches/smithay/0004-gles-strided-memory-update.patch`: strided texture refresh with synchronization and format conversion preserved.
 - `upstream/patches/smithay/0005-gles-strided-memory-import.patch`: handle padded rows on the initial upload.
 - `upstream/patches/smithay/0006-gles-visible-rows.patch`: clamp filtered GLES reads above shared image tail padding, including custom texture shaders.
+- `upstream/patches/smithay/0007-gles-shm-format-reuse.patch`: preserve shared-memory alpha across format changes and limit filtered reads to visible columns and rows.
 
 ## Crate invariants
 
