@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.content
 import android.view.KeyEvent
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -15,12 +16,13 @@ import com.zkwz.spatialstudio.windowhost.keyboardShortcutFromEvent
 import com.zkwz.spatialstudio.windowhost.keyboardShortcutLabel
 
 @Composable
-internal fun ShortcutRecorderDialog(graph: AppGraph, title: String, conflict: (KeyboardShortcut) -> Boolean,
+internal fun ShortcutRecorderDialog(graph: AppGraph, title: String, current: KeyboardShortcut?,
     onApply: (KeyboardShortcut) -> Unit, onDismiss: () -> Unit) {
     var candidate by remember(title) { mutableStateOf<KeyboardShortcut?>(null) }
     val focus = remember { FocusRequester() }
-    val settings by graph.settings.snapshot.collectAsState()
-    val rejected = candidate?.let(conflict) == true
+    val settings by graph.settings.snapshot.collectAsStateWithLifecycle()
+    fun conflict(key: KeyboardShortcut) = key != current && settings.values.shortcutInUse(key)
+    val rejected = candidate?.let(::conflict) == true
     DisposableEffect(graph.windowHost) {
         graph.windowHost.recordingShortcut = true
         onDispose { graph.windowHost.recordingShortcut = false }
@@ -30,7 +32,7 @@ internal fun ShortcutRecorderDialog(graph: AppGraph, title: String, conflict: (K
         onDismiss = onDismiss,
         confirmLabel = stringResource(R.string.screenshot_settings_apply),
         confirmEnabled = settings.ready && settings.writable && candidate != null && !rejected,
-        onConfirm = { candidate?.takeUnless(conflict)?.let(onApply) },
+        onConfirm = { candidate?.takeUnless(::conflict)?.let(onApply) },
         modifier = Modifier.onPreviewKeyEvent {
             val event = it.nativeKeyEvent
             if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {

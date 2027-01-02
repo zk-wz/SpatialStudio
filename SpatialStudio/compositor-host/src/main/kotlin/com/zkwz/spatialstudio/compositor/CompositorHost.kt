@@ -103,7 +103,11 @@ class CompositorHost(
     private var sessionStopActive = false
     private var sessionStopToken = 0L
     private var finishingSessionStop = false
-    private val contentSizes = mutableMapOf<WindowId, Pair<Int, Int>>()
+    private class ContentGeometry(val width: Int, val height: Int) {
+        var pointerX = width / 2f
+        var pointerY = height / 2f
+    }
+    private val contentGeometry = mutableMapOf<WindowId, ContentGeometry>()
     private val surfaceHandles = ConcurrentHashMap<String, SurfaceEndpoint>()
     private val pendingClientResizes = ConcurrentHashMap<String, ClientResizeRequest>()
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
@@ -160,7 +164,7 @@ class CompositorHost(
                 if (!endpoint.matches(surfaceHandle, presentationRevision)) return@post
                 surfaceHandles.remove(windowId)
                 val id = WindowId(windowId)
-                contentSizes.remove(id)
+                contentGeometry.remove(id)
                 windowHost.onLinuxSurfaceAttachFailed(id, endpoint.generation, presentationRevision)
             }
 
@@ -309,7 +313,7 @@ class CompositorHost(
             mainHandler.post {
                 clearDeferredWindows()
                 surfaceHandles.clear()
-                contentSizes.clear()
+                contentGeometry.clear()
                 pendingClientResizes.clear()
                 guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                 pointerButtons.clear()
@@ -566,7 +570,7 @@ class CompositorHost(
                     audioSink = null
                     onWindowCallbackQueue {
                         surfaceHandles.clear()
-                        contentSizes.clear()
+                        contentGeometry.clear()
                         pendingClientResizes.clear()
                         clearDeferredWindows()
                         clearImeState()
@@ -602,7 +606,7 @@ class CompositorHost(
             audioSink = null
             mainHandler.post {
                 surfaceHandles.clear()
-                contentSizes.clear()
+                contentGeometry.clear()
                 pendingClientResizes.clear()
                 clearDeferredWindows()
                 clearImeState()
@@ -645,7 +649,7 @@ class CompositorHost(
             setContentSize(windowId, width, height)
             dispatchPendingClientResize(windowId.raw)
         } else {
-            contentSizes.remove(windowId)
+            contentGeometry.remove(windowId)
             windowHost.onLinuxSurfaceAttachFailed(windowId, record.generation, record.presentationRevision)
         }
     }
@@ -741,7 +745,7 @@ class CompositorHost(
 
     override fun onSurfaceGone(windowId: WindowId) {
         if (guestDrag.usesWindow(windowId.raw)) cancelGuestDrag()
-        contentSizes.remove(windowId)
+        contentGeometry.remove(windowId)
         val handle = surfaceHandles.remove(windowId.raw)?.handle ?: return
         CompositorNative.nativeSurfaceGone(windowId.raw, handle)
     }
@@ -766,14 +770,38 @@ class CompositorHost(
         vertical: Float, horizontal: Float, source: PointerAxisSource?,
     ) {
         val factor = source?.let { windowHost.mouseWheelMode.factorFor(it) } ?: 1f
+        val motion = guestDrag.current() == null
+        if (motion) rememberPointer(windowId, x, y)
         CompositorNative.nativePointerAt(
-            windowId.raw, timeMs.toInt(), guestDrag.current() == null, x.toDouble(), y.toDouble(),
+            windowId.raw, timeMs.toInt(), motion, x.toDouble(), y.toDouble(),
             (vertical * factor).toDouble(), (horizontal * factor).toDouble(), source?.wireValue ?: -1,
         )
     }
 
+    private fun rememberPointer(windowId: WindowId, x: Float, y: Float) {
+        val geometry = contentGeometry[windowId] ?: return
+        geometry.pointerX = x
+        geometry.pointerY = y
+    }
+
+    override fun pointerInView(windowId: WindowId, width: Int, height: Int): android.graphics.RectF? {
+        val geometry = contentGeometry[windowId] ?: return null
+        val x = geometry.pointerX * width / geometry.width
+        val y = geometry.pointerY * height / geometry.height
+        return android.graphics.RectF(x, y, x, y)
+    }
+
+    override fun scrollByKey(windowId: WindowId, vertical: Float, timeMs: Long) {
+        val geometry = contentGeometry[windowId] ?: return
+        // The single seat may still point at another window. Position and wheel use separate frames.
+        CompositorNative.nativePointerAt(windowId.raw, timeMs.toInt(), guestDrag.current() == null,
+            geometry.pointerX.toDouble(), geometry.pointerY.toDouble(),
+            vertical.toDouble(), 0.0, PointerAxisSource.WHEEL.wireValue)
+    }
+
     override fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long) {
         if (guestDrag.current() != null) return
+        rememberPointer(windowId, x, y)
         CompositorNative.nativePointerMotion(windowId.raw, x.toDouble(), y.toDouble(), timeMs.toInt())
     }
 
@@ -903,7 +931,7 @@ class CompositorHost(
     }
 
     private fun setContentSize(id: WindowId, width: Int, height: Int) {
-        contentSizes[id] = width to height
+        contentGeometry[id] = ContentGeometry(width, height)
         if (qtTarget?.first == id.raw) updateQtEditor()
     }
 
@@ -922,9 +950,9 @@ class CompositorHost(
             enableEditor(id.raw, purpose, 0, qt = true)
         }
         val rect = event.optJSONArray("rect") ?: return
-        val size = contentSizes[id] ?: return
+        val size = contentGeometry[id] ?: return
         if (rect.length() == 4) moveEditor(id.raw, rect.getInt(0), rect.getInt(1),
-            rect.getInt(2), rect.getInt(3), size.first, size.second)
+            rect.getInt(2), rect.getInt(3), size.width, size.height)
     }
 
     override fun onFocus(windowId: WindowId, focused: Boolean) {
@@ -1003,7 +1031,7 @@ class CompositorHost(
         qtFocus = null
         qtDisplay = null
         qtState = null
-        contentSizes.clear()
+        contentGeometry.clear()
         currentIme?.let { chineseInput?.onEditor(it.windowId, false) }
         currentIme = null
         imeTargets.values.forEach { it.onImeDisable() }

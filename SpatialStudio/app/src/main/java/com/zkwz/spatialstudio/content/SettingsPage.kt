@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -172,8 +173,7 @@ private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, g
                     SettingsSection.ONBOARDING -> OnboardingSetting(graph, workspace.mode == WorkspaceMode.IMMERSIVE)
                     SettingsSection.FEATURES -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         EyeHandControlSetting(graph, workspace.mode == WorkspaceMode.IMMERSIVE)
-                        ScreenshotSetting(graph)
-                        TranslationSetting(graph)
+                        ShortcutSettings(graph)
                     }
                     SettingsSection.KEYBOARD -> KeyboardSetting(graph, selected == section)
                     SettingsSection.FILES -> FileAccessSetting(graph)
@@ -201,7 +201,7 @@ private fun EyeHandControlSetting(graph: AppGraph, full: Boolean) {
     com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(values.immersiveGazeCursorEnabled,
         values.windowHandProtection, values.windowDragScroll,
         gazeSaving, handSaving, scrollSaving)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(FeatureRowGap)) {
         ManagementSectionHeading(stringResource(R.string.shell_interaction_settings_title))
         if (full) {
             EyeHandOption(stringResource(R.string.shell_gaze_cursor_settings_enabled), values.immersiveGazeCursorEnabled,
@@ -216,21 +216,23 @@ private fun EyeHandControlSetting(graph: AppGraph, full: Boolean) {
 
 @Composable
 private fun EyeHandOption(label: String, checked: Boolean, enabled: Boolean, help: String, onChange: (Boolean) -> Unit) {
-    var helpOpen by remember { mutableStateOf(false) }
-    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(helpOpen)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FeatureRow {
         ManagementBody(label)
         Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
-        WorkspaceIconButton(
-            onClick = { helpOpen = true },
-            modifier = Modifier.size(36.dp),
-            colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Transparent,
-                contentColor = workspaceComponentColors().labelTertiary),
-        ) {
-            Icon(painterResource(R.drawable.ic_settings_info), stringResource(R.string.management_mode_help, label),
-                modifier = Modifier.size(18.dp))
-        }
+        SettingsHelpButton(label, help)
     }
+}
+
+@Composable
+internal fun SettingsHelpButton(label: String, help: String) {
+    var helpOpen by remember { mutableStateOf(false) }
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(helpOpen)
+    ManagementActionIconButton(
+        painter = painterResource(R.drawable.ic_settings_info),
+        contentDescription = stringResource(R.string.management_mode_help, label),
+        fromSettings = true,
+        onClick = { helpOpen = true },
+    )
     if (helpOpen) {
         ManagementPrompt(title = label, onDismiss = { helpOpen = false },
             dismissLabel = stringResource(R.string.management_close)) {
@@ -703,11 +705,11 @@ private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
         ManagementSectionHeading(stringResource(R.string.management_version_title))
         ManagementBody(stringResource(R.string.management_version_help))
         Spacer(Modifier.height(8.dp))
-        ManagementBody(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME))
-        SettingsActionRow(stringResource(R.string.management_center_version, store.catalogVersion.ifBlank { "—" }), gap = 0.dp) {
+        SettingsActionRow(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME))
+        SettingsActionRow(stringResource(R.string.management_center_version, store.catalogVersion.ifBlank { "—" }), gap = SettingsIconGap) {
             StoreDirectoryRefreshButton(graph.storeDirectoryUpdate, fromSettings = true)
         }
-        SettingsActionRow(stringResource(R.string.management_wine_version, wineVersion), gap = 0.dp) {
+        SettingsActionRow(stringResource(R.string.management_wine_version, wineVersion), gap = SettingsIconGap) {
             if (wine?.isSuccess == true) WineVersionButton(graph, installed = wine?.getOrNull() != null)
         }
         RuntimeUpdateSetting(graph)
@@ -717,8 +719,9 @@ private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
 }
 
 @Composable
-internal fun SettingsActionRow(text: String, gap: Dp = 12.dp, action: @Composable () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+internal fun SettingsActionRow(text: String, gap: Dp = 12.dp, action: @Composable () -> Unit = {}) {
+    Row(Modifier.heightIn(min = SettingsRowHeight), horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalAlignment = Alignment.CenterVertically) {
         ManagementBody(text, Modifier.weight(1f, fill = false))
         action()
     }
@@ -773,7 +776,7 @@ private fun AddressGroup(label: String, vararg addresses: String) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ManagementSubheading(label)
         for (address in addresses) {
-            SettingsActionRow(address, gap = 0.dp) { CopyAddressButton(label, address, fromSettings = true) }
+            SettingsActionRow(address, gap = SettingsIconGap) { CopyAddressButton(label, address, fromSettings = true) }
         }
     }
 }

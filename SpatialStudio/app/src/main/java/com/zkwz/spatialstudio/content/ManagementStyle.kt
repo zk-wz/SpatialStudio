@@ -10,6 +10,9 @@ import com.zkwz.spatialstudio.windowhost.workspaceManagementPanelBackground
 import com.zkwz.spatialstudio.windowhost.WorkspaceAugment
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
 import com.zkwz.spatialstudio.windowhost.WorkspaceToolbarIconButton
+import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState
+import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration
+import kotlinx.coroutines.launch
 import com.pico.spatial.ui.design.SideNavigationItemDefaults
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -22,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +103,49 @@ fun ManagementBody(text: String, modifier: Modifier = Modifier, maxLines: Int = 
         overflow = overflow, fontFamily = fontFamily)
 }
 
+internal val FeatureRowGap = 12.dp
+internal val SettingsRowHeight = 36.dp
+internal val SettingsGlyphSize = 18.dp
+internal val SettingsIconDiameter = 36.dp
+// Count the transparent edge of the circle towards the 12 dp text-to-glyph gap.
+internal val SettingsIconGap = 12.dp - (SettingsIconDiameter - SettingsGlyphSize) / 2
+
+@Composable
+internal fun rememberSettingsNotice(durationMs: Long = 1_500L): (String) -> Unit {
+    val snackbar = LocalWorkspaceSnackbarHostState.current
+    val scope = rememberCoroutineScope()
+    return { message -> scope.launch { snackbar.show(message, duration = WorkspaceSnackbarDuration.custom(durationMs)) } }
+}
+
+@Composable
+internal fun FeatureRow(label: String? = null, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = SettingsRowHeight),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (label != null) ManagementBody(label, Modifier.width(156.dp))
+        content()
+    }
+}
+
+@Composable
+internal fun FeatureGroupHeading(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.padding(top = 8.dp), style = managementBodyStyle().copy(fontWeight = FontWeight.Bold))
+}
+
+@Composable
+internal fun SettingsValueButton(enabled: Boolean, modifier: Modifier, onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit) {
+    val body = managementBodyStyle()
+    val height = with(LocalDensity.current) { body.lineHeight.toDp() + 8.dp }
+    Button(onClick = onClick, modifier = modifier.height(height), enabled = enabled,
+        size = ButtonDefaults.buttonSize(height = height), shape = RoundedCornerShape(8.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = workspaceComponentColors().fillTertiary, contentColor = body.color),
+        contentPadding = PaddingValues(horizontal = 12.dp)) {
+        CompositionLocalProvider(LocalTextStyle provides body.copy(color = Color.Unspecified)) {
+            content()
+        }
+    }
+}
+
 @Composable
 internal fun ManagementActionIconButton(
     painter: Painter,
@@ -112,22 +159,18 @@ internal fun ManagementActionIconButton(
         WorkspaceToolbarIconButton(painter, contentDescription, onClick, enabled, iconModifier)
         return
     }
-    val density = LocalDensity.current
-    val glyph = with(density) { ManagementTypography.Body.fontSize.toDp() }
-    val line = with(density) { ManagementTypography.Body.lineHeight.toDp() }
-    // Include the gap on each side in the hit area without increasing the line height.
-    val width = glyph + 24.dp
     WorkspaceIconButton(
         onClick = onClick,
-        modifier = Modifier.size(width = width, height = line),
-        size = IconButtonDefaults.iconButtonSize(width, line),
+        modifier = Modifier.size(SettingsIconDiameter),
+        size = IconButtonDefaults.iconButtonSize(SettingsIconDiameter, SettingsIconDiameter),
+        shape = CircleShape,
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = Color.Transparent,
-            contentColor = workspaceComponentColors().labelPrimary,
+            contentColor = managementBodyStyle().color,
         ),
     ) {
-        Icon(painter, contentDescription, modifier = Modifier.size(glyph).then(iconModifier))
+        Icon(painter, contentDescription, modifier = Modifier.size(SettingsGlyphSize).then(iconModifier))
     }
 }
 
@@ -194,7 +237,7 @@ fun <T> ManagementNavigationPanel(entries: List<T>, selected: T, onSelect: (T) -
     }
 }
 
-enum class ManagementButtonTone { SECONDARY, PRIMARY, DANGER }
+enum class ManagementButtonTone { SECONDARY, PRIMARY, DANGER, TEXT }
 
 @Composable
 fun ManagementButton(
@@ -206,14 +249,16 @@ fun ManagementButton(
 ) {
     val raster = workspaceUsesRaster()
     val palette = PicoTheme.colorScheme
-    val colors = if (raster) when (tone) {
-        ManagementButtonTone.PRIMARY -> workspaceButtonColors()
-        ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(containerColor = ManagementSurface, contentColor = ManagementInk)
-        ManagementButtonTone.DANGER -> ButtonDefaults.buttonColors(containerColor = ManagementDangerSurface, contentColor = ManagementDangerInk)
-    } else when (tone) {
-        ManagementButtonTone.PRIMARY -> ButtonDefaults.buttonColors()
-        ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(containerColor = palette.fillSecondary, contentColor = palette.labelPrimary)
-        ManagementButtonTone.DANGER -> ButtonDefaults.buttonColors(containerColor = palette.error, contentColor = palette.labelPrimary)
+    val colors = when (tone) {
+        ManagementButtonTone.PRIMARY -> if (raster) workspaceButtonColors() else ButtonDefaults.buttonColors()
+        ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(
+            containerColor = if (raster) ManagementSurface else palette.fillSecondary,
+            contentColor = if (raster) ManagementInk else palette.labelPrimary)
+        ManagementButtonTone.DANGER -> ButtonDefaults.buttonColors(
+            containerColor = if (raster) ManagementDangerSurface else palette.error,
+            contentColor = if (raster) ManagementDangerInk else palette.labelPrimary)
+        ManagementButtonTone.TEXT -> ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent, contentColor = managementBodyStyle().color)
     }
     Button(onClick = onClick, modifier = modifier.heightIn(min = 42.dp), enabled = enabled,
         size = ButtonDefaults.Small, shape = RoundedCornerShape(10.dp),

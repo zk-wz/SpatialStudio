@@ -11,6 +11,7 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -101,15 +102,29 @@ object ClipboardBridge {
             LinuxKeycodes.KEYCODE_CUT -> LinuxEvdev.KEY_X
             else -> return false
         }
-        if (down) {
-            val ctrl = LinuxEvdev.KEY_LEFTCTRL
-            val held = ctrl in pressed
-            if (!held) send(ctrl, true)
-            send(key, true)
-            send(key, false)
-            if (!held) send(ctrl, false)
-        }
+        if (down) sendControlChord(key, pressed, send)
         return true
+    }
+
+    private inline fun sendControlChord(key: Int, pressed: Set<Int>, send: (Int, Boolean) -> Unit) {
+        val ctrl = LinuxEvdev.KEY_LEFTCTRL
+        val held = ctrl in pressed
+        if (!held) send(ctrl, true)
+        send(key, true)
+        send(key, false)
+        if (!held) send(ctrl, false)
+    }
+
+    /** Offer only to the Guest. A fast suffix can arrive before the prefix modifiers are released. */
+    internal fun pasteText(sink: LinuxSurfaceSink, id: WindowId, text: String, pressed: Set<Int>, time: Long) {
+        sink.clipboardSet(text, System.currentTimeMillis())
+        val modifiers = pressed.filter {
+            LinuxKeycodes.isModifier(it) && it != LinuxEvdev.KEY_CAPSLOCK &&
+                it != LinuxEvdev.KEY_LEFTCTRL && it != LinuxEvdev.KEY_RIGHTCTRL
+        }
+        modifiers.asReversed().forEach { sink.onKey(id, it, false, time) }
+        sendControlChord(LinuxEvdev.KEY_V, pressed) { code, down -> sink.onKey(id, code, down, time) }
+        modifiers.forEach { sink.onKey(id, it, true, time) }
     }
 
     private fun offerAndroidClipboard(context: Context, sink: LinuxSurfaceSink) {

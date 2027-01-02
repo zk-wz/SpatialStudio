@@ -6,11 +6,19 @@
 
 Android/PICO Back 和 Full 底栏返回统一向目标 Linux 窗口发送标准 Browser Back 键，同次 KEYCODE_BACK 与平台回调按 Android uptime 关联。实体鼠标 Back/Forward 向指针目标透传 evdev `BTN_SIDE/BTN_EXTRA`，同时消费鼠标产生的 Android Back 别名。Wayland 由客户端解释收到的事件，显式关闭走原关闭入口。未知鼠标按钮不得回退成左键。
 
-物理键组合原样交给客户端；Android/PICO 任一失焦都释放所有已转发按键，避免 Shift/Ctrl 与 pointer grab 粘连。pointer button 的最终所有权/去重属于 compositor-host 的单一 Wayland seat；本模块不得因当前 Activity 未见 press 而丢弃 release（press/release 可能跨 PICO WindowContainer 到达）。
+除已启用的工作台快捷键外，物理键组合原样交给客户端；Android/PICO 任一失焦都释放所有已转发按键，避免 Shift/Ctrl 与 pointer grab 粘连。pointer button 的最终所有权/去重属于 compositor-host 的单一 Wayland seat；本模块不得因当前 Activity 未见 press 而丢弃 release（press/release 可能跨 PICO WindowContainer 到达）。
 
 硬件键消费掉，避免 IME 与 Wayland 双写。scanCode=0 时用 `LinuxKeycodes` 映射（KEYCODE_A≠KEY_LEFTCTRL）。
 
+[快捷键功能](../../design/desktop/experience/navigation.md#shortcut-features)使用同一份已提交偏好。共享和沉浸空间在应用按键分发前识别滚动和快捷输入，消费已接管按键的重复事件和释放。快捷输入按当前窗口或自有编辑会话保存前缀状态，失焦、录入或换窗时取消。自有编辑器提交到当前输入连接。Linux 粘贴先把文本提供给当前会话，再发送 Ctrl + V，仍按住的其他修饰键临时释放后恢复。不会把快捷输入文本写入 Android 系统剪贴板。
+
+快捷输入与输入引擎使用同一份当前空间的有效输入法。PICO 输入法生效时关闭快捷输入入口并取消已开始的序列与列表，保留已保存的偏好和已接管按键的释放。
+
+列表快捷码在同一按键入口分流，只把展示请求交给当前窗口或自有编辑器。沿用候选窗的非聚焦空间弹窗与 Stage 附件，复用同一定位函数和光标下方 8 dp 间距。文字光标缺失时，Linux 复用合成器的窗口指针坐标，按正文尺寸映射，Shared 加上 View 在窗口内的偏移。Shared 标准键盘沿用系统输入连接和自动弹出行为，同时复用自有编辑会话处理物理快捷键并定位光标。主线程统一管理 3 秒收起与失焦取消，列表内容不进入输入连接、剪贴板或日志。
+
 ## 触控板和滚轮
+
+快捷键滚动按目标窗口最近的正文位置发送滚轮一格。合成器宿主随内容尺寸维护位置，初始取中心，在真实指针移动时更新，随表面一起释放。定位和滚动分帧发送，按键指定的逻辑方向不受鼠标反向设置影响。
 
 `LinuxContainerActivity` 转发 `ACTION_SCROLL` 时必须用事件携带的当前坐标先提交 motion + frame，再单独提交 axis + frame；禁止把 motion 与 axis 合进同一 Wayland frame，否则 GTK 3/LibreOffice/GIMP 只分发 motion 而丢失滚动。历史事件坐标必须与对应的 historical eventTime 成对使用。
 

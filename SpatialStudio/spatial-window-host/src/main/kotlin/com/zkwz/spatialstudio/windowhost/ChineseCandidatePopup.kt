@@ -11,6 +11,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +26,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -106,6 +110,16 @@ internal class ChineseCandidatePosition(private val left: Int, private val top: 
     }
 }
 
+private const val QUICK_INPUT_LINE_HEIGHT = 1.25f
+
+@Composable
+internal fun rememberCursorPosition(cursor: RectF): ChineseCandidatePosition {
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    return remember(cursor.left, cursor.top, cursor.bottom, gap) {
+        ChineseCandidatePosition(cursor.left.toInt(), cursor.top.toInt(), cursor.bottom.toInt(), gap)
+    }
+}
+
 /** Presentation of the owning window's existing keyboard action, not another input session. */
 internal class CursorKeyboardControl(val open: () -> Unit,
     val attach: (View) -> Unit, val detach: (View) -> Unit, val editorEpoch: Long)
@@ -141,25 +155,22 @@ internal val ChineseCandidatePanel.hasComposition: Boolean
 
 /** Retain a mounted candidate only while the same real editor generation owns its results. */
 @Composable
-internal fun rememberCandidateSurface(panel: ChineseCandidatePanel?, keyboard: CursorKeyboardControl?): Boolean {
+internal fun rememberCandidateSurface(panel: ChineseCandidatePanel?, keyboard: CursorKeyboardControl?,
+    preview: List<QuickInputEntry>?): Boolean {
     var displayed by remember(panel?.windowId, panel?.epoch) { mutableStateOf(false) }
     val composing = panel?.hasComposition == true
     SideEffect { if (composing) displayed = true }
-    return composing || keyboard != null || panel != null && displayed
+    return preview != null || composing || keyboard != null || panel != null && displayed
 }
 
 /** Compact input panel attached to the focused application's cursor, with no editor-focus transfer. */
 @Composable
 internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController?, scalePercent: Int,
     attach: (View) -> Unit, detach: (View) -> Unit, firstCandidateBounds: (RectF) -> Unit,
-    keyboard: CursorKeyboardControl? = null) {
-    val density = LocalDensity.current
+    keyboard: CursorKeyboardControl?, preview: List<QuickInputEntry>?) {
     val shared=LocalModelPanelContext.current==null
-    val visible=panel.hasComposition || keyboard!=null
-    val gap = with(density) { 8.dp.roundToPx() }
-    val position = remember(cursor.left, cursor.top, cursor.bottom, gap) {
-        ChineseCandidatePosition(cursor.left.toInt(), cursor.top.toInt(), cursor.bottom.toInt(), gap)
-    }
+    val visible=panel.hasComposition || keyboard!=null || preview!=null
+    val position = rememberCursorPosition(cursor)
     SpatialPopup(
         onDismissRequest = {}, popupPositionProvider = position,
         cornerRadius = 8.dp, defaultMinWidth = Dp.Unspecified, defaultMinHeight = Dp.Unspecified,
@@ -170,26 +181,29 @@ internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, 
             dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false),
     ) {
         if(shared)ChineseCandidateSharedDepth(visible)
-        ChineseCandidateRow(panel,cursor,input,scalePercent,keyboard,attach,detach,firstCandidateBounds)
+        ChineseCandidateRow(panel,cursor,input,scalePercent,keyboard,preview,attach,detach,firstCandidateBounds)
     }
 }
 
 /** The same cursor row is hosted by a Shared popup or the existing Stage source panel. */
 @Composable
 internal fun ChineseCandidateRow(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController?, scalePercent: Int,
-    keyboard: CursorKeyboardControl?, attach: (View) -> Unit = {}, detach: (View) -> Unit = {}, firstCandidateBounds: (RectF) -> Unit = {}) {
+    keyboard: CursorKeyboardControl?, preview: List<QuickInputEntry>?,
+    attach: (View) -> Unit = {}, detach: (View) -> Unit = {}, firstCandidateBounds: (RectF) -> Unit = {}) {
     if(LocalModelHoverRaster.current!=null) {
         val request=LocalModelHostFrameRequest.current
-        LaunchedEffect(request,panel,scalePercent,keyboard!=null,keyboard?.editorEpoch,
+        LaunchedEffect(request,panel,scalePercent,keyboard!=null,keyboard?.editorEpoch,preview,
             cursor.left,cursor.top,cursor.right,cursor.bottom) {
             request()
-            input?.candidateFrameRequested(panel)
+            if (preview == null) input?.candidateFrameRequested(panel)
         }
     }
     val visible = panel.hasComposition || keyboard != null
     var measured by remember { mutableStateOf(IntSize.Zero) }
     PicoTheme {
-        if (visible) {
+        if (preview != null) {
+            QuickInputList(preview, cursor, scalePercent, Modifier.onSizeChanged { measured = it })
+        } else if (visible) {
             Row(Modifier.onSizeChanged { measured = it }, verticalAlignment=androidx.compose.ui.Alignment.Top) {
                 if(keyboard!=null)key(keyboard.editorEpoch) {CursorKeyboardButton(keyboard)}
                 if(input!=null && panel.hasComposition)
@@ -203,13 +217,44 @@ internal fun ChineseCandidateRow(panel: ChineseCandidatePanel, cursor: RectF, in
     }
 }
 
+private fun cursorFontPixels(cursor: RectF, scalePercent: Int) =
+    (cursor.height() * .9f).coerceIn(20f, 28f) * (scalePercent / 100f)
+
+/** A read-only replacement for the candidate row. The editor and its composition stay active. */
+@Composable
+private fun QuickInputList(entries: List<QuickInputEntry>, cursor: RectF, scalePercent: Int, modifier: Modifier) {
+    val density = LocalDensity.current
+    val pixels = cursorFontPixels(cursor, scalePercent)
+    val font = with(density) { pixels.toSp() }
+    val lineHeight = font * QUICK_INPUT_LINE_HEIGHT
+    val unit = with(density) { pixels.toDp() }
+    val scroll = rememberLazyListState()
+    LazyColumn(
+        modifier = modifier.width(unit * 20).heightIn(max = unit * 15).handProtectedContent()
+            .background(ChineseCandidateColors.Surface, RoundedCornerShape(8.dp)).workspaceScrollMotion(scroll),
+        state = scroll, contentPadding = PaddingValues(unit * .6f),
+        verticalArrangement = Arrangement.spacedBy(unit * .45f),
+    ) {
+        if (entries.isEmpty()) item {
+            Text(stringResource(R.string.quick_input_list_empty), color = ChineseCandidateColors.Label, fontSize = font, lineHeight = lineHeight)
+        }
+        items(entries) { entry ->
+            Row(Modifier.fillMaxWidth().alpha(if (entry.enabled) 1f else .5f)) {
+                Text(entry.code, Modifier.width(unit * 3), color = ChineseCandidateColors.Preedit,
+                    fontSize = font, lineHeight = lineHeight, fontWeight = FontWeight.Bold)
+                Text(entry.text, Modifier.weight(1f), color = Color.White, fontSize = font, lineHeight = lineHeight)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ChineseCandidateContent(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController, scalePercent: Int,
     attach: (View) -> Unit = {}, detach: (View) -> Unit = {}, firstCandidateBounds: (RectF) -> Unit = {}) {
     val density = LocalDensity.current
     // Guest cursor height is already in physical parent-window pixels, unlike Spatial UI dp/sp.
     val scale = scalePercent / 100f
-    val fontPx = (cursor.height() * .9f).coerceIn(20f, 28f) * scale
+    val fontPx = cursorFontPixels(cursor, scalePercent)
     val candidateFont = with(density) { fontPx.toSp() }
     val labelFont = with(density) { (fontPx * .7f).toSp() }
     val captionFont = with(density) { (fontPx * .8f).toSp() }

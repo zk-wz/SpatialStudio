@@ -45,6 +45,7 @@ interface SpatialWindowHostProvider {
         get() = kotlinx.coroutines.flow.flowOf(translationPreferences)
     val translationService: com.zkwz.spatialstudio.translation.TranslationService? get() = null
 
+    val inputShortcuts: InputShortcuts get() = InputShortcuts()
     val screenshotPreferences: ScreenshotPreferences get() = ScreenshotPreferences()
     val desktopPreferences: DesktopPreferences get() = DesktopPreferences()
     val desktopSettings: kotlinx.coroutines.flow.Flow<DesktopPreferences>

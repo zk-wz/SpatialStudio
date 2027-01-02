@@ -124,14 +124,23 @@ class SpatialWindowHost(
     internal val translationShortcutPresses = KeyboardShortcutPresses()
     /** A desktop chord claimed in Full keeps its Up out of Shared/content keyboards after handoff. */
     internal val desktopShortcutPresses = KeyboardShortcutPresses()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    internal val inputShortcutKeys = InputShortcutKeys(mainHandler) { (context.applicationContext as SpatialWindowHostProvider).inputShortcuts }
+    val quickInputAllowed get() = inputShortcutKeys.quickInputAllowed
+    @androidx.annotation.MainThread
+    fun setShortcutInputMethod(method: LinuxInputMethod) = inputShortcutKeys.setInputMethod(method)
+
     var recordingShortcut = false
+        set(value) {
+            field = value
+            if (value) inputShortcutKeys.cancel()
+        }
     private var pastingScreenshot = false
     private val screenshotScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val pinCleanup = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val mediaControls = java.util.concurrent.ConcurrentHashMap<WindowId, MediaWindowEndpoint>()
     private val linuxSurfaces = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<SurfaceView>>()
     private val linuxDragEndpoints = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<LinuxDragEndpoint>>()
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val linuxSizing = mutableMapOf<WindowId, LinuxWindowSizingState>()
     private val windowZoomPreferences = context.getSharedPreferences("linux_window_zoom", Context.MODE_PRIVATE)
 
@@ -219,7 +228,7 @@ class SpatialWindowHost(
             override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
                 if (desktopShortcutPresses.consumeExisting(event.keyCode, event.downTime,
                         event.action == android.view.KeyEvent.ACTION_UP, event.repeatCount > 0)) return true
-                return shortcuts.key(event) || previous.dispatchKeyEvent(event)
+                return inputShortcutKeys.consumeExisting(event) || shortcuts.key(event) || previous.dispatchKeyEvent(event)
             }
 
         }

@@ -3,6 +3,10 @@ package com.zkwz.spatialstudio.settings
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import com.zkwz.spatialstudio.windowhost.ScreenshotPreferences
 import com.zkwz.spatialstudio.windowhost.KeyboardShortcut
+import com.zkwz.spatialstudio.windowhost.InputShortcuts
+import com.zkwz.spatialstudio.windowhost.QuickInputEntry
+import com.zkwz.spatialstudio.windowhost.QuickInputTable
+import org.json.JSONArray
 import com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction
 import com.zkwz.spatialstudio.windowhost.MouseWheelMode
 import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
@@ -21,6 +25,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,7 +59,16 @@ data class AppPreferences(
     val mouseWheelMode: MouseWheelMode = MouseWheelMode.WINDOWS,
     val navigationQuickActions: List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned,
     val microphoneVolumePercent: Int = 100,
+    val inputShortcuts: InputShortcuts = InputShortcuts(),
 ) {
+    internal val toolBindings get() = ScreenshotShortcutAction.entries.map { screenshot.shortcut(it)?.wireValue } +
+        translation.bindings.values
+    internal fun navigationShortcutInUse(binding: String) =
+        binding in desktop.shortcuts.values || inputShortcuts.bindings.any { it.wireValue == binding }
+
+    internal fun shortcutInUse(candidate: KeyboardShortcut) =
+        candidate.wireValue in toolBindings || navigationShortcutInUse(candidate.wireValue)
+
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
 }
 data class SettingsSnapshot(
@@ -144,6 +158,7 @@ internal object SettingsCodec {
                             defaultSource = TranslationLanguage.fromCode(doc.opt("translation.defaultSource") as? String),
                             defaultTarget = TranslationLanguage.fromCode(doc.opt("translation.defaultTarget") as? String)),
                         desktop = desktop.value,
+                        inputShortcuts = readInputShortcuts(doc, reservedShortcuts + desktop.value.shortcuts.values),
                         windowHandProtection = doc.opt("window.handProtectionMode") as? Boolean ?: false,
                         fileBrowser = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(
                             showHidden = doc.opt("files.showHidden") == true,
@@ -183,6 +198,31 @@ internal object SettingsCodec {
         }
     }
 
+    private fun readInputShortcuts(doc: JSONObject, reserved: Collection<String?>): InputShortcuts {
+        val defaults = InputShortcuts()
+        // Existing custom shortcuts take precedence over newly introduced defaults.
+        val used = reserved.filterNotNull().toMutableSet()
+        fun binding(key: String, default: KeyboardShortcut?) =
+            readShortcut(doc, key, default)?.takeIf { used.add(it.wireValue) }
+        val rows = doc.optJSONArray("quickInput.entries")
+        return InputShortcuts(
+            scrollEnabled = doc.opt("scroll.enabled") == true,
+            up = binding("scroll.up", defaults.up),
+            down = binding("scroll.down", defaults.down),
+            quickInputEnabled = doc.opt("quickInput.enabled") == true,
+            prefix = binding("quickInput.prefix", defaults.prefix),
+            table = QuickInputTable(
+                listCode = doc.opt("quickInput.listCode") as? String ?: defaults.table.listCode,
+                listEnabled = doc.opt("quickInput.listEnabled") as? Boolean ?: defaults.table.listEnabled,
+                entries = if (rows == null) defaults.table.entries else List(rows.length()) { index ->
+                    val row = rows.optJSONObject(index)
+                    QuickInputEntry(row?.opt("code") as? String ?: "", row?.opt("text") as? String ?: "",
+                        row?.opt("enabled") != false)
+                },
+            ),
+        )
+    }
+
     private fun readNavigationQuickActions(doc: JSONObject): List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> {
         val rows = doc.optJSONArray("shell.navigationQuickActions")
             ?: return com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned
@@ -204,6 +244,16 @@ internal object SettingsCodec {
         .put("screenshot.capture", values.screenshot.capture?.wireValue ?: JSONObject.NULL)
         .put("screenshot.pin", values.screenshot.pin?.wireValue ?: JSONObject.NULL)
         .put("screenshot.closeAll", values.screenshot.closeAll?.wireValue ?: JSONObject.NULL)
+        .put("scroll.enabled", values.inputShortcuts.scrollEnabled)
+        .put("scroll.up", values.inputShortcuts.up?.wireValue ?: JSONObject.NULL)
+        .put("scroll.down", values.inputShortcuts.down?.wireValue ?: JSONObject.NULL)
+        .put("quickInput.enabled", values.inputShortcuts.quickInputEnabled)
+        .put("quickInput.prefix", values.inputShortcuts.prefix?.wireValue ?: JSONObject.NULL)
+        .put("quickInput.listCode", values.inputShortcuts.table.listCode)
+        .put("quickInput.listEnabled", values.inputShortcuts.table.listEnabled)
+        .put("quickInput.entries", JSONArray(values.inputShortcuts.table.entries.map { entry ->
+            JSONObject().put("code", entry.code).put("text", entry.text).put("enabled", entry.enabled)
+        }))
         .put("translation.defaultSource", values.translation.defaultSource.code)
         .put("translation.defaultTarget", values.translation.defaultTarget.code)
         .put("translation.enabled", values.translation.enabled)
@@ -265,6 +315,10 @@ class SettingsRepository(
     val screenshotSaving = screenshotSavingState.asStateFlow()
     private val translationSavingState = MutableStateFlow(false)
     val translationSaving = translationSavingState.asStateFlow()
+    private val inputShortcutsSavingState = MutableStateFlow(false)
+    val inputShortcutsSaving = inputShortcutsSavingState.asStateFlow()
+    private val entryDraft = MutableStateFlow<QuickInputTable?>(null)
+    internal val quickInputDraft = entryDraft.asStateFlow()
     private val dragScrollSavingState = MutableStateFlow(false)
     val dragScrollSaving = dragScrollSavingState.asStateFlow()
     private val immersiveGazeCursorSavingState = MutableStateFlow(false)
@@ -280,7 +334,7 @@ class SettingsRepository(
             val value = change(current.desktop)
             require(value.valid())
             require(value.shortcuts.values.filterNotNull().all { KeyboardShortcut.parse(it) != null })
-            val reserved = ScreenshotShortcutAction.entries.map { current.screenshot.shortcut(it)?.wireValue } + current.translation.bindings.values
+            val reserved = current.toolBindings + current.inputShortcuts.bindings.map { it.wireValue }
             for (action in com.zkwz.spatialstudio.windowhost.DesktopAction.entries) {
                 val binding = value.shortcuts[action]
                 if (binding != null && binding != current.desktop.shortcuts[action]) {
@@ -323,6 +377,31 @@ class SettingsRepository(
             .also { task -> task.invokeOnCompletion { dragScrollSavingState.value = false } }
     }
 
+    internal fun saveInputShortcuts(change: (InputShortcuts) -> InputShortcuts): Deferred<Boolean> {
+        if (!inputShortcutsSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        return scope.async(io) { update { current ->
+            val next = change(current.inputShortcuts)
+            val reserved = current.toolBindings + current.desktop.shortcuts.values
+            val bindings = next.bindings
+            require(bindings.distinct().size == bindings.size && bindings.none { it.wireValue in reserved }) { "shortcut conflict" }
+            current.copy(inputShortcuts = next)
+        } }.also { task -> task.invokeOnCompletion { inputShortcutsSavingState.value = false } }
+    }
+
+    // Keep typing responsive while one application-owned writer drains the latest edit.
+    // Only the settings page sees drafts. Keyboard dispatch reads the committed snapshot.
+    internal fun editQuickInput(change: (QuickInputTable) -> QuickInputTable) {
+        val table = change(entryDraft.value ?: state.value.values.inputShortcuts.table)
+        if (entryDraft.getAndUpdate { table } != null) return
+        scope.launch(io) {
+            while (true) {
+                val pending = entryDraft.value ?: break
+                update { it.copy(inputShortcuts = it.inputShortcuts.copy(table = pending)) }
+                if (entryDraft.compareAndSet(pending, null)) break
+            }
+        }
+    }
+
     fun saveScreenshotEnabled(value: Boolean) = saveScreenshot { it.copy(enabled = value) }
     fun saveScreenshotShortcut(action: ScreenshotShortcutAction, value: KeyboardShortcut?) = saveScreenshot { it.withShortcut(action, value) }
     fun resetScreenshotShortcuts() = saveScreenshot { ScreenshotPreferences(enabled = it.enabled) }
@@ -339,7 +418,8 @@ class SettingsRepository(
             val next = change(current.translation)
             require(!next.hasConflicts(ScreenshotShortcutAction.entries.map { current.screenshot.shortcut(it)?.wireValue }))
             require(com.zkwz.spatialstudio.translation.TranslationAction.entries.none { action ->
-                next.binding(action)?.let { it != current.translation.binding(action) && it in current.desktop.shortcuts.values } == true
+                next.binding(action)?.let { it != current.translation.binding(action) &&
+                    current.navigationShortcutInUse(it) } == true
             })
             val desktop = DesktopPreferencesCodec.resolve(current.desktop,
                 ScreenshotShortcutAction.entries.map { current.screenshot.shortcut(it)?.wireValue } + next.bindings.values).value
@@ -353,7 +433,8 @@ class SettingsRepository(
             require(!next.hasConflicts()) { "shortcut conflict" }
             require(!current.translation.hasConflicts(ScreenshotShortcutAction.entries.map { next.shortcut(it)?.wireValue })) { "shortcut conflict" }
             require(ScreenshotShortcutAction.entries.none { action ->
-                next.shortcut(action)?.wireValue?.let { it != current.screenshot.shortcut(action)?.wireValue && it in current.desktop.shortcuts.values } == true
+                next.shortcut(action)?.wireValue?.let { it != current.screenshot.shortcut(action)?.wireValue &&
+                    current.navigationShortcutInUse(it) } == true
             })
             val desktop = DesktopPreferencesCodec.resolve(current.desktop,
                 ScreenshotShortcutAction.entries.map { next.shortcut(it)?.wireValue } + current.translation.bindings.values).value

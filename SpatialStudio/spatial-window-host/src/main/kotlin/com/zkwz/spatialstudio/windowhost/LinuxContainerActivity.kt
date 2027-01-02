@@ -608,7 +608,16 @@ class LinuxContainerActivity : ComponentActivity() {
             if(windowInputFocused && cursor!=null)
                 builtinTarget?.takeIf {it.available()}?.let(sharedKeyboard::select)
         }
-        if (inputFocused && cursor != null) {
+        val id = windowId ?: return
+        if (!inputFocused) return
+        val preview = windowHost(this).inputShortcutKeys.previewFor(id)
+        val anchor = cursor ?: if (preview != null) {
+            sink()?.pointerInView(id, surfaceView.width, surfaceView.height)?.apply {
+                surfaceView.getLocationInWindow(surfaceLocation)
+                offset(surfaceLocation[0].toFloat(), surfaceLocation[1].toFloat())
+            }
+        } else null
+        if (anchor != null) {
             val input = (applicationContext as SpatialWindowHostProvider).chineseInput
             val panel = input?.panel?.collectAsState()?.value?.takeIf { it.windowId == windowId?.raw }
             val keyboard = if(cursorKeyboard)CursorKeyboardControl(
@@ -616,13 +625,13 @@ class LinuxContainerActivity : ComponentActivity() {
                     openFullKeyboard()
                 }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
                 {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null
-            if (rememberCandidateSurface(panel,keyboard)) {
+            if (rememberCandidateSurface(panel,keyboard,preview)) {
                 val scale = input?.scalePercent?.collectAsState()?.value ?: InputMethodSettings.DEFAULT_SCALE
-                ChineseCandidatePopup(panel ?: remember { ChineseCandidatePanel() }, cursor, input, scale,
+                ChineseCandidatePopup(panel ?: remember { ChineseCandidatePanel() }, anchor, input, scale,
                     attach = { chineseCandidateRoot = it },
                     detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
                     firstCandidateBounds = { firstChineseCandidateBounds = it },
-                    keyboard = keyboard)
+                    keyboard = keyboard, preview = preview)
             }
         }
     }
@@ -1086,9 +1095,15 @@ class LinuxContainerActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
         // A desktop chord claimed in Full keeps its Up out of the guest keyboard/history path.
-        if (windowHost(this).desktopShortcutPresses.consumeExisting(ev.keyCode, ev.downTime,
+        val host = windowHost(this)
+        if (host.desktopShortcutPresses.consumeExisting(ev.keyCode, ev.downTime,
                 ev.action == KeyEvent.ACTION_UP, ev.repeatCount > 0)) return true
         if (backInputCoordinator.consumePointerBackKey(ev)) return true
+        val id = windowId
+        val sink = sink()
+        if (id != null && sink != null && !host.recordingShortcut && inputFocused && screenshot?.active != true) {
+            if (host.inputShortcutKeys.guest(ev, id, sink, pressedKeys, pcPressedKeys)) return true
+        } else if (host.inputShortcutKeys.consumeExisting(ev)) return true
         if (screenshot?.key(ev) == true) return true
         if (ev.keyCode == LinuxKeycodes.KEYCODE_BACK) {
             if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
@@ -1103,8 +1118,7 @@ class LinuxContainerActivity : ComponentActivity() {
         if (LinuxKeycodes.isSystemKey(ev.keyCode)) {
             return super.dispatchKeyEvent(ev)
         }
-        val id = windowId ?: return super.dispatchKeyEvent(ev)
-        val sink = sink() ?: return super.dispatchKeyEvent(ev)
+        if (id == null || sink == null) return super.dispatchKeyEvent(ev)
         if (ev.action != KeyEvent.ACTION_DOWN && ev.action != KeyEvent.ACTION_UP) {
             return true
         }
@@ -1205,6 +1219,7 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     private fun releasePressedInput(id: WindowId) {
+        windowHost(this).inputShortcutKeys.cancel(id)
         cancelDragScroll()
         imeView?.releasePcKeys()
         val sink = sink() ?: return
@@ -1223,6 +1238,7 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        windowHost(this).inputShortcutKeys.cancel(windowId)
         builtinTarget?.let(sharedKeyboard::forget);builtinTarget=null
         cancelDragScroll()
         screenshot?.destroy()

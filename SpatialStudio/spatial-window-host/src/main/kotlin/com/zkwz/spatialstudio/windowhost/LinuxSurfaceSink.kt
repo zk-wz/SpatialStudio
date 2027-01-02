@@ -64,6 +64,12 @@ interface LinuxSurfaceSink {
         vertical: Float = 0f, horizontal: Float = 0f, source: PointerAxisSource? = null,
     )
 
+    /** A keyboard command has a logical direction independent of physical mouse inversion. */
+    fun scrollByKey(windowId: WindowId, vertical: Float, timeMs: Long)
+
+    /** Last content pointer in the caller's view pixels, for clients without a text caret. */
+    fun pointerInView(windowId: WindowId, width: Int, height: Int): android.graphics.RectF?
+
     /** Absolute pointer motion in the current window's logical coordinates. */
     fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long)
 

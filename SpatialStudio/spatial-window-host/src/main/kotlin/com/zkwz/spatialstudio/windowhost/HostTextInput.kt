@@ -13,7 +13,7 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 internal val LocalHostEditor = staticCompositionLocalOf<HostEditorContext?> { null }
 
 /** One real Host editor; Shared and Full use the same engine ownership and key delivery. */
-internal class HostTextInput(private val engine: ChineseInputController?,
+internal class HostTextInput(private val engine: ChineseInputController?, private val host: SpatialWindowHost,
     private val onEditorInteraction: (WindowId) -> Unit = {},
     private val onPhysicalInput: (WindowId) -> Unit = {},
     private val retainUnfocusedEditor: Boolean = true,
@@ -84,6 +84,8 @@ internal class HostTextInput(private val engine: ChineseInputController?,
         fun release() {held.values.toList().asReversed().forEach {deliver(KeyEvent.changeAction(it,KeyEvent.ACTION_UP))};held.clear()}
         override fun reset() {release();observed.clear()}
     }
+    private val shortcutTarget = Any()
+    val quickInputPreview get() = host.inputShortcutKeys.previewFor(shortcutTarget)
     private var delivering=false
     internal val deliveringToEditor get()=delivering
     // A Compose field gains focus before its platform interceptor has created an InputConnection.
@@ -105,6 +107,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
         return Session(context, connection, info, clearFocus, nativeEditor, rawKey).also {
             session = it
             if (focused() == it.window) {
+                host.inputShortcutKeys.cancel(it.window)
                 if (context.appManaged) engine?.bindHost(it)
                 onEditorInteraction(context.owner)
             }
@@ -134,6 +137,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
         if(delivering)return false
         val current=session ?: return false
         if(current.window!=focused())return false
+        if (!host.recordingShortcut && host.inputShortcutKeys.editor(event, shortcutTarget, current::commit)) return true
         physicalKey(current.context,event)
         val scan=LinuxKeycodes.resolve(event.scanCode,event.keyCode)
         if(scan!=0) {
@@ -149,6 +153,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
     override fun close() {
         val old=session ?: return
         session=null
+        host.inputShortcutKeys.cancel(shortcutTarget)
         engine?.releaseHost(old);old.release();old.connection.finishComposingText();old.connection.closeConnection();old.invalidatePresentation()
     }
     fun windowFocus(focused: Boolean) {
@@ -156,6 +161,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
         if (focused && this.focused() == current.window) {
             if (current.context.appManaged) engine?.bindHost(current)
         } else {
+            host.inputShortcutKeys.cancel(shortcutTarget)
             engine?.releaseHost(current)
             current.release()
         }

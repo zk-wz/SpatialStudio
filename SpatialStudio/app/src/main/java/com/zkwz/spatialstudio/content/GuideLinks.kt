@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,9 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.R
-import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState
-import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration
-import kotlinx.coroutines.launch
 
 internal const val OFFICIAL_WEBSITE_URL = "https://spatialstudio.v50to.cc"
 internal const val VIDEO_OVERVIEW_URL = "https://www.bilibili.com/video/BV1g2UfzdEeZ"
@@ -49,8 +45,7 @@ private fun GuideLink(label: String, url: String) {
 @Composable
 internal fun CopyAddressButton(label: String, address: String, fromSettings: Boolean) {
     val context = LocalContext.current
-    val snackbar = LocalWorkspaceSnackbarHostState.current
-    val scope = rememberCoroutineScope()
+    val showNotice = rememberSettingsNotice()
     val copied = stringResource(R.string.management_contact_copied)
     ManagementActionIconButton(
         fromSettings = fromSettings,
@@ -58,7 +53,7 @@ internal fun CopyAddressButton(label: String, address: String, fromSettings: Boo
         contentDescription = stringResource(R.string.management_copy_address, label),
         onClick = {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, address))
-            if (fromSettings) scope.launch { snackbar.show(copied, duration = WorkspaceSnackbarDuration.custom(1500)) }
+            if (fromSettings) showNotice(copied)
         },
     )
 }

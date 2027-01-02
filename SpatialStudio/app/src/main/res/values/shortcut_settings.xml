@@ -1,0 +1,21 @@
+<resources>
+    <string name="shortcut_features">Keyboard shortcuts</string>
+    <string name="shortcut_scroll">Vertical scrolling</string>
+    <string name="shortcut_scroll_up">Scroll up</string>
+    <string name="shortcut_scroll_down">Scroll down</string>
+    <string name="shortcut_quick_input">Quick input</string>
+    <string name="shortcut_prefix">Trigger shortcut</string>
+    <string name="quick_input_no_prefix">Set a trigger shortcut first.</string>
+    <string name="quick_input_example">For example, enter gm under Code and xiaoming@gmail.com under Text to paste. To paste the email address, press and release the trigger shortcut, then quickly press g followed by m.\n\nTo enable quick input, select an input method other than PICO in Settings → Input → Input method.</string>
+    <string name="quick_input_pico_blocked">Quick input is unavailable with the PICO input method. Switch to another input method in Settings → Input → Input method.</string>
+    <string name="quick_input_code">Code</string>
+    <string name="quick_input_column">Action / Text to paste</string>
+    <string name="quick_input_text">Text to paste</string>
+    <string name="quick_input_list">Show quick input list</string>
+    <string name="quick_input_code_placeholder">e.g. gm</string>
+    <string name="quick_input_text_placeholder">e.g. xiaoming@gmail.com</string>
+    <string name="quick_input_add">Add</string>
+    <string name="quick_input_enable">Enable entry %1$d</string>
+    <string name="quick_input_delete">Delete entry %1$d</string>
+    <string name="shortcut_clear">Remove shortcut for %1$s</string>
+</resources>

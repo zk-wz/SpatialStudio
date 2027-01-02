@@ -236,6 +236,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     lateinit var graph: AppGraph
         private set
 
+    override val inputShortcuts get() = graph.settings.snapshot.value.values.inputShortcuts
     override val screenshotPreferences: com.zkwz.spatialstudio.windowhost.ScreenshotPreferences
         get() = graph.settings.snapshot.value.let { if (it.ready) it.values.screenshot else com.zkwz.spatialstudio.windowhost.ScreenshotPreferences(enabled = false) }
     override val desktopPreferences get() = graph.settings.snapshot.value.values.desktop
@@ -699,7 +700,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     chineseInput?.setFullKeyboard(preferences.linuxKeyboardMode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL &&
                         (workspace.mode==com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE || pcKeyboardSupport.canRequestInput()))
                     val selected=workspace.inputMethod(preferences.linuxInputMethod)
-                    chineseInput?.configure(if(workspace.usesImmersiveInput)selected else override.inputMethod(selected), workspace.builtinInputMethod(preferences.linuxBuiltinInputMethod), preferences.linuxInputMethodScalePercent)
+                    val method = if (workspace.usesImmersiveInput) selected else override.inputMethod(selected)
+                    windowHost.setShortcutInputMethod(method)
+                    chineseInput?.configure(method, workspace.builtinInputMethod(preferences.linuxBuiltinInputMethod), preferences.linuxInputMethodScalePercent)
                 }
             }
             WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)

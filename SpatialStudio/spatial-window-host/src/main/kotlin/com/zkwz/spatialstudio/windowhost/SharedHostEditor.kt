@@ -11,7 +11,8 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 /** A source editor lease; displaying/clicking the independent keyboard never replaces it. */
 private class SharedHostKeyboardBinding(private val view: View,private val owner: WindowId?,
     engine: ChineseInputController?,private val keyboard: SharedKeyboardController): AutoCloseable {
-    val input: HostTextInput=HostTextInput(engine,onEditorInteraction={interact()},onPhysicalInput={keyboard.physical(target)}) {
+    val input: HostTextInput=HostTextInput(engine, (view.context.applicationContext as SpatialWindowHostProvider).windowHost,
+        onEditorInteraction={interact()},onPhysicalInput={keyboard.physical(target)}) {
         if(view.hasWindowFocus() || keyboard.serves(target))owner else null
     }
     val target: SharedKeyboardTarget?=owner?.let {id ->SharedKeyboardTarget(id,
@@ -38,7 +39,6 @@ internal fun SharedHostEditorContent(content: @Composable () -> Unit) {
     val override by provider.windowHost.sharedKeyboardInputOverride.collectAsStateWithLifecycle()
     val transport=override.transport(mode)
     val managed=owner!=null && method!=LinuxInputMethod.SYSTEM
-    val physicalSystem=owner!=null && mode==LinuxKeyboardMode.HIDDEN && method==LinuxInputMethod.SYSTEM
     val engine=provider.chineseInput
     val shared=provider.windowHost.sharedKeyboard
     val inheritedKeyboard=LocalHostKeyboardController.current
@@ -48,8 +48,13 @@ internal fun SharedHostEditorContent(content: @Composable () -> Unit) {
     DisposableEffect(ownKeyboard) {onDispose {ownKeyboard.dispose()}}
     val binding=remember(view,owner,engine,method,transport) {SharedHostKeyboardBinding(view,owner,engine,shared)}
     val input=binding.input
-    val editor=remember(binding) {if((managed || physicalSystem) && owner!=null)HostEditorContext(input,owner,{view.invalidate()},systemKeyboard=!managed || transport==LinuxKeyboardMode.FULL,
-        appManaged=managed,autoShowKeyboard=false,keyboardFocusRetained={shared.serves(binding.target)})else null}
+    // Standard mode keeps its platform connection and automatic keyboard, but physical
+    // shortcuts still need the same focused editor and caret as the other transports.
+    val editor=remember(binding) { owner?.let {
+        HostEditorContext(input,it,{view.invalidate()},systemKeyboard=!managed || transport==LinuxKeyboardMode.FULL,
+            appManaged=managed,autoShowKeyboard=transport==LinuxKeyboardMode.STANDARD,
+            keyboardFocusRetained={shared.serves(binding.target)})
+    } }
     val nativeFocused=remember(view) {mutableStateOf(view.hasWindowFocus())}
     val nativeWindow=LocalWindowInfo.current
     val editorWindow=remember(nativeWindow,binding) {object: WindowInfo by nativeWindow {
@@ -84,10 +89,11 @@ private fun SharedHostCandidates(engine: ChineseInputController?,binding: Shared
     val cursor=editor.cursor ?: return
     val panel=engine?.panel?.collectAsStateWithLifecycle()?.value?:ChineseCandidatePanel()
     val scale=engine?.scalePercent?.collectAsStateWithLifecycle()?.value?:InputMethodSettings.DEFAULT_SCALE
-    val owned=panel.takeIf {it.windowId==owner?.raw}
+    val owned=panel.takeIf {editor.appManaged && it.windowId==owner?.raw}
     val shortcut=mode==LinuxKeyboardMode.BUILTIN && !session.physicalTyping && !shared.expanded
     val control=if(shortcut)CursorKeyboardControl({binding.interact();shared.open()}, {}, {},session.epoch)else null
-    if(rememberCandidateSurface(owned,control)) {
-        ChineseCandidatePopup(owned ?: ChineseCandidatePanel(),cursor,engine,scale,{}, {}, {},keyboard=control)
+    val preview = binding.input.quickInputPreview
+    if(rememberCandidateSurface(owned,control,preview)) {
+        ChineseCandidatePopup(owned ?: ChineseCandidatePanel(),cursor,engine,scale,{}, {}, {},keyboard=control,preview=preview)
     }
 }

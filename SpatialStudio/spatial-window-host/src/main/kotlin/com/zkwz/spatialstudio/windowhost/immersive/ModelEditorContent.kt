@@ -1,7 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.runtime.*
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.ExperimentalComposeUiApi
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,8 +48,9 @@ private fun ModelHostCandidates(scene: ImmersiveScene, context: HostEditorContex
     val control=if(mode.showsShortcut && !session.physicalTyping && !scene.keyboard.visible)CursorKeyboardControl(
         open={if(scene.textInput.session===session)scene.keyboard.open()},
         attach={},detach={},editorEpoch=session.epoch)else null
-    if(rememberCandidateSurface(owned,control)) {
-        ChineseCandidatePopup(owned ?: ChineseCandidatePanel(),cursor,input,scale,{}, {}, {},keyboard=control)
+    val preview = scene.textInput.quickInputPreview
+    if(rememberCandidateSurface(owned,control,preview)) {
+        ChineseCandidatePopup(owned ?: ChineseCandidatePanel(),cursor,input,scale,{}, {}, {},keyboard=control,preview=preview)
     }
 }
 
@@ -60,25 +60,24 @@ internal fun ModelGuestCandidates(scene: ImmersiveScene,window: ModelWindow) {
     val input=provider.chineseInput
     val panel=if(input!=null)input.panel.collectAsStateWithLifecycle().value else ChineseCandidatePanel()
     val scale=if(input!=null)input.scalePercent.collectAsStateWithLifecycle().value else InputMethodSettings.DEFAULT_SCALE
-    val cursor=scene.imeCursor(window)?:return
+    val preview = scene.host.inputShortcutKeys.previewFor(window.id)
+    val geometry = window.contentGeometry
+    val cursor = scene.imeCursor(window) ?: if (preview != null) {
+        scene.sink.pointerInView(window.id, geometry.widthPx, geometry.heightPx) ?: return
+    } else return
     val keyboard=scene.guestKeyboardControl(window.id)
     val owned=panel.takeIf {it.windowId==window.id.raw}
-    if(!rememberCandidateSurface(owned,keyboard))return
-    val visible=owned?.hasComposition==true || keyboard!=null
-    val density=androidx.compose.ui.platform.LocalDensity.current
-    val gap=with(density) {8.dp.roundToPx()}
-    val position=remember(cursor.left,cursor.top,cursor.bottom,gap) {
-        ChineseCandidatePosition(cursor.left.toInt(),cursor.top.toInt(),cursor.bottom.toInt(),gap)
-    }
+    if(!rememberCandidateSurface(owned,keyboard,preview))return
+    val visible=owned?.hasComposition==true || keyboard!=null || preview!=null
+    val position=rememberCursorPosition(cursor)
     val direction=androidx.compose.ui.platform.LocalLayoutDirection.current
     val popup=remember(position,direction,window) {ModelPopupPlacement(position,direction,scene.contentKey(window.id),false)}
-    val geometry=window.contentGeometry
     SideEffect {
         popup.viewport=androidx.compose.ui.unit.IntSize(geometry.widthPx,geometry.heightPx)
         popup.anchor=androidx.compose.ui.unit.IntRect(0,0,geometry.widthPx,geometry.heightPx)
     }
     ModelPanel(ModelPanelAnchor.CENTER,widthM=null,popup=popup,dismissOnBack=false,
         motion=WorkspacePanelMotion(0,0,1f,0f),semanticKey="ime-candidates",retainedVisibility=visible) {
-        ChineseCandidateRow(owned ?: ChineseCandidatePanel(),cursor,input,scale,keyboard)
+        ChineseCandidateRow(owned ?: ChineseCandidatePanel(),cursor,input,scale,keyboard,preview)
     }
 }

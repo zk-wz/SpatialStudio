@@ -455,7 +455,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         eyeSamples=null;eyes.removeListener(samples.listener);eyes.stop()
     }
     var clearNativeFocus: () -> Unit = {activity.currentFocus?.clearFocus()}
-    internal val textInput=HostTextInput((activity.applicationContext as SpatialWindowHostProvider).chineseInput,
+    internal val textInput=HostTextInput((activity.applicationContext as SpatialWindowHostProvider).chineseInput, host,
         onEditorInteraction={hardwareKeyboardView?.releaseInputFocus();keyboard.editorActivated(it)},
         onPhysicalInput={keyboard.physicalTyping(it)},retainUnfocusedEditor=false) {focused.takeIf {acceptsContentInput}}
     internal var hardwareKeyboardView: ModelHardwareKeyboardView?=null
@@ -1727,6 +1727,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         updateDrawOrder(activeGroup=foreground)
         if(focused==id) {focusHardwareKeyboard();return}
         val previous=focused
+        host.inputShortcutKeys.cancel(previous)
         previous?.let {screenshots[it]?.controller?.focusLost()}
         previous?.let { old ->
             keys.toList().forEach { sink.onKey(old,it,false,android.os.SystemClock.uptimeMillis()) };keys.clear()
@@ -3085,6 +3086,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         else {textInput.session?.release();releaseGuestKeys()}
     }
     private fun releaseGuestKeys() {
+        host.inputShortcutKeys.cancel()
         focused?.let {id ->
             val now=android.os.SystemClock.uptimeMillis()
             keys.forEach {sink.onKey(id,it,false,now)}
@@ -3251,6 +3253,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             return platformBeforeShortcut?.invoke(event)?:false
         }
         if(textInput.deliveringToEditor)return platformBeforeShortcut?.invoke(event)?:false
+        val target = focused
+        if (acceptsInput && !host.recordingShortcut && target != null && textInput.session == null &&
+            !textInput.ownsFieldFocus && !panels.modal(target) && screenshots[target]?.controller?.active != true &&
+            windows[target]?.let { it.hostContent == null && it.contentInteractive && !it.minimized } == true) {
+            if (host.inputShortcutKeys.guest(event, target, sink, keys)) return true
+        } else if (host.inputShortcutKeys.consumeExisting(event)) return true
         val binding=desktopShortcutCandidate(event)
         if(desktopKey(event,containerShortcut(event,binding)))return true
         if(screenshotKey(event))return true

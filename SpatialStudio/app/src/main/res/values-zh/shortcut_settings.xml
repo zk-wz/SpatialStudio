@@ -1,0 +1,21 @@
+<resources>
+    <string name="shortcut_features">快捷键功能</string>
+    <string name="shortcut_scroll">上下滚动</string>
+    <string name="shortcut_scroll_up">上滚</string>
+    <string name="shortcut_scroll_down">下滚</string>
+    <string name="shortcut_quick_input">快捷输入</string>
+    <string name="shortcut_prefix">触发快捷键</string>
+    <string name="quick_input_no_prefix">请先设置「触发快捷键」。</string>
+    <string name="quick_input_example">使用方法：如「快捷码」为 gm，「粘贴内容」为 xiaoming@gmail.com 时，按下「触发快捷键」并在松开后快速依次按下 g 和 m，即可自动粘贴邮箱地址。\n\n注：快捷输入仅可在使用非 PICO 输入法时启用。请在设置-输入-输入法中切换。</string>
+    <string name="quick_input_pico_blocked">快捷输入不能与 PICO 输入法同时使用，请在设置-输入-输入法中切换。</string>
+    <string name="quick_input_code">快捷码</string>
+    <string name="quick_input_column">功能/粘贴内容</string>
+    <string name="quick_input_text">粘贴内容</string>
+    <string name="quick_input_list">展示快捷输入列表</string>
+    <string name="quick_input_code_placeholder">如：gm</string>
+    <string name="quick_input_text_placeholder">如：xiaoming@gmail.com</string>
+    <string name="quick_input_add">添加</string>
+    <string name="quick_input_enable">启用第 %1$d 条</string>
+    <string name="quick_input_delete">删除第 %1$d 条</string>
+    <string name="shortcut_clear">删除“%1$s”的快捷键</string>
+</resources>

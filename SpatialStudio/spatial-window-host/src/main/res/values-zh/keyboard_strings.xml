@@ -1,4 +1,5 @@
 <resources>
+    <string name="quick_input_list_empty">暂无快捷输入内容</string>
     <string name="open_full_keyboard">打开全功能键盘</string>
     <string name="spatial_keyboard_close">关闭键盘</string>
     <string name="spatial_keyboard_letters">返回键盘</string>

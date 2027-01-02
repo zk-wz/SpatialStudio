@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,25 +29,47 @@ data class WorkspaceSnackbarDuration private constructor(val milliseconds: Long,
         fun custom(durationMs: Long)=WorkspaceSnackbarDuration(durationMs.coerceAtLeast(1))
     }
 }
-interface WorkspaceSnackbarHostState {
-    fun dismiss()
-    suspend fun show(message: @Composable () -> Unit,description: (@Composable () -> Unit)?=null,
+private const val NOTICE_REPEAT_INTERVAL_MS = 3_000L
+
+abstract class WorkspaceSnackbarHostState {
+    private class Notice(val message: String, val description: String, var lastRequest: Long) {
+        var pending = true
+    }
+    private val notices = mutableListOf<Notice>()
+
+    abstract fun dismiss()
+    abstract suspend fun show(message: @Composable () -> Unit,description: (@Composable () -> Unit)?=null,
         leadingIcon: (@Composable () -> Unit)?=null,trailingActions: (@Composable SnackbarAction.() -> Unit)?=null,
         duration: WorkspaceSnackbarDuration=WorkspaceSnackbarDuration.Default,enableBackgroundMaterial: Boolean=true,backgroundColor: Color?=null): SnackbarResult
     suspend fun show(message: String,description: String="",leadingIcon: (@Composable () -> Unit)?=null,action: String="",
-        duration: WorkspaceSnackbarDuration=WorkspaceSnackbarDuration.Default,enableBackgroundMaterial: Boolean=true,backgroundColor: Color?=null): SnackbarResult =
-        show(message={Text(message)},description=description.takeIf {it.isNotEmpty()}?.let {{Text(it)}},leadingIcon=leadingIcon,
-            trailingActions=action.takeIf {it.isNotEmpty()}?.let {{Button(onClick={performAction()}) {Text(it)}}},
-            duration=duration,enableBackgroundMaterial=enableBackgroundMaterial,backgroundColor=backgroundColor)
+        duration: WorkspaceSnackbarDuration=WorkspaceSnackbarDuration.Default,enableBackgroundMaterial: Boolean=true,backgroundColor: Color?=null): SnackbarResult {
+        // Reserve the text before either host can suspend waiting for its display queue.
+        val notice = if (action.isEmpty() && leadingIcon == null) {
+            val now = SystemClock.elapsedRealtime()
+            notices.removeAll { !it.pending && now - it.lastRequest >= NOTICE_REPEAT_INTERVAL_MS }
+            notices.firstOrNull { it.message == message && it.description == description }?.let {
+                it.lastRequest = now
+                return SnackbarResult.Dismissed
+            }
+            Notice(message, description, now).also { notices.add(it) }
+        } else null
+        try {
+            return show(message={Text(message)},description=description.takeIf {it.isNotEmpty()}?.let {{Text(it)}},leadingIcon=leadingIcon,
+                trailingActions=action.takeIf {it.isNotEmpty()}?.let {{Button(onClick={performAction()}) {Text(it)}}},
+                duration=duration,enableBackgroundMaterial=enableBackgroundMaterial,backgroundColor=backgroundColor)
+        } finally {
+            notice?.pending = false
+        }
+    }
 }
 val LocalWorkspaceSnackbarHostState=staticCompositionLocalOf<WorkspaceSnackbarHostState> {error("WorkspaceSnackbarHost is required")}
-private class SharedSnackbar(private val native: SnackbarHostState): WorkspaceSnackbarHostState {
+private class SharedSnackbar(private val native: SnackbarHostState): WorkspaceSnackbarHostState() {
     override fun dismiss()=native.dismiss()
     override suspend fun show(message: @Composable () -> Unit,description: (@Composable () -> Unit)?,leadingIcon: (@Composable () -> Unit)?,
         trailingActions: (@Composable SnackbarAction.() -> Unit)?,duration: WorkspaceSnackbarDuration,enableBackgroundMaterial: Boolean,backgroundColor: Color?)=
         native.show(message,description,leadingIcon,trailingActions,if(duration.nativeDefault)SnackbarDuration.Default else SnackbarDuration.custom(duration.milliseconds),enableBackgroundMaterial,backgroundColor)
 }
-private class ModelSnackbar: WorkspaceSnackbarHostState {
+private class ModelSnackbar: WorkspaceSnackbarHostState() {
     data class Message(val message: @Composable () -> Unit,val description: (@Composable () -> Unit)?,val icon: (@Composable () -> Unit)?,
         val actions: (@Composable SnackbarAction.() -> Unit)?,val background: Color?,val material: Boolean,val result: CompletableDeferred<SnackbarResult>)
     var current by mutableStateOf<Message?>(null)
